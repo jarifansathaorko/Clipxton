@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Binaries & Media Caches
+bin/ffmpeg/
+exports/
+projects/*.db
+projects/*.clipx
+*.wav
+*.mp4
+*.ass
+*.srt

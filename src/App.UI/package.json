@@ -1,0 +1,22 @@
+{
+  "name": "ai-clipper",
+  "version": "1.0.0",
+  "description": "AI-Powered Video Clipper Desktop Application",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "ai",
+    "video-clipper",
+    "shorts",
+    "tiktok",
+    "reels",
+    "subtitles"
+  ],
+  "author": "Antigravity Engineering",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^40.8.0"
+  }
+}
