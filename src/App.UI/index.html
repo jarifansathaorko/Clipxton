@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Clipper — Professional Viral Video Cutter</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="logo-badge">⚡</div>
+      <div class="brand-text">
+        <h1>AI CLIPPER</h1>
+        <span>Viral Video Shortener & Subtitler</span>
+      </div>
+    </div>
+
+    <div class="header-center">
+      <div class="project-title-badge">
+        <span>Project:</span>
+        <strong id="active-project-name">Untitled Project</strong>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button class="btn" id="btn-open-projects" title="Open or Manage Projects">📁 Projects</button>
+      <button class="btn btn-accent" id="btn-ai-handoff" title="AI Clip Generator & Manual Handoff">🤖 AI Generator</button>
+      <button class="btn btn-icon" id="btn-open-settings" title="Settings">⚙️</button>
+      <button class="btn btn-icon" id="btn-open-deps" title="Hardware & Dependencies">📦</button>
+      <button class="btn btn-icon" id="btn-open-logs" title="System Logs">📋</button>
+    </div>
+  </header>
+
+  <!-- Main Body Workspace -->
+  <main class="app-body">
+
+    <!-- Left Panel: Video Player & Timeline -->
+    <section class="player-workspace">
+
+      <!-- Media Dropzone (Shown when no media loaded) -->
+      <div class="dropzone-card" id="media-dropzone">
+        <div class="dropzone-icon">📹</div>
+        <h3>Select or Drag & Drop Long Video</h3>
+        <p>Supports MP4, MOV, MKV, WebM, AVI (up to 2 hours)</p>
+        <button class="btn btn-primary" id="btn-browse-video">📂 Browse Video File</button>
+      </div>
+
+      <!-- Video Stage Container (Shown when media is loaded) -->
+      <div class="video-stage-container" id="video-stage" style="display: none;">
+        <div class="stage-top-bar">
+          <div class="aspect-switcher">
+            <button class="aspect-btn active" data-ratio="9:16">📱 9:16 Vertical (Shorts/TikTok)</button>
+            <button class="aspect-btn" data-ratio="16:9">💻 16:9 Landscape</button>
+            <button class="aspect-btn" data-ratio="1:1">⬛ 1:1 Square</button>
+          </div>
+          <div class="media-specs" id="video-specs-label">1920x1080 | 30fps | H.264</div>
+        </div>
+
+        <!-- Video Viewport with Crop & Subtitle Overlays -->
+        <div class="video-viewport" id="video-viewport">
+          <video id="preview-player" preload="metadata"></video>
+          
+          <!-- Visual Crop Guide Overlay -->
+          <div class="viewport-crop-overlay" id="crop-overlay" style="display: none;">
+            <div class="crop-badge" id="crop-badge">9:16 CROP</div>
+          </div>
+
+          <!-- Real-Time Subtitle Karaoke Overlay -->
+          <div class="subtitle-overlay-box" id="subtitle-overlay" style="bottom: 12%;">
+            <span id="subtitle-text">Subtitles will appear here</span>
+          </div>
+        </div>
+
+        <!-- Crop Position Slider -->
+        <div class="crop-control-bar" id="crop-control-bar">
+          <span>Crop Pan Position:</span>
+          <input type="range" id="crop-x-slider" min="0" max="100" value="50" step="1">
+          <span id="crop-x-val">Center (50%)</span>
+        </div>
+
+        <!-- Playback Controls Deck -->
+        <div class="player-controls-deck">
+          <div class="transport-btns">
+            <button class="btn btn-icon" id="btn-play-pause" title="Play/Pause (Space)">▶</button>
+            <button class="btn btn-icon" id="btn-step-back" title="Step Back 1s">⏪</button>
+            <button class="btn btn-icon" id="btn-step-fwd" title="Step Forward 1s">⏩</button>
+            <div class="timecode-display" id="timecode-display">00:00.000 / 00:00.000</div>
+          </div>
+          <div class="stage-extra-actions">
+            <button class="btn" id="btn-retranscribe" title="Transcribe Audio">🎙️ Transcribe Audio</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Timeline Trimming Card -->
+      <div class="timeline-card" id="timeline-card" style="display: none;">
+        <div class="timeline-header">
+          <strong>Clip Trim Boundaries</strong>
+          <span id="timeline-duration-label">Selected Duration: 0.0s</span>
+          <button class="btn" id="btn-restore-ai" style="padding: 3px 8px; font-size: 11px;">↺ Restore AI Boundaries</button>
+        </div>
+
+        <!-- Visual Scrubber Track -->
+        <div class="timeline-track-container" id="timeline-track">
+          <div class="timeline-progress-bar" id="timeline-progress"></div>
+          <div class="timeline-clip-highlight" id="timeline-clip-range"></div>
+          <div class="timeline-playhead" id="timeline-playhead"></div>
+        </div>
+
+        <!-- Start / End Range Sliders -->
+        <div class="trim-sliders-group">
+          <div class="trim-input-item">
+            <span>In:</span>
+            <input type="range" id="trim-start-slider" min="0" max="1000" value="0">
+            <span id="trim-start-val">00:00.0</span>
+          </div>
+          <div class="trim-input-item">
+            <span>Out:</span>
+            <input type="range" id="trim-end-slider" min="0" max="1000" value="1000">
+            <span id="trim-end-val">00:00.0</span>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Right Panel: AI Review Deck & Export Setup -->
+    <section class="deck-workspace">
+
+      <!-- Deck Header with Workflow Modes & Genre Selection -->
+      <div class="deck-header">
+        <div class="workflow-mode-bar">
+          <div class="workflow-tab active" id="tab-review-mode">Review & Edit Deck</div>
+          <div class="workflow-tab" id="tab-quick-mode">⚡ One-Click Quick Mode</div>
+        </div>
+
+        <div class="genre-controls-row">
+          <label for="genre-select" style="font-size: 12px; color: var(--text-muted);">Style / Genre:</label>
+          <select id="genre-select" class="select-custom" style="flex: 1;">
+            <option value="general">General Viral Highlights</option>
+            <option value="comedy">Comedy & Humor</option>
+            <option value="inspiring">Inspirational & Motivational</option>
+            <option value="tutorial">Educational & How-To</option>
+            <option value="podcast">Podcast & Interview</option>
+            <option value="serious">Serious & News Analysis</option>
+          </select>
+
+          <button class="btn btn-primary" id="btn-find-clips">✨ Find Top Clips</button>
+        </div>
+      </div>
+
+      <!-- Suggested Clips List Container -->
+      <div class="clips-scroll-container" id="clips-list-container">
+        <div class="empty-state-deck" id="empty-state-deck">
+          <div class="icon">🎬</div>
+          <h3>No Clips Generated Yet</h3>
+          <p>Import a video and click "✨ Find Top Clips" to generate AI viral highlights with hooks.</p>
+        </div>
+      </div>
+
+      <!-- Deck Footer with Export Settings & Actions -->
+      <div class="deck-footer-bar">
+        <div class="export-options-deck">
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 6px;">
+            <span>Subtitle Preset:</span>
+            <select id="preset-select" class="select-custom" style="padding: 4px 8px; font-size: 12px;">
+              <option value="tiktok_pop">TikTok / Reels Pop</option>
+              <option value="karaoke_vibrant">Karaoke Dynamic Glow</option>
+              <option value="bold_yellow">Bold Yellow High-Retention</option>
+              <option value="clean_minimal">Clean Minimalist</option>
+              <option value="boxed_badge">Boxed Badge</option>
+            </select>
+            <label style="display: flex; align-items: center; gap: 4px; margin-left: 10px; cursor: pointer;">
+              <input type="checkbox" id="check-burn-in" checked> Burn-in Subtitles
+            </label>
+            <label style="display: flex; align-items: center; gap: 4px; margin-left: 6px; cursor: pointer;">
+              <input type="checkbox" id="check-export-srt" checked> Export .SRT
+            </label>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">
+            <span style="color: var(--text-dim);" id="export-path-label">Export Dir: exports/</span>
+            <button class="btn" id="btn-change-export-dir" style="padding: 3px 8px; font-size: 11px;">Change</button>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <button class="btn btn-accent" id="btn-export-all">🚀 Export All Accepted Clips (<span id="accepted-count-badge">0</span>)</button>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ==================== MODALS & DRAWERS ==================== -->
+
+  <!-- AI Provider & Manual Handoff Modal -->
+  <div class="modal-overlay" id="modal-ai-handoff">
+    <div class="modal-dialog" style="max-width: 760px;">
+      <div class="modal-header">
+        <h3>🤖 AI Clip Generation & Selection</h3>
+        <button class="btn btn-icon btn-close-modal" data-target="modal-ai-handoff">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="workflow-mode-bar">
+          <div class="workflow-tab active" id="tab-provider-manual">💎 Manual Account Handoff ($0 Cost / No API Fees)</div>
+          <div class="workflow-tab" id="tab-provider-api">⚡ Automated Cloud API (Optional)</div>
+        </div>
+
+        <!-- Manual Handoff View -->
+        <div id="view-manual-handoff" style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: var(--radius-sm); padding: 10px 14px; color: var(--primary); font-size: 12px; line-height: 1.5;">
+            <strong>Zero Extra Cost Workflow:</strong> Use your existing personal ChatGPT, Claude, or Gemini subscription without paying per-token API charges.
+          </div>
+
+          <div>
+            <strong>Step 1: Copy Request Packet & Transcript</strong>
+            <div class="packet-preview-box" id="packet-preview-box">Request packet will be generated from transcript...</div>
+            <div style="margin-top: 8px; display: flex; gap: 8px;">
+              <button class="btn btn-primary" id="btn-copy-packet">📋 Copy Packet to Clipboard</button>
+            </div>
+          </div>
+
+          <div>
+            <strong>Step 2: Open Your AI Provider</strong>
+            <div style="display: flex; gap: 8px; margin-top: 6px;">
+              <button class="btn" id="btn-open-chatgpt">🌐 Open ChatGPT</button>
+              <button class="btn" id="btn-open-claude">🌐 Open Claude</button>
+              <button class="btn" id="btn-open-gemini">🌐 Open Gemini</button>
+            </div>
+          </div>
+
+          <div>
+            <strong>Step 3: Paste AI JSON Response Below</strong>
+            <textarea id="ai-json-input" class="response-textarea" placeholder="Paste the JSON response returned by ChatGPT / Claude / Gemini here..."></textarea>
+          </div>
+        </div>
+
+        <!-- Automated Cloud API View -->
+        <div id="view-api-handoff" style="display: none; flex-direction: column; gap: 12px;">
+          <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: var(--radius-sm); padding: 10px 14px; color: var(--warning); font-size: 12px; line-height: 1.5;">
+            <strong>Warning:</strong> Automated API mode communicates directly with cloud provider APIs. This may consume paid API usage credits.
+          </div>
+
+          <div>
+            <label style="display: block; font-weight: 600; margin-bottom: 4px;">Provider:</label>
+            <select id="api-provider-select" class="select-custom" style="width: 100%;">
+              <option value="openai">OpenAI (GPT-4o / GPT-4 Turbo)</option>
+              <option value="gemini">Google Gemini (Gemini 1.5 Flash)</option>
+              <option value="claude">Anthropic Claude (Claude 3.5 Sonnet)</option>
+            </select>
+          </div>
+
+          <div>
+            <label style="display: block; font-weight: 600; margin-bottom: 4px;">API Key:</label>
+            <input type="password" id="api-key-input" class="select-custom" style="width: 100%;" placeholder="sk-...">
+          </div>
+        </div>
+
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-close-modal" data-target="modal-ai-handoff">Cancel</button>
+        <button class="btn btn-primary" id="btn-validate-apply-clips">✓ Validate & Apply Clips</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Projects Browser Drawer / Modal -->
+  <div class="modal-overlay" id="modal-projects">
+    <div class="modal-dialog" style="max-width: 640px;">
+      <div class="modal-header">
+        <h3>📁 Saved Projects</h3>
+        <button class="btn btn-icon btn-close-modal" data-target="modal-projects">✕</button>
+      </div>
+      <div class="modal-body" id="projects-list-body">
+        <p style="color: var(--text-muted);">Loading projects list...</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-close-modal" data-target="modal-projects">Close</button>
+        <button class="btn btn-primary" id="btn-modal-new-project">+ New Project</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Drawer / Modal -->
+  <div class="modal-overlay" id="modal-settings">
+    <div class="modal-dialog" style="max-width: 580px;">
+      <div class="modal-header">
+        <h3>⚙️ Global Preferences & Settings</h3>
+        <button class="btn btn-icon btn-close-modal" data-target="modal-settings">✕</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label style="display: block; font-weight: 600; margin-bottom: 4px;">Default Number of Clips:</label>
+          <input type="number" id="setting-clip-count" class="select-custom" style="width: 100%;" value="10" min="1" max="25">
+        </div>
+        <div>
+          <label style="display: block; font-weight: 600; margin-bottom: 4px;">Clip Duration Range (Seconds):</label>
+          <div style="display: flex; gap: 10px;">
+            <input type="number" id="setting-min-dur" class="select-custom" style="flex: 1;" value="15" placeholder="Min">
+            <input type="number" id="setting-max-dur" class="select-custom" style="flex: 1;" value="60" placeholder="Max">
+          </div>
+        </div>
+        <div>
+          <label style="display: block; font-weight: 600; margin-bottom: 4px;">Hardware Video Encoding:</label>
+          <select id="setting-gpu" class="select-custom" style="width: 100%;">
+            <option value="auto">Auto (Detect NVENC, QuickSync, AMF, or CPU)</option>
+            <option value="nvenc">NVIDIA NVENC (GPU Accelerated)</option>
+            <option value="qsv">Intel QuickSync (QSV)</option>
+            <option value="amf">AMD AMF</option>
+            <option value="cpu">Force CPU Software Encoding (libx264)</option>
+          </select>
+        </div>
+        <div>
+          <label style="display: block; font-weight: 600; margin-bottom: 4px;">Whisper Transcription Model:</label>
+          <select id="setting-whisper-model" class="select-custom" style="width: 100%;">
+            <option value="base.en">base.en (Fast & Balanced, Recommended)</option>
+            <option value="tiny.en">tiny.en (Ultra Fast, Lowest Memory)</option>
+            <option value="small.en">small.en (Higher Accuracy)</option>
+            <option value="medium.en">medium.en (Maximum Accuracy, Slower)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary btn-close-modal" data-target="modal-settings">Save & Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hardware & Dependencies Modal -->
+  <div class="modal-overlay" id="modal-deps">
+    <div class="modal-dialog" style="max-width: 580px;">
+      <div class="modal-header">
+        <h3>📦 Environment & Hardware Status</h3>
+        <button class="btn btn-icon btn-close-modal" data-target="modal-deps">✕</button>
+      </div>
+      <div class="modal-body" id="deps-body">
+        <div style="display: flex; flex-direction: column; gap: 8px;" id="deps-details">
+          <p>Checking hardware and FFmpeg status...</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-refresh-deps">🔄 Refresh Status</button>
+        <button class="btn btn-primary btn-close-modal" data-target="modal-deps">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Diagnostics & Logs Modal -->
+  <div class="modal-overlay" id="modal-logs">
+    <div class="modal-dialog" style="max-width: 720px;">
+      <div class="modal-header">
+        <h3>📋 Structured Diagnostics & Logs</h3>
+        <button class="btn btn-icon btn-close-modal" data-target="modal-logs">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="packet-preview-box" id="logs-console" style="max-height: 380px;">[System initialized. Ready.]</div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-clear-logs">Clear</button>
+        <button class="btn btn-primary" id="btn-copy-logs">Copy Logs</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Deck -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

@@ -1,0 +1,254 @@
+"""
+Project Persistence Manager for AI Clipper.
+Combines SQLite database for atomic transactions and relational querying
+with human-readable versioned JSON manifest (.clipx / project.json).
+"""
+
+import os
+import sys
+import sqlite3
+import json
+import time
+from typing import List, Optional, Dict, Any, Tuple
+
+worker_dir = os.path.dirname(__file__)
+if worker_dir not in sys.path:
+    sys.path.insert(0, worker_dir)
+core_dir = os.path.abspath(os.path.join(worker_dir, "..", "App.Core"))
+if core_dir not in sys.path:
+    sys.path.insert(0, core_dir)
+
+from models import (
+    ProjectManifest,
+    TranscriptData,
+    MediaMetadata,
+    ProjectSettings,
+    NormalizedClip
+)
+
+DEFAULT_DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects", "clipxton_projects.db"))
+
+def get_db_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
+    path = db_path or DEFAULT_DB_PATH
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_database(db_path: Optional[str] = None):
+    """Initializes tables for projects, transcripts, clips, and exports."""
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS projects (
+        project_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        source_video_path TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_modified TEXT NOT NULL,
+        manifest_json TEXT NOT NULL
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS transcripts (
+        project_id TEXT PRIMARY KEY,
+        language TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        model_used TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        transcript_json TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS clips (
+        clip_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        start_ms INTEGER NOT NULL,
+        end_ms INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        rationale TEXT NOT NULL,
+        score REAL NOT NULL,
+        status TEXT NOT NULL,
+        export_status TEXT NOT NULL,
+        exported_path TEXT,
+        clip_json TEXT NOT NULL,
+        PRIMARY KEY (clip_id, project_id),
+        FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    )
+    """)
+
+    conn.commit()
+    conn.close()
+
+def save_project(
+    manifest: ProjectManifest,
+    transcript: Optional[TranscriptData] = None,
+    save_manifest_file: bool = True,
+    db_path: Optional[str] = None
+) -> str:
+    """
+    Saves project to SQLite and optionally writes project.json / .clipx.
+    """
+    init_database(db_path)
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+
+    manifest.last_modified = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    manifest_str = manifest.model_dump_json(indent=2)
+
+    cur.execute("""
+    INSERT INTO projects (project_id, name, version, source_video_path, created_at, last_modified, manifest_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(project_id) DO UPDATE SET
+        name=excluded.name,
+        source_video_path=excluded.source_video_path,
+        last_modified=excluded.last_modified,
+        manifest_json=excluded.manifest_json
+    """, (
+        manifest.project_id,
+        manifest.name,
+        manifest.version,
+        manifest.source_media.file_path,
+        manifest.created_at,
+        manifest.last_modified,
+        manifest_str
+    ))
+
+    if transcript:
+        trans_str = transcript.model_dump_json(indent=2)
+        cur.execute("""
+        INSERT INTO transcripts (project_id, language, duration_ms, model_used, created_at, transcript_json)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(project_id) DO UPDATE SET
+            language=excluded.language,
+            duration_ms=excluded.duration_ms,
+            model_used=excluded.model_used,
+            transcript_json=excluded.transcript_json
+        """, (
+            manifest.project_id,
+            transcript.language,
+            transcript.duration_ms,
+            transcript.model_used,
+            transcript.created_at,
+            trans_str
+        ))
+
+    cur.execute("DELETE FROM clips WHERE project_id = ?", (manifest.project_id,))
+    for c in manifest.clips:
+        c_str = c.model_dump_json()
+        cur.execute("""
+        INSERT INTO clips (clip_id, project_id, start_ms, end_ms, title, rationale, score, status, export_status, exported_path, clip_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            c.id,
+            manifest.project_id,
+            c.start_ms,
+            c.end_ms,
+            c.title,
+            c.rationale,
+            c.score,
+            c.status,
+            c.export_status,
+            c.exported_file_path,
+            c_str
+        ))
+
+    conn.commit()
+    conn.close()
+
+    if save_manifest_file:
+        proj_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects"))
+        os.makedirs(proj_dir, exist_ok=True)
+        manifest_file = os.path.join(proj_dir, f"{manifest.project_id}.clipx")
+        with open(manifest_file, "w", encoding="utf-8") as f:
+            f.write(manifest_str)
+        return manifest_file
+
+    return manifest.project_id
+
+def load_project(
+    project_id_or_path: str,
+    db_path: Optional[str] = None
+) -> Tuple[ProjectManifest, Optional[TranscriptData]]:
+    """
+    Loads project from SQLite or from .clipx / project.json file.
+    """
+    init_database(db_path)
+
+    if os.path.isfile(project_id_or_path):
+        with open(project_id_or_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            manifest = ProjectManifest.model_validate(data)
+            project_id = manifest.project_id
+            transcript = get_transcript_for_project(project_id, db_path)
+            return manifest, transcript
+
+    project_id = project_id_or_path
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+
+    cur.execute("SELECT manifest_json FROM projects WHERE project_id = ?", (project_id,))
+    row = cur.fetchone()
+    if not row:
+        conn.close()
+        raise FileNotFoundError(f"Project '{project_id}' not found in database.")
+
+    manifest = ProjectManifest.model_validate_json(row["manifest_json"])
+    transcript = get_transcript_for_project(project_id, db_path)
+    conn.close()
+    return manifest, transcript
+
+def get_transcript_for_project(project_id: str, db_path: Optional[str] = None) -> Optional[TranscriptData]:
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+    cur.execute("SELECT transcript_json FROM transcripts WHERE project_id = ?", (project_id,))
+    row = cur.fetchone()
+    conn.close()
+    if row:
+        return TranscriptData.model_validate_json(row["transcript_json"])
+    return None
+
+def list_projects(db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Lists all stored projects with metadata."""
+    init_database(db_path)
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+    cur.execute("SELECT project_id, name, source_video_path, last_modified FROM projects ORDER BY last_modified DESC")
+    rows = cur.fetchall()
+    conn.close()
+
+    result = []
+    for r in rows:
+        video_exists = os.path.exists(r["source_video_path"])
+        result.append({
+            "project_id": r["project_id"],
+            "name": r["name"],
+            "source_video_path": r["source_video_path"],
+            "last_modified": r["last_modified"],
+            "media_exists": video_exists
+        })
+    return result
+
+def relink_media(project_id: str, new_path: str, db_path: Optional[str] = None) -> ProjectManifest:
+    """Updates media file path if moved."""
+    manifest, transcript = load_project(project_id, db_path)
+    if not os.path.exists(new_path):
+        raise FileNotFoundError(f"New media file does not exist at: {new_path}")
+
+    from media_probe import probe_media_file
+    new_metadata = probe_media_file(new_path)
+    manifest.source_media = new_metadata
+    save_project(manifest, transcript, save_manifest_file=True, db_path=db_path)
+    return manifest
