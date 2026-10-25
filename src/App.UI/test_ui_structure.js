@@ -108,10 +108,17 @@ assert(preloadJs.includes('deactivateLicense'), 'preload.js must expose deactiva
 assert(preloadJs.includes('activateOnlineKey'), 'preload.js must expose activateOnlineKey');
 assert(preloadJs.includes('validateOnlineLicense'), 'preload.js must expose validateOnlineLicense');
 assert(preloadJs.includes('deactivateDevice'), 'preload.js must expose deactivateDevice');
+assert(preloadJs.includes('quitApp'), 'preload.js must expose quitApp');
 assert(js.includes('loadAndRenderLicense'), 'renderer.js must implement loadAndRenderLicense');
 assert(js.includes('handleActivateOnlineKey'), 'renderer.js must implement handleActivateOnlineKey');
+assert(js.includes('showStartupLicenseScreen'), 'renderer.js must implement showStartupLicenseScreen');
+assert(js.includes('hideStartupLicenseScreen'), 'renderer.js must implement hideStartupLicenseScreen');
 assert(html.includes('data-tab="tab-content-license"'), 'index.html must have tab button for tab-content-license');
-console.log('✓ Offline & Online hybrid licensing preload API bridge & renderer integration verified');
+assert(html.includes('id="startup-license-overlay"'), 'index.html must include startup-license-overlay');
+assert(html.includes('id="startup-key-input"'), 'index.html must include startup-key-input');
+assert(html.includes('id="btn-startup-activate"'), 'index.html must include btn-startup-activate');
+assert(css.includes('.startup-license-overlay'), 'styles.css must style .startup-license-overlay');
+console.log('✓ Offline & Online hybrid licensing and Startup Activation Gate verified');
 
 // 6. Verify Modern Dark Navy Theme CSS variables
 const requiredCssVars = [
