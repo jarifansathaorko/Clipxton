@@ -980,7 +980,7 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                   </svg>
-                  <span id="license-status-banner-text"><strong>Privacy-First Hybrid Licensing:</strong> License keys are validated online via our serverless Cloudflare D1 backend. Successful validation grants a 7-day offline grace period, ensuring full uninterrupted project access even without internet connectivity.</span>
+                  <span id="license-status-banner-text"><strong>Commercial Licensing:</strong> License keys are validated online via our Cloudflare serverless backend with air-gapped Ed25519 digital signature support.</span>
                 </div>
 
                 <!-- License Information Grid -->
@@ -1018,8 +1018,6 @@
                     <span id="license-display-last-checkin">—</span>
                   </div>
                   <div class="license-info-field">
-                    <label>Offline Grace Period:</label>
-                    <span id="license-display-grace-period">—</span>
                   </div>
                   <div class="license-info-field">
                     <label>Plan Remaining Time:</label>
@@ -1144,6 +1142,68 @@
       <div class="arc-modal-footer">
         <button class="btn btn-sm btn-outline" id="btn-arc-skip">Use CPU Instead</button>
         <button class="btn btn-sm btn-primary" id="btn-arc-download">⚡ Download & Enable Arc GPU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== STARTUP LICENSE ACTIVATION SCREEN ==================== -->
+  <div class="startup-license-overlay" id="startup-license-overlay" style="display: none;">
+    <div class="startup-license-card">
+      <div class="startup-license-header">
+        <img src="assets/branding/clipxton_logo_transparent.png" alt="Clipxton" class="startup-logo">
+        <h2>Activate Clipxton</h2>
+        <p>Please enter your commercial license key to unlock all features.</p>
+      </div>
+
+      <div class="startup-alert-box" id="startup-license-alert" style="display: none;"></div>
+
+      <form id="form-startup-license">
+        <div class="form-group-startup">
+          <label for="startup-key-input">License Key</label>
+          <div class="startup-input-wrap">
+            <input 
+              type="text" 
+              id="startup-key-input" 
+              class="form-control-startup" 
+              placeholder="CLX-PRO-XXXX-XXXX-XXXX" 
+              autocomplete="off" 
+              spellcheck="false" 
+              required
+            >
+          </div>
+          <span class="startup-help-text">Enter the commercial key received with your purchase to unlock all features.</span>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-lg startup-btn" id="btn-startup-activate">
+          <span>⚡ Activate & Unlock Application</span>
+        </button>
+      </form>
+
+      <!-- Offline / Alternative Options Section -->
+      <div class="startup-divider">
+        <span>OR AIR-GAPPED OFFLINE LICENSE</span>
+      </div>
+
+      <div class="startup-alt-actions">
+        <button class="btn btn-outline btn-sm" id="btn-startup-import-file">
+          📂 Import Offline File (.clipx-license)
+        </button>
+        <button class="btn btn-outline btn-sm" id="btn-startup-paste-toggle">
+          📝 Paste Offline License
+        </button>
+      </div>
+
+      <div id="startup-paste-box" style="display: none; margin-top: 14px;">
+        <textarea id="startup-raw-license-input" class="textarea-custom" rows="3" placeholder='Paste your signed license JSON: {"payload": {...}, "signature": "..."}' style="width: 100%; font-family: monospace; font-size: 11px;"></textarea>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
+          <button class="btn btn-xs btn-outline" id="btn-cancel-startup-paste">Cancel</button>
+          <button class="btn btn-xs btn-primary" id="btn-submit-startup-paste">Verify & Unlock</button>
+        </div>
+      </div>
+
+      <div class="startup-footer-note">
+        <span id="startup-device-info">Device: Checking...</span>
+        <button class="btn-link btn-xs" id="btn-startup-quit" style="color: var(--text-dim);">Quit Application</button>
       </div>
     </div>
   </div>
