@@ -18,7 +18,8 @@ let state = {
   currentChunkIndex: 0,
   totalChunks: 1,
   selectedClips: new Set(),
-  projectsList: []
+  projectsList: [],
+  preferredWhisperModel: ''
 };
 
 // UI Elements Cache
@@ -286,8 +287,12 @@ function loadPreferences() {
     if (prefs.gpu && document.getElementById('setting-gpu')) {
       document.getElementById('setting-gpu').value = prefs.gpu;
     }
-    if (prefs.whisper_model && document.getElementById('setting-whisper-model')) {
-      document.getElementById('setting-whisper-model').value = prefs.whisper_model;
+    if (prefs.whisper_model) {
+      state.preferredWhisperModel = prefs.whisper_model;
+      const modelSelect = document.getElementById('setting-whisper-model');
+      if (modelSelect && modelSelect.options.length > 0 && Array.from(modelSelect.options).some(o => o.value === prefs.whisper_model)) {
+        modelSelect.value = prefs.whisper_model;
+      }
     }
   } catch (err) {
     log('warn', `Failed to load preferences: ${err.message}`);
@@ -821,7 +826,21 @@ async function startTranscription() {
     return;
   }
   const videoPath = state.currentProject.source_media.file_path;
-  const modelSize = document.getElementById('setting-whisper-model').value || 'base.en';
+  const modelSelect = document.getElementById('setting-whisper-model');
+  const modelSize = modelSelect ? modelSelect.value : '';
+
+  if (!modelSize) {
+    showToast('No Whisper model downloaded yet. Please download one in Settings > Installation & Tools.', 'warning', 6000);
+    switchView('view-settings');
+    document.querySelectorAll('.settings-nav-tabs .settings-tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.settings-tab-content').forEach(c => c.classList.remove('active'));
+    const installBtn = document.querySelector('.settings-tab-btn[data-tab="tab-content-installation"]');
+    if (installBtn) installBtn.classList.add('active');
+    const installContent = document.getElementById('tab-content-installation');
+    if (installContent) installContent.classList.add('active');
+    return;
+  }
+
   const statusText = document.getElementById('gen-transcript-status-text');
   const statusDot = document.getElementById('transcript-status-dot');
 
@@ -1778,30 +1797,78 @@ async function refreshToolsStatus() {
     }
 
     const modelsListContainer = document.getElementById('whisper-models-list');
-    if (modelsListContainer && tools.whisper && tools.whisper.models) {
-      modelsListContainer.innerHTML = tools.whisper.models.map(m => `
-        <div class="tool-model-item">
-          <div class="tool-model-title">
-            <span>${m.name}</span>
-            ${m.installed ? '<span class="score-badge">Installed ✓</span>' : `<span style="font-size:10px; color:var(--text-dim);">~${m.size_mb} MB</span>`}
+    if (tools.whisper && tools.whisper.models) {
+      updateDownloadedWhisperModelsDropdown(tools.whisper.models);
+      if (modelsListContainer) {
+        modelsListContainer.innerHTML = tools.whisper.models.map(m => `
+          <div class="tool-model-item">
+            <div class="tool-model-title">
+              <span>${m.name}</span>
+              ${m.installed ? '<span class="score-badge">Installed ✓</span>' : `<span style="font-size:10px; color:var(--text-dim);">~${m.size_mb} MB</span>`}
+            </div>
+            <div class="tool-model-desc">${m.description}</div>
+            <button class="btn btn-xs ${m.installed ? 'btn-outline' : 'btn-primary'} btn-dl-model" data-model="${m.id}">
+              ${m.installed ? '↺ Re-download' : '⬇ Download'}
+            </button>
           </div>
-          <div class="tool-model-desc">${m.description}</div>
-          <button class="btn btn-xs ${m.installed ? 'btn-outline' : 'btn-primary'} btn-dl-model" data-model="${m.id}">
-            ${m.installed ? '↺ Re-download' : '⬇ Download'}
-          </button>
-        </div>
-      `).join('');
+        `).join('');
 
-      modelsListContainer.querySelectorAll('.btn-dl-model').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          const modelId = e.target.getAttribute('data-model');
-          handleDownloadWhisperModel(modelId);
+        modelsListContainer.querySelectorAll('.btn-dl-model').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            const modelId = e.target.getAttribute('data-model');
+            handleDownloadWhisperModel(modelId);
+          });
         });
-      });
+      }
     }
 
   } catch (err) {
     log('error', `Failed to load tools status: ${err.message}`);
+  }
+}
+
+function updateDownloadedWhisperModelsDropdown(models) {
+  const select = document.getElementById('setting-whisper-model');
+  const helpText = document.getElementById('whisper-model-help-text');
+  if (!select) return;
+
+  const currentVal = select.value || state.preferredWhisperModel || '';
+  const installed = (models || []).filter(m => m.installed);
+
+  select.innerHTML = '';
+
+  if (installed.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '⚠️ No models downloaded yet (Go to "Installation & Tools" to download)';
+    opt.disabled = true;
+    opt.selected = true;
+    select.appendChild(opt);
+    if (helpText) {
+      helpText.textContent = 'No local Whisper models downloaded. Please download at least one model in the "Installation & Tools" tab.';
+      helpText.style.color = 'var(--warning)';
+    }
+    return;
+  }
+
+  if (helpText) {
+    helpText.textContent = 'Showing only downloaded Whisper speech models. Download more in the "Installation & Tools" tab.';
+    helpText.style.color = 'var(--text-dim)';
+  }
+
+  installed.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = `${m.name} (${m.id}, ~${m.size_mb} MB) ✓`;
+    if (m.id === currentVal) {
+      opt.selected = true;
+    }
+    select.appendChild(opt);
+  });
+
+  // If previous value wasn't in installed list, default to first installed model
+  if (!installed.some(m => m.id === select.value)) {
+    select.value = installed[0].id;
   }
 }
 
