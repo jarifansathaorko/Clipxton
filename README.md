@@ -82,7 +82,8 @@ Clipxton/
 │   └── ffmpeg/               # Bundled FFmpeg & FFprobe binaries
 ├── docs/
 │   ├── TECHNICAL_PRD.md      # Comprehensive Technical PRD & Architecture Specification
-│   └── API_SCHEMA.md         # Data contracts & JSON schemas for transcripts and clips
+│   ├── API_SCHEMA.md         # Data contracts & JSON schemas for transcripts and clips
+│   └── UI_REDESIGN_STYLE_GUIDE.md # UI Redesign Architecture, Design Tokens & Style Guide
 ├── projects/                 # SQLite database & saved .clipx project manifests
 ├── src/
 │   ├── App.Core/             # Shared data models, prompt templates & subtitle presets
@@ -97,12 +98,13 @@ Clipxton/
 │   │   ├── video_processor.py# Aspect reframing, ASS karaoke burn-in, NVENC/QSV export
 │   │   ├── project_manager.py# SQLite DB transactions & manifest persistence
 │   │   └── worker_server.py  # Local REST server on port 8765
-│   └── App.UI/               # Windows Desktop UI
+│   └── App.UI/               # Windows Desktop UI (Redesigned Minimalist Dark Theme)
 │       ├── main.js           # Electron main process & native dialogs
 │       ├── preload.js        # Context bridge IPC bindings
-│       ├── index.html        # Windows 11 Fluent user interface
-│       ├── styles.css        # Dark mode Fluent typography & animations
-│       ├── renderer.js       # Front-end UI logic & player controller
+│       ├── index.html        # Card-based multi-view UI with persistent bottom bar
+│       ├── styles.css        # Neon blue-violet & dark navy stylesheet
+│       ├── renderer.js       # Front-end UI controller & timeline engine
+│       ├── test_ui_structure.js # UI structural & DOM contract verification test
 │       └── package.json      # Electron project dependencies
 ├── tests/
 │   ├── unit/                 # Unit test suite for models, persistence & validation
@@ -157,6 +159,12 @@ Unit tests:
 Full end-to-end integration test (creates synthetic video, tests metadata probing, audio extraction, and 9:16 export with subtitles):
 ```powershell
 .\.venv\Scripts\pytest.exe tests\integration\test_full_pipeline.py -v
+```
+
+UI structure, layout contract & syntax tests:
+```powershell
+cd src\App.UI
+npm test
 ```
 
 ---

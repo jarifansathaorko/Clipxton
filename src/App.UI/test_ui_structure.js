@@ -1,0 +1,110 @@
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+
+console.log('Running UI structure and contract verification...');
+
+const htmlPath = path.join(__dirname, 'index.html');
+const cssPath = path.join(__dirname, 'styles.css');
+const jsPath = path.join(__dirname, 'renderer.js');
+
+const html = fs.readFileSync(htmlPath, 'utf8');
+const css = fs.readFileSync(cssPath, 'utf8');
+const js = fs.readFileSync(jsPath, 'utf8');
+
+// 1. Verify Navigation and Views
+const requiredViews = [
+  'view-home',
+  'view-generator',
+  'view-projects',
+  'view-history',
+  'view-settings'
+];
+requiredViews.forEach(v => {
+  assert(html.includes(`id="${v}"`), `Missing view element: ${v}`);
+});
+console.log('✓ All 5 major application views are defined in HTML');
+
+// 2. Verify Stepper Elements
+const stepperElements = [
+  'generator-stepper',
+  'step-btn-1',
+  'step-btn-2',
+  'step-btn-3',
+  'deck-steps-1-and-2',
+  'deck-step-3-clips'
+];
+stepperElements.forEach(s => {
+  assert(html.includes(`id="${s}"`), `Missing stepper element: ${s}`);
+});
+console.log('✓ All Clip Generator stepper elements and subviews are present');
+
+// 3. Verify Persistent Bottom Bar Elements
+const bottomBarElements = [
+  'global-bottom-bar',
+  'bottom-status-dot',
+  'bottom-status-title',
+  'bottom-status-detail',
+  'global-progress-track',
+  'global-progress-fill',
+  'global-progress-pct',
+  'btn-global-export-selected'
+];
+bottomBarElements.forEach(b => {
+  assert(html.includes(`id="${b}"`), `Missing bottom bar element: ${b}`);
+});
+console.log('✓ Unified Persistent Bottom Bar is present');
+
+// 4. Verify Video, Subtitle, and Trimming Elements
+const videoControls = [
+  'preview-player',
+  'video-viewport',
+  'crop-overlay',
+  'subtitle-overlay',
+  'subtitle-text',
+  'crop-x-slider',
+  'timeline-track',
+  'btn-set-in',
+  'btn-set-out',
+  'btn-restore-ai',
+  'clips-list-container'
+];
+videoControls.forEach(vc => {
+  assert(html.includes(`id="${vc}"`), `Missing video/trimming element: ${vc}`);
+});
+console.log('✓ Video preview, subtitle overlay, and trimming controls verified');
+
+// 5. Verify Settings Tabs and Installation Elements
+const settingsElements = [
+  'tab-content-general',
+  'tab-content-clips',
+  'tab-content-providers',
+  'tab-content-installation',
+  'tab-content-storage',
+  'tab-content-output',
+  'tab-content-logs',
+  'btn-run-easy-setup',
+  'btn-install-ffmpeg',
+  'whisper-models-list'
+];
+settingsElements.forEach(se => {
+  assert(html.includes(`id="${se}"`), `Missing settings/installation element: ${se}`);
+});
+console.log('✓ Settings tabs, Easy Setup, and Tools management verified');
+
+// 6. Verify Modern Dark Navy Theme CSS variables
+const requiredCssVars = [
+  '--bg-app',
+  '--bg-sidebar',
+  '--bg-card',
+  '--accent-gradient',
+  '--border-color',
+  '--radius-md',
+  '--font-family'
+];
+requiredCssVars.forEach(cv => {
+  assert(css.includes(cv), `Missing CSS custom property: ${cv}`);
+});
+console.log('✓ Dark Navy theme design tokens and styles verified');
+
+console.log('All UI structure assertions passed successfully!');
