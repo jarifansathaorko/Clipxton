@@ -111,18 +111,8 @@ class LicensingService {
             return this.cachedState;
           }
 
-          // Check 7-day offline grace period
-          if (graceTime && now > graceTime) {
-            this.cachedState = this._createOnlineState(onlineData, false, LICENSE_STATUS.GRACE_EXPIRED, 'Offline grace period of 7 days has expired. Please connect to the internet to validate your license.');
-            return this.cachedState;
-          }
-
-          // Check if we are in the grace period window (more than 24 hours since last online validation)
-          const lastValTime = onlineData.lastValidatedAt ? Date.parse(onlineData.lastValidatedAt) : 0;
-          const isGracePeriod = (now - lastValTime > 24 * 60 * 60 * 1000);
-          const currentStatus = isGracePeriod ? LICENSE_STATUS.GRACE_PERIOD : LICENSE_STATUS.ACTIVE;
-
-          this.cachedState = this._createOnlineState(onlineData, true, currentStatus, null);
+          // Valid online activated license: all features unlocked
+          this.cachedState = this._createOnlineState(onlineData, true, LICENSE_STATUS.ACTIVE, null);
           return this.cachedState;
         }
       } catch (err) {
