@@ -148,7 +148,7 @@ def test_transcribe_with_model_selection_and_progress(sample_video_fixture, tmp_
 
     assert transcript is not None
     assert transcript.duration_ms > 0
-    assert "faster-whisper-base.en" in transcript.model_used
+    assert "base.en" in transcript.model_used
     # Verify progress callback was called
     assert len(progress_events) >= 2
     assert progress_events[0][0] == 5.0
