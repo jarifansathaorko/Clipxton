@@ -107,4 +107,10 @@ requiredCssVars.forEach(cv => {
 });
 console.log('✓ Dark Navy theme design tokens and styles verified');
 
+// 7. Verify Model Preset Removal and Downloaded Models Filter
+assert(!html.includes('id="gen-model-select"'), 'gen-model-select should be removed');
+assert(!html.includes('Model Preset:'), 'Model Preset label should be removed');
+assert(js.includes('updateDownloadedWhisperModelsDropdown'), 'updateDownloadedWhisperModelsDropdown must be defined in renderer.js');
+console.log('✓ Model Preset successfully removed & downloaded Whisper models filter verified');
+
 console.log('All UI structure assertions passed successfully!');
