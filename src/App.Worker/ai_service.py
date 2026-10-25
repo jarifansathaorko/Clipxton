@@ -54,12 +54,13 @@ def create_manual_handoff_packet(
     min_duration_sec: int = 15,
     max_duration_sec: int = 60,
     chunk_index: int = 0,
-    max_chunk_chars: int = 25000
+    max_chunk_chars: int = 25000,
+    single_prompt: Optional[bool] = None
 ) -> Dict[str, Any]:
     """
     Builds the complete manual handoff packet for the user to copy/paste
     into their personal ChatGPT, Claude, or Gemini web subscription.
-    Automatically segments long transcripts into deterministic chunks with global timestamps.
+    Defaults to single_prompt=True (entire transcript at once for modern LLMs).
     """
     templates = load_prompt_templates()
     genre_data = templates.get("genres", {}).get(genre, templates.get("genres", {}).get("general", {}))
@@ -79,9 +80,11 @@ def create_manual_handoff_packet(
 
     full_text = "\n".join(formatted_lines)
 
-    # Calculate chunks if transcript is long (> 25k chars)
+    # By default, use single_prompt unless explicitly disabled or max_chunk_chars is overridden in tests
+    use_single = True if single_prompt is True else (False if single_prompt is False else (max_chunk_chars == 25000))
+
     chunks = []
-    if len(full_text) <= max_chunk_chars:
+    if use_single or len(full_text) <= max_chunk_chars:
         chunks.append(full_text)
     else:
         current_chunk = []

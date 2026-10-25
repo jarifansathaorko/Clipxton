@@ -116,35 +116,43 @@ body {
 }
 
 .sidebar-brand {
-  padding: 20px 16px 16px 16px;
+  padding: 16px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-start;
+  min-height: 56px;
+  overflow: hidden;
 }
 
-.brand-logo-badge {
-  width: 36px;
-  height: 36px;
-  background: linear-gradient(135deg, rgba(79, 70, 229, 0.3), rgba(124, 58, 237, 0.3));
-  border: 1px solid rgba(129, 140, 248, 0.4);
-  border-radius: var(--radius-md);
+.sidebar-brand-logo {
+  height: 28px;
+  width: auto;
+  max-width: 155px;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+  filter: drop-shadow(0 2px 8px rgba(88, 101, 242, 0.35));
+}
+
+.sidebar-brand-logo.icon-only {
+  display: none;
+}
+
+.empty-state-icon-box {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 12px auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 16px rgba(99, 102, 241, 0.3);
 }
 
-.brand-info h2 {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.3px;
-  color: #ffffff;
-}
-
-.brand-info span {
-  font-size: 11px;
-  color: var(--text-dim);
+.empty-brand-icon {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
   display: block;
+  opacity: 0.85;
 }
 
 /* Sidebar Nav */
@@ -856,13 +864,18 @@ input:checked + .slider:before {
 }
 
 .recent-item-title {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-main);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-main);
+  min-width: 0;
 }
 
 .recent-item-sub {
@@ -1672,6 +1685,10 @@ input:checked + .slider:before {
   gap: 10px;
   cursor: pointer;
   transition: var(--transition);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .project-card-item:hover {
@@ -1703,20 +1720,57 @@ input:checked + .slider:before {
   color: #ffffff;
 }
 
+.project-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .project-card-title {
   font-size: 14px;
   font-weight: 700;
   color: var(--text-main);
+  line-height: 1.4;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
 }
 
 .project-card-meta {
   font-size: 11px;
   color: var(--text-dim);
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.project-media-status {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.project-filename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  min-width: 0;
+  flex: 1;
+  color: var(--text-dim);
 }
 
 .project-card-actions {
@@ -2164,4 +2218,111 @@ input:checked + .slider:before {
   .home-grid-layout {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* ==========================================================================
+   Intel Arc GPU Acceleration Modal
+   ========================================================================== */
+.arc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 7, 20, 0.82);
+  backdrop-filter: blur(14px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.25s ease-out;
+}
+
+.arc-modal-card {
+  width: 90%;
+  max-width: 540px;
+  background: linear-gradient(165deg, #111a3d 0%, #0b1129 100%);
+  border: 1px solid rgba(88, 101, 242, 0.4);
+  border-radius: 16px;
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.7), 0 0 30px rgba(88, 101, 242, 0.2);
+  padding: 26px;
+  color: #fff;
+}
+
+.arc-modal-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.arc-modal-header .arc-icon {
+  font-size: 28px;
+  background: linear-gradient(135deg, #00d2ff 0%, #3a7bd5 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  flex-shrink: 0;
+}
+
+.arc-modal-header h3 {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0 0 4px 0;
+  color: #fff;
+}
+
+.arc-modal-gpu-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #00d2ff;
+  background: rgba(0, 210, 255, 0.12);
+  border: 1px solid rgba(0, 210, 255, 0.3);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.arc-modal-body p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #b0b8db;
+  margin-bottom: 16px;
+}
+
+.arc-modal-storage {
+  background: rgba(14, 21, 51, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+}
+
+.arc-modal-storage label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #8f9bc7;
+  font-weight: 600;
+}
+
+.arc-storage-input-wrap {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.arc-storage-input {
+  flex: 1;
+  background: #090e24;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: #fff;
+  font-size: 12px;
+  font-family: monospace;
+}
+
+.arc-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
 }

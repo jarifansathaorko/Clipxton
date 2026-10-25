@@ -112,7 +112,8 @@ function ensureWorkerRunning() {
 }
 
 function createWindow() {
-  mainWindow = new BrowserWindow({
+  const iconPath = path.join(__dirname, 'assets', 'branding', 'clipxton.ico');
+  const windowConfig = {
     width: 1360,
     height: 860,
     minWidth: 1080,
@@ -120,14 +121,21 @@ function createWindow() {
     backgroundColor: '#070a14',
     show: false,
     autoHideMenuBar: true,
-    title: 'AI Clipper — Professional Viral Video Cutter',
+    title: 'Clipxton — AI Video Clipper & Subtitler',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
       webSecurity: false // allow loading local file:// video paths for playback
     }
-  });
+  };
+
+  const fs = require('fs');
+  if (fs.existsSync(iconPath)) {
+    windowConfig.icon = iconPath;
+  }
+
+  mainWindow = new BrowserWindow(windowConfig);
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
@@ -213,6 +221,9 @@ ipcMain.handle('worker:toolsStatus', () => makeWorkerRequest('/api/tools/status'
 ipcMain.handle('worker:toolsSetPaths', (_, paths) => makeWorkerRequest('/api/tools/set-paths', 'POST', paths));
 ipcMain.handle('worker:downloadModel', (_, opts) => makeWorkerRequest('/api/tools/download-model', 'POST', opts));
 ipcMain.handle('worker:downloadModelStatus', () => makeWorkerRequest('/api/tools/download-model/status'));
+ipcMain.handle('worker:getIntelArcStatus', () => makeWorkerRequest('/api/gpu/intel-arc-status'));
+ipcMain.handle('worker:downloadOpenVinoModel', (_, opts) => makeWorkerRequest('/api/tools/download-openvino-model', 'POST', opts));
+ipcMain.handle('worker:getOpenVinoModelStatus', () => makeWorkerRequest('/api/tools/download-openvino-model/status'));
 ipcMain.handle('worker:downloadFFmpeg', (_, opts) => makeWorkerRequest('/api/tools/download-ffmpeg', 'POST', opts));
 ipcMain.handle('worker:downloadFFmpegStatus', () => makeWorkerRequest('/api/tools/download-ffmpeg/status'));
 ipcMain.handle('worker:easySetup', (_, opts) => makeWorkerRequest('/api/tools/easy-setup', 'POST', opts));

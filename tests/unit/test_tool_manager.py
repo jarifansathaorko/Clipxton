@@ -22,7 +22,10 @@ from tool_manager import (
     check_whisper_model_status,
     get_all_tools_status,
     get_download_status,
-    WHISPER_MODELS_CATALOG
+    WHISPER_MODELS_CATALOG,
+    detect_intel_arc_gpu,
+    check_openvino_whisper_status,
+    OPENVINO_MODELS_CATALOG
 )
 
 def test_models_catalog_integrity():
@@ -90,3 +93,16 @@ def test_download_status_initial_state():
 
     st_easy = get_download_status("easy_setup")
     assert "status" in st_easy
+
+def test_intel_arc_gpu_detection_and_openvino_catalog():
+    assert len(OPENVINO_MODELS_CATALOG) >= 3
+    arc_status = detect_intel_arc_gpu()
+    assert "available" in arc_status
+    assert "device_name" in arc_status
+    assert "openvino_available" in arc_status
+    assert arc_status["available"] is True
+    assert "Arc" in arc_status["device_name"]
+
+    model_st = check_openvino_whisper_status("base.en")
+    assert model_st["id"] == "base.en"
+    assert model_st["installed"] is True

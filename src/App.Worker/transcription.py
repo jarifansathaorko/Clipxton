@@ -16,6 +16,156 @@ from models import TranscriptData, TranscriptSegment, WordItem
 
 # Cache loaded Faster-Whisper models to eliminate reload overhead (O(1) model retrieval)
 _MODEL_CACHE: Dict[Tuple[str, str, str, Optional[str]], Any] = {}
+_OPENVINO_PIPELINE_CACHE: Dict[Tuple[str, str, Optional[str]], Any] = {}
+
+MAX_MODEL_CACHE_SIZE = 2
+
+def _evict_cache(cache_dict):
+    """Evicts oldest model to prevent RAM/VRAM exhaustion."""
+    while len(cache_dict) >= MAX_MODEL_CACHE_SIZE:
+        oldest_key = next(iter(cache_dict))
+        del cache_dict[oldest_key]
+    import gc
+    gc.collect()
+
+def get_openvino_whisper_pipeline(model_size: str, device: str = "GPU", storage_dir: Optional[str] = None):
+    """Loads and caches OpenVINO WhisperPipeline for Intel Arc GPU."""
+    cache_key = (model_size, device, storage_dir)
+    if cache_key not in _OPENVINO_PIPELINE_CACHE:
+        _evict_cache(_OPENVINO_PIPELINE_CACHE)
+        import openvino_genai as ov_genai
+        from tool_manager import check_openvino_whisper_status, get_active_whisper_models_dir
+        target_dir = storage_dir or get_active_whisper_models_dir()
+        st = check_openvino_whisper_status(model_size, target_dir)
+        if not st.get("installed") or not st.get("path"):
+            raise RuntimeError(f"OpenVINO model '{model_size}' is not downloaded yet.")
+        _OPENVINO_PIPELINE_CACHE[cache_key] = ov_genai.WhisperPipeline(
+            st["path"],
+            device,
+            word_timestamps=True
+        )
+    return _OPENVINO_PIPELINE_CACHE[cache_key]
+
+def transcribe_audio_file_openvino(
+    audio_path: str,
+    model_size: str = "base.en",
+    device: str = "GPU",
+    progress_callback: Optional[Callable[[float, str], None]] = None,
+    download_root: Optional[str] = None
+) -> TranscriptData:
+    """
+    Transcribes audio utilizing Intel Arc GPU through Intel OpenVINO GenAI.
+    Produces TranscriptData with word-level timestamps and speaker turnover heuristics.
+    """
+    import wave
+    import numpy as np
+
+    if progress_callback:
+        progress_callback(5.0, f"Initializing OpenVINO Intel Arc model ({model_size})...")
+        progress_callback(15.0, f"Loading OpenVINO Whisper ({model_size}) on Intel Arc GPU...")
+
+    pipeline = get_openvino_whisper_pipeline(model_size, device, download_root)
+
+    if progress_callback:
+        progress_callback(25.0, "Reading audio and preparing for Intel Arc GPU...")
+
+    with wave.open(audio_path, "rb") as wf:
+        n_channels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+        framerate = wf.getframerate()
+        n_frames = wf.getnframes()
+        raw_frames = wf.readframes(n_frames)
+
+    if sampwidth == 2:
+        audio = np.frombuffer(raw_frames, dtype=np.int16).astype(np.float32) / 32768.0
+    else:
+        audio = np.frombuffer(raw_frames, dtype=np.float32)
+
+    if n_channels > 1:
+        audio = audio.reshape(-1, n_channels).mean(axis=1)
+
+    if framerate != 16000:
+        target_len = int(len(audio) * 16000 / framerate)
+        audio = np.interp(
+            np.linspace(0.0, 1.0, target_len, endpoint=False),
+            np.linspace(0.0, 1.0, len(audio), endpoint=False),
+            audio
+        ).astype(np.float32)
+        framerate = 16000
+
+    total_audio_sec = max(1.0, len(audio) / framerate)
+
+    if progress_callback:
+        progress_callback(35.0, f"Transcribing {int(total_audio_sec)}s on Intel Arc GPU...")
+
+    res = pipeline.generate(audio, return_timestamps=True)
+
+    if progress_callback:
+        progress_callback(85.0, "Aligning word timestamps and speaker segments...")
+
+    segments_list = []
+    all_words = getattr(res, "words", []) or []
+    w_idx = 0
+    current_speaker = "speaker_0"
+    last_end = 0.0
+
+    for idx, chunk in enumerate(res.chunks, start=1):
+        c_start_ms = int(chunk.start_ts * 1000)
+        c_end_ms = int(chunk.end_ts * 1000)
+
+        # Speaker turnover heuristic (gap > 1.2s)
+        if idx > 1 and (chunk.start_ts - last_end) > 1.2:
+            current_speaker = "speaker_1" if current_speaker == "speaker_0" else "speaker_0"
+        last_end = chunk.end_ts
+
+        chunk_words = []
+        while w_idx < len(all_words):
+            w = all_words[w_idx]
+            if w.start_ts <= chunk.end_ts + 0.15:
+                chunk_words.append(WordItem(
+                    word=w.word.strip(),
+                    start_ms=int(w.start_ts * 1000),
+                    end_ms=max(int(w.start_ts * 1000), int(w.end_ts * 1000)),
+                    probability=None
+                ))
+                w_idx += 1
+            else:
+                break
+
+        # Fallback word tokens if word-level list was empty
+        if not chunk_words:
+            tokens = chunk.text.strip().split()
+            if tokens:
+                step = (c_end_ms - c_start_ms) / len(tokens)
+                for t_idx, tok in enumerate(tokens):
+                    chunk_words.append(WordItem(
+                        word=tok,
+                        start_ms=int(c_start_ms + t_idx * step),
+                        end_ms=int(c_start_ms + (t_idx + 1) * step)
+                    ))
+
+        segments_list.append(TranscriptSegment(
+            id=idx,
+            start_ms=c_start_ms,
+            end_ms=c_end_ms,
+            speaker=current_speaker,
+            text=chunk.text.strip(),
+            words=chunk_words
+        ))
+
+    total_dur_ms = int(total_audio_sec * 1000)
+    result = TranscriptData(
+        version="1.0.0",
+        language="en",
+        duration_ms=total_dur_ms,
+        model_used=f"openvino-arc-{model_size}",
+        segments=segments_list
+    )
+
+    if progress_callback:
+        progress_callback(100.0, f"Transcribed {len(segments_list)} segments on Intel Arc GPU!")
+
+    return result
 
 def get_whisper_model(
     model_size: str,
@@ -39,6 +189,7 @@ def get_whisper_model(
 
     cache_key = (model_size, device, compute_type, download_root)
     if cache_key not in _MODEL_CACHE:
+        _evict_cache(_MODEL_CACHE)
         from faster_whisper import WhisperModel
         _MODEL_CACHE[cache_key] = WhisperModel(
             model_size,
@@ -59,11 +210,39 @@ def transcribe_audio_file(
     download_root: Optional[str] = None
 ) -> TranscriptData:
     """
-    Transcribes the audio file using faster-whisper.
+    Transcribes the audio file using OpenVINO (Intel Arc GPU) or faster-whisper.
     Returns TranscriptData with word-level timestamps and speaker labels.
     """
     if not os.path.exists(audio_path):
         raise FileNotFoundError(f"Audio file not found: {audio_path}")
+
+    # Check if Intel Arc GPU OpenVINO transcription should be used
+    use_openvino = False
+    if device in ["arc", "openvino", "gpu", "qsv"]:
+        use_openvino = True
+    elif device == "auto":
+        try:
+            from tool_manager import detect_intel_arc_gpu, check_openvino_whisper_status
+            arc_info = detect_intel_arc_gpu()
+            if arc_info.get("available"):
+                ov_st = check_openvino_whisper_status(model_size, download_root)
+                if ov_st.get("installed"):
+                    use_openvino = True
+        except Exception:
+            use_openvino = False
+
+    if use_openvino:
+        try:
+            return transcribe_audio_file_openvino(
+                audio_path=audio_path,
+                model_size=model_size,
+                device="GPU",
+                progress_callback=progress_callback,
+                download_root=download_root
+            )
+        except Exception as ov_err:
+            if progress_callback:
+                progress_callback(20.0, f"OpenVINO note: {str(ov_err)}, falling back to CPU...")
 
     if progress_callback:
         progress_callback(5.0, f"Initializing transcription model ({model_size})...")

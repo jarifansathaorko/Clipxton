@@ -71,7 +71,10 @@ from tool_manager import (
     run_easy_setup,
     get_download_status,
     get_active_ffmpeg_dir,
-    get_active_whisper_models_dir
+    get_active_whisper_models_dir,
+    detect_intel_arc_gpu,
+    check_openvino_whisper_status,
+    download_openvino_whisper_model
 )
 
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
@@ -215,6 +218,18 @@ class WorkerHandler(BaseHTTPRequestHandler):
             st = get_download_status("easy_setup")
             self._send_json(st)
 
+        elif path == "/api/gpu/intel-arc-status":
+            try:
+                arc_gpu = detect_intel_arc_gpu()
+                model_status = check_openvino_whisper_status("base.en")
+                self._send_json({"gpu": arc_gpu, "model": model_status, "success": True})
+            except Exception as e:
+                self._send_error(str(e), 500, "ERR_ARC_STATUS")
+
+        elif path == "/api/tools/download-openvino-model/status":
+            st = get_download_status("openvino")
+            self._send_json(st)
+
         else:
             self._send_error("Endpoint not found", 404, "ERR_NOT_FOUND")
 
@@ -285,7 +300,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                         _worker_tasks["transcription"]["percent"] = 0.0
                         _worker_tasks["transcription"]["error"] = str(e)
                         _worker_tasks["transcription"]["message"] = f"Transcription failed: {str(e)}"
-                    raise
+                    return self._send_error(f"Transcription failed: {str(e)}", 500, "ERR_TRANS_FAILURE")
 
             elif path == "/api/ai/manual-packet":
                 raw_transcript = body.get("transcript")
@@ -298,6 +313,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 if not raw_transcript:
                     return self._send_error("transcript is required", 400, "ERR_TRANS_MISSING")
 
+                single_prompt = body.get("single_prompt", True)
                 transcript = TranscriptData.model_validate(raw_transcript)
                 packet = create_manual_handoff_packet(
                     transcript=transcript,
@@ -305,7 +321,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     clip_count=clip_count,
                     min_duration_sec=min_dur,
                     max_duration_sec=max_dur,
-                    chunk_index=chunk_index
+                    chunk_index=chunk_index,
+                    single_prompt=single_prompt
                 )
                 self._send_json({"packet": packet, "success": True})
 
@@ -429,6 +446,20 @@ class WorkerHandler(BaseHTTPRequestHandler):
                         sys.stderr.write(f"[ToolManager] Model download error: {ex}\n")
 
                 thread = threading.Thread(target=run_model_dl, daemon=True)
+                thread.start()
+                self._send_json({"status": "started", "model_id": model_id, "success": True})
+
+            elif path == "/api/tools/download-openvino-model":
+                model_id = body.get("model_id", "base.en")
+                storage_dir = body.get("storage_dir")
+
+                def run_ov_dl():
+                    try:
+                        download_openvino_whisper_model(model_id, storage_dir=storage_dir)
+                    except Exception as ex:
+                        sys.stderr.write(f"[ToolManager] OpenVINO Model download error: {ex}\n")
+
+                thread = threading.Thread(target=run_ov_dl, daemon=True)
                 thread.start()
                 self._send_json({"status": "started", "model_id": model_id, "success": True})
 

@@ -69,10 +69,56 @@ WHISPER_MODELS_CATALOG = [
     }
 ]
 
+# OpenVINO Models Catalog for native Intel Arc GPU acceleration
+OPENVINO_MODELS_CATALOG = [
+    {
+        "id": "base.en",
+        "name": "Base (English) - OpenVINO Arc GPU",
+        "size_mb": 140,
+        "repo_id": "OpenVINO/whisper-base.en-fp16-ov",
+        "description": "Recommended default for Intel Arc GPU (~20x real-time speed)."
+    },
+    {
+        "id": "tiny.en",
+        "name": "Tiny (English) - OpenVINO Arc GPU",
+        "size_mb": 75,
+        "repo_id": "OpenVINO/whisper-tiny.en-fp16-ov",
+        "description": "Ultra fast preview model for Intel Arc GPU."
+    },
+    {
+        "id": "small.en",
+        "name": "Small (English) - OpenVINO Arc GPU",
+        "size_mb": 460,
+        "repo_id": "OpenVINO/whisper-small.en-fp16-ov",
+        "description": "High accuracy for Intel Arc GPU."
+    },
+    {
+        "id": "medium.en",
+        "name": "Medium (English) - OpenVINO Arc GPU",
+        "size_mb": 1500,
+        "repo_id": "OpenVINO/whisper-medium.en-fp16-ov",
+        "description": "Studio accuracy for Intel Arc GPU."
+    },
+    {
+        "id": "large-v3",
+        "name": "Large v3 (Multilingual) - OpenVINO Arc GPU",
+        "size_mb": 3100,
+        "repo_id": "OpenVINO/whisper-large-v3-fp16-ov",
+        "description": "State-of-the-art multilingual model on Intel Arc GPU."
+    }
+]
+
 # Thread safety lock for active download tasks
 _tool_lock = threading.Lock()
 _active_downloads: Dict[str, Dict[str, Any]] = {
     "whisper": {
+        "status": "idle",
+        "model_id": "",
+        "percent": 0.0,
+        "message": "Idle",
+        "error": None
+    },
+    "openvino": {
         "status": "idle",
         "model_id": "",
         "percent": 0.0,
@@ -252,10 +298,82 @@ def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None)
             installed = True
             local_path = direct_folder
 
+    # Check if OpenVINO Intel Arc version is downloaded
+    openvino_installed = False
+    try:
+        ov_info = check_openvino_whisper_status(model_id, target_storage)
+        if ov_info.get("installed"):
+            openvino_installed = True
+            if not installed:
+                installed = True
+                local_path = ov_info.get("path", "")
+    except Exception:
+        pass
+
     return {
         "id": model_id,
         "name": item["name"] if item else model_id,
         "size_mb": item["size_mb"] if item else 0,
+        "description": item["description"] if item else "",
+        "repo_id": repo_id,
+        "installed": installed,
+        "path": local_path,
+        "openvino_installed": openvino_installed
+    }
+
+def detect_intel_arc_gpu() -> Dict[str, Any]:
+    """Detects if an Intel Arc or Intel GPU is present and supported via OpenVINO."""
+    try:
+        import openvino as ov
+        core = ov.Core()
+        devices = core.available_devices
+        has_gpu = "GPU" in devices
+        gpu_name = ""
+        if has_gpu:
+            gpu_name = core.get_property("GPU", "FULL_DEVICE_NAME")
+        is_intel = ("arc" in gpu_name.lower()) or ("intel" in gpu_name.lower())
+        return {
+            "available": bool(has_gpu and is_intel),
+            "device_name": gpu_name or "Intel Graphics",
+            "device_id": "GPU",
+            "openvino_available": True
+        }
+    except Exception as e:
+        return {
+            "available": False,
+            "device_name": "",
+            "device_id": "",
+            "openvino_available": False,
+            "error": str(e)
+        }
+
+def check_openvino_whisper_status(model_id: str = "base.en", storage_dir: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Checks if a given OpenVINO Whisper model is downloaded in either
+    custom storage_dir or the default HuggingFace cache.
+    """
+    import huggingface_hub
+    target_storage = storage_dir or get_active_whisper_models_dir()
+    item = next((m for m in OPENVINO_MODELS_CATALOG if m["id"] == model_id), None)
+    repo_id = item["repo_id"] if item else f"OpenVINO/whisper-{model_id}-fp16-ov"
+
+    installed = False
+    local_path = ""
+    try:
+        kwargs: Dict[str, Any] = {"local_files_only": True}
+        if target_storage:
+            kwargs["cache_dir"] = target_storage
+        snapshot_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
+        if snapshot_path and os.path.exists(snapshot_path):
+            installed = True
+            local_path = snapshot_path
+    except Exception:
+        installed = False
+
+    return {
+        "id": model_id,
+        "name": item["name"] if item else model_id,
+        "size_mb": item["size_mb"] if item else 140,
         "description": item["description"] if item else "",
         "repo_id": repo_id,
         "installed": installed,
@@ -379,6 +497,93 @@ def download_whisper_model(
                 "model_id": model_id,
                 "percent": 0.0,
                 "message": f"Download failed: {str(e)}",
+                "error": str(e)
+            }
+        if progress_callback:
+            progress_callback(0.0, f"Download failed: {str(e)}")
+        raise
+
+def download_openvino_whisper_model(
+    model_id: str = "base.en",
+    storage_dir: Optional[str] = None,
+    progress_callback: Optional[Callable[[float, str], None]] = None
+) -> str:
+    """
+    Downloads an OpenVINO Whisper model optimized for Intel Arc GPU with progress callbacks.
+    Saves to storage_dir or active whisper_models_dir.
+    """
+    import huggingface_hub
+    target_storage = storage_dir or get_active_whisper_models_dir()
+    if target_storage:
+        os.makedirs(target_storage, exist_ok=True)
+
+    item = next((m for m in OPENVINO_MODELS_CATALOG if m["id"] == model_id), None)
+    repo_id = item["repo_id"] if item else f"OpenVINO/whisper-{model_id}-fp16-ov"
+
+    with _tool_lock:
+        _active_downloads["openvino"] = {
+            "status": "downloading",
+            "model_id": model_id,
+            "percent": 5.0,
+            "message": f"Connecting to OpenVINO repository ({repo_id})...",
+            "error": None
+        }
+
+    if progress_callback:
+        progress_callback(5.0, f"Connecting to OpenVINO Hugging Face ({model_id})...")
+
+    import tqdm
+
+    class OpenVinoProgressTqdm(tqdm.tqdm):
+        def update(self, n=1):
+            super().update(n)
+            if self.total and self.total > 0:
+                pct = min(98.0, max(5.0, (self.n / self.total) * 98.0))
+                mb_curr = self.n / (1024 * 1024)
+                mb_tot = self.total / (1024 * 1024)
+                msg = f"Downloading OpenVINO {model_id}: {mb_curr:.1f} MB / {mb_tot:.1f} MB ({pct:.1f}%)"
+            else:
+                pct = 50.0
+                msg = f"Downloading OpenVINO model files for {model_id}..."
+
+            with _tool_lock:
+                _active_downloads["openvino"]["percent"] = round(pct, 1)
+                _active_downloads["openvino"]["message"] = msg
+
+            if progress_callback:
+                progress_callback(pct, msg)
+
+    try:
+        kwargs: Dict[str, Any] = {
+            "tqdm_class": OpenVinoProgressTqdm
+        }
+        if target_storage:
+            kwargs["cache_dir"] = target_storage
+
+        model_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
+
+        with _tool_lock:
+            _active_downloads["openvino"] = {
+                "status": "completed",
+                "model_id": model_id,
+                "percent": 100.0,
+                "message": f"OpenVINO model {model_id} downloaded successfully!",
+                "path": model_path,
+                "error": None
+            }
+
+        if progress_callback:
+            progress_callback(100.0, f"OpenVINO model {model_id} downloaded successfully.")
+
+        return model_path
+
+    except Exception as e:
+        with _tool_lock:
+            _active_downloads["openvino"] = {
+                "status": "error",
+                "model_id": model_id,
+                "percent": 0.0,
+                "message": f"OpenVINO download failed: {str(e)}",
                 "error": str(e)
             }
         if progress_callback:

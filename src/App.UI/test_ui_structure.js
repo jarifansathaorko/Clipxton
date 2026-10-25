@@ -113,4 +113,35 @@ assert(!html.includes('Model Preset:'), 'Model Preset label should be removed');
 assert(js.includes('updateDownloadedWhisperModelsDropdown'), 'updateDownloadedWhisperModelsDropdown must be defined in renderer.js');
 console.log('✓ Model Preset successfully removed & downloaded Whisper models filter verified');
 
+// 8. Verify Brand Assets & Integration
+const brandAssets = [
+  'clipxton_logo_transparent.png',
+  'clipxton_text_transparent.png',
+  'clipxton_icon_only.png',
+  'clipxton_icon_with_name.png',
+  'clipxton_app_icon.png',
+  'clipxton.ico'
+];
+brandAssets.forEach(asset => {
+  const assetPath = path.join(__dirname, 'assets', 'branding', asset);
+  assert(fs.existsSync(assetPath), `Missing brand asset file: ${asset}`);
+  const stats = fs.statSync(assetPath);
+  assert(stats.size > 0, `Brand asset file is empty: ${asset}`);
+});
+console.log('✓ All 6 Clipxton brand assets are verified present in assets/branding/');
+
+assert(html.includes('assets/branding/clipxton_logo_transparent.png'), 'index.html must reference clipxton_logo_transparent.png');
+assert(html.includes('<title>Clipxton — AI Video Clipper & Subtitler</title>'), 'index.html must have Clipxton title');
+const mainJs = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+assert(mainJs.includes('Clipxton'), 'main.js window title must be Clipxton');
+assert(mainJs.includes('clipxton.ico'), 'main.js must reference clipxton.ico for window icon');
+console.log('✓ Clipxton brand integration in index.html and main.js verified');
+
+// 9. Verify CSS Branding and Modal Constraints
+assert(css.includes('.sidebar-brand-logo'), 'styles.css must style .sidebar-brand-logo');
+assert(css.includes('.empty-brand-icon'), 'styles.css must style .empty-brand-icon');
+assert(html.includes('id="intel-arc-modal"'), 'index.html must include intel-arc-modal');
+assert(css.includes('.arc-modal-backdrop'), 'styles.css must style .arc-modal-backdrop');
+console.log('✓ Brand logo constraints & Intel Arc modal verified');
+
 console.log('All UI structure assertions passed successfully!');

@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI Clipper — Professional Viral Video Cutter</title>
+  <title>Clipxton — AI Video Clipper & Subtitler</title>
+  <link rel="icon" type="image/png" href="assets/branding/clipxton_app_icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body class="theme-dark">
@@ -15,22 +16,7 @@
     <aside class="app-sidebar">
       <!-- App Brand & Logo -->
       <div class="sidebar-brand">
-        <div class="brand-logo-badge">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M13 2L3 14H12L11 22L21 10H12L13 2Z" fill="url(#brand-grad)" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <defs>
-              <linearGradient id="brand-grad" x1="3" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#38BDF8"/>
-                <stop offset="0.5" stop-color="#818CF8"/>
-                <stop offset="1" stop-color="#C084FC"/>
-              </linearGradient>
-            </defs>
-          </svg>
-        </div>
-        <div class="brand-info">
-          <h2>AI Clipper</h2>
-          <span>Manual AI Video Clipper</span>
-        </div>
+        <img src="assets/branding/clipxton_logo_transparent.png" alt="Clipxton" class="sidebar-brand-logo full-logo">
       </div>
 
       <!-- Navigation Links -->
@@ -507,7 +493,9 @@
               <!-- Suggested Clips Scroll Container -->
               <div class="clips-scroll-container" id="clips-list-container">
                 <div class="empty-state-deck" id="empty-state-deck">
-                  <div class="icon">🎬</div>
+                  <div class="empty-state-icon-box">
+                    <img src="assets/branding/clipxton_icon_only.png" alt="Clipxton" class="empty-brand-icon">
+                  </div>
                   <h3>No Clips Generated Yet</h3>
                   <p>Paste the AI response in Step 2 to generate viral short clips.</p>
                 </div>
@@ -639,11 +627,12 @@
                     <label>Hardware Video Acceleration:</label>
                     <select id="setting-gpu" class="select-custom">
                       <option value="auto">Auto (Detect NVENC, QuickSync, AMF, or CPU)</option>
+                      <option value="qsv">Intel Arc / QuickSync (QSV Video + OpenVINO Whisper)</option>
                       <option value="nvenc">NVIDIA NVENC (Fast GPU)</option>
-                      <option value="qsv">Intel QuickSync (QSV)</option>
                       <option value="amf">AMD AMF</option>
                       <option value="cpu">Force CPU Software (libx264)</option>
                     </select>
+                    <span class="setting-help-text">Accelerates video rendering via QSV and speech transcription via OpenVINO on Intel Arc GPUs.</span>
                   </div>
                   <div class="setting-item" style="flex: 1;">
                     <label>Theme Style:</label>
@@ -1004,6 +993,47 @@
 
   <!-- Toast Container -->
   <div class="toast-container" id="toast-container"></div>
+
+  <!-- Intel Arc GPU Auto-Download & Storage Selection Modal -->
+  <div id="intel-arc-modal" class="arc-modal-backdrop" style="display: none;">
+    <div class="arc-modal-card">
+      <div class="arc-modal-header">
+        <span class="arc-icon">⚡</span>
+        <div>
+          <h3>Intel Arc GPU Acceleration Available</h3>
+          <span class="arc-modal-gpu-tag" id="intel-arc-device-tag">Intel(R) Arc(TM) A750 Graphics</span>
+        </div>
+      </div>
+      <div class="arc-modal-body">
+        <p>
+          We detected your Intel Arc GPU! You can accelerate speech transcription by up to <strong>20x</strong> using Intel OpenVINO. To enable hardware acceleration, download the OpenVINO-optimized Whisper model (~140MB).
+        </p>
+
+        <div class="arc-modal-storage">
+          <label>Model Storage Directory:</label>
+          <div class="arc-storage-input-wrap">
+            <input type="text" id="arc-storage-path" class="arc-storage-input" readonly placeholder="Default cache directory..." />
+            <button class="btn btn-xs btn-outline" id="btn-browse-arc-storage">📂 Change</button>
+          </div>
+          <span class="setting-help-text" style="margin-top: 4px; display: block;">Select any drive or SSD to store speech models.</span>
+        </div>
+
+        <div class="tool-progress-box" id="arc-download-progress-box" style="display: none; margin-top: 14px;">
+          <div class="tool-progress-header">
+            <span id="arc-download-progress-msg">Downloading OpenVINO Whisper model...</span>
+            <strong id="arc-download-progress-pct">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="arc-download-progress-bar" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="arc-modal-footer">
+        <button class="btn btn-sm btn-outline" id="btn-arc-skip">Use CPU Instead</button>
+        <button class="btn btn-sm btn-primary" id="btn-arc-download">⚡ Download & Enable Arc GPU</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Scripts -->
   <script src="renderer.js"></script>

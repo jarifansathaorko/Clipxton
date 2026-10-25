@@ -1,4 +1,4 @@
-// AI Clipper — Frontend Application Controller (renderer.js)
+// Clipxton — Frontend Application Controller (renderer.js)
 // Overhauled for Sleek Dark Navy & Neon Violet-Blue Modern UI
 
 let state = {
@@ -211,6 +211,18 @@ function switchView(viewId) {
     loadRecentProjectsList();
   }
 
+  if (viewId !== 'view-generator') {
+    if (btnGlobalExport) btnGlobalExport.style.display = 'none';
+    if (!state.isExporting && !state.isTranscribing) {
+      updateBottomBar({
+        title: 'Engine Ready',
+        detail: state.currentProject ? `Project: ${state.currentProject.title}` : 'Drop or browse video to begin',
+        status: 'online',
+        showExport: false
+      });
+    }
+  }
+
   updateExportCounts();
 }
 
@@ -301,7 +313,7 @@ function loadPreferences() {
 
 // ==================== APP INITIALIZATION ====================
 async function init() {
-  log('info', 'Initializing AI Clipper UI...');
+  log('info', 'Initializing Clipxton UI...');
   loadPreferences();
 
   try {
@@ -567,7 +579,7 @@ function setupEventListeners() {
   document.getElementById('btn-copy-packet').addEventListener('click', () => {
     const box = document.getElementById('packet-preview-box');
     navigator.clipboard.writeText(box.textContent);
-    showToast('Copied full request packet & transcript to clipboard!', 'success');
+    showToast('Copied full request packet & entire transcript to clipboard!', 'success');
   });
 
   // External AI Provider Links
@@ -818,12 +830,125 @@ async function loadVideoFile(filePath) {
   }
 }
 
+// ==================== INTEL ARC GPU ACCELERATION MODAL ====================
+function showIntelArcDownloadModal(arcStatus) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('intel-arc-modal');
+    if (!modal) return resolve(false);
+
+    const deviceTag = document.getElementById('intel-arc-device-tag');
+    const storageInput = document.getElementById('arc-storage-path');
+    const btnBrowse = document.getElementById('btn-browse-arc-storage');
+    const btnSkip = document.getElementById('btn-arc-skip');
+    const btnDownload = document.getElementById('btn-arc-download');
+    const progressBox = document.getElementById('arc-download-progress-box');
+    const progressMsg = document.getElementById('arc-download-progress-msg');
+    const progressPct = document.getElementById('arc-download-progress-pct');
+    const progressBar = document.getElementById('arc-download-progress-bar');
+
+    if (deviceTag && arcStatus.gpu && arcStatus.gpu.device_name) {
+      deviceTag.textContent = arcStatus.gpu.device_name;
+    }
+
+    const currentStorage = document.getElementById('display-whisper-dir');
+    if (storageInput) {
+      storageInput.value = (currentStorage && currentStorage.textContent !== 'Checking...') ? currentStorage.textContent : '';
+    }
+
+    modal.style.display = 'flex';
+
+    if (btnBrowse) {
+      btnBrowse.onclick = async () => {
+        try {
+          const selected = await window.api.selectOutputDirectory();
+          if (selected) storageInput.value = selected;
+        } catch (e) {
+          console.warn('Browse error:', e);
+        }
+      };
+    }
+
+    if (btnSkip) {
+      btnSkip.onclick = () => {
+        modal.style.display = 'none';
+        state.arcModalPrompted = true;
+        resolve(false);
+      };
+    }
+
+    if (btnDownload) {
+      btnDownload.onclick = async () => {
+        btnDownload.disabled = true;
+        btnSkip.disabled = true;
+        btnBrowse.disabled = true;
+        if (progressBox) progressBox.style.display = 'block';
+
+        const storageDir = storageInput ? storageInput.value.trim() : '';
+
+        try {
+          await window.api.downloadOpenVinoModel({
+            model_id: 'base.en',
+            storage_dir: storageDir || undefined
+          });
+
+          const pollTimer = setInterval(async () => {
+            try {
+              const status = await window.api.getOpenVinoModelStatus();
+              if (status) {
+                const pct = Math.round(status.percent || 0);
+                if (progressPct) progressPct.textContent = `${pct}%`;
+                if (progressBar) progressBar.style.width = `${pct}%`;
+                if (progressMsg && status.message) progressMsg.textContent = status.message;
+
+                if (status.status === 'completed') {
+                  clearInterval(pollTimer);
+                  showToast('Intel Arc OpenVINO Whisper model ready!', 'success');
+                  modal.style.display = 'none';
+                  state.arcModalPrompted = true;
+                  resolve(true);
+                } else if (status.status === 'error') {
+                  clearInterval(pollTimer);
+                  showToast(`Download error: ${status.error || 'Failed'}`, 'error');
+                  modal.style.display = 'none';
+                  resolve(false);
+                }
+              }
+            } catch (err) {
+              clearInterval(pollTimer);
+              resolve(false);
+            }
+          }, 600);
+
+        } catch (err) {
+          showToast(`Download failed: ${err.message}`, 'error');
+          modal.style.display = 'none';
+          resolve(false);
+        }
+      };
+    }
+  });
+}
+
 // ==================== TRANSCRIPTION ====================
 async function startTranscription() {
   if (!state.currentProject) return;
   if (state.isTranscribing) {
     showToast('Transcription is already in progress, please wait...', 'info');
     return;
+  }
+
+  // Check for Intel Arc GPU hardware acceleration
+  if (window.api.getIntelArcStatus && !state.arcModalPrompted) {
+    try {
+      const arcStatus = await window.api.getIntelArcStatus();
+      if (arcStatus && arcStatus.gpu && arcStatus.gpu.available) {
+        if (arcStatus.model && !arcStatus.model.installed) {
+          await showIntelArcDownloadModal(arcStatus);
+        }
+      }
+    } catch (e) {
+      console.warn('Intel Arc status check error:', e);
+    }
   }
   const videoPath = state.currentProject.source_media.file_path;
   const modelSelect = document.getElementById('setting-whisper-model');
@@ -947,7 +1072,8 @@ async function fetchAndDisplayChunk(chunkIdx) {
       clip_count: clipCount,
       min_duration_sec: minDur,
       max_duration_sec: maxDur,
-      chunk_index: chunkIdx
+      chunk_index: chunkIdx || 0,
+      single_prompt: true
     });
 
     const packet = packetRes.packet;
@@ -1149,8 +1275,9 @@ function updateExportCounts() {
   if (globalAcceptedCount) globalAcceptedCount.textContent = countStr;
 
   const totalMs = accepted.reduce((sum, c) => sum + (c.end_ms - c.start_ms), 0);
+  const isStep3InGenerator = (state.currentView === 'view-generator' && state.currentGenStep === 3);
 
-  if (state.currentGenStep === 3 && accepted.length > 0 && !state.isExporting) {
+  if (isStep3InGenerator && accepted.length > 0 && !state.isExporting) {
     updateBottomBar({
       title: `Ready to export ${accepted.length} clips`,
       detail: `Total length: ${formatDurationHuman(totalMs)}`,
@@ -1158,7 +1285,7 @@ function updateExportCounts() {
       showExport: true
     });
   } else if (!state.isExporting && !state.isTranscribing) {
-    btnGlobalExport.style.display = 'none';
+    if (btnGlobalExport) btnGlobalExport.style.display = 'none';
   }
 }
 
@@ -1657,16 +1784,20 @@ function renderProjectsCards(projects) {
     return;
   }
 
-  grid.innerHTML = projects.map(p => `
+  grid.innerHTML = projects.map(p => {
+    const filename = p.source_video_path ? p.source_video_path.split(/[\\/]/).pop() : '';
+    const safeName = (p.name || 'Untitled').replace(/"/g, '&quot;');
+    const safeFile = filename.replace(/"/g, '&quot;');
+    return `
     <div class="project-card-item" data-id="${p.project_id}">
       <div class="project-card-thumb">
         <span class="project-card-badge">${p.clip_count || 0} Clips</span>
       </div>
-      <div>
-        <strong class="project-card-title">${p.name}</strong>
+      <div class="project-card-info">
+        <strong class="project-card-title" title="${safeName}">${p.name}</strong>
         <div class="project-card-meta">
-          <span>${p.media_exists ? '✓ Media Found' : '⚠️ Missing File'}</span>
-          <span>${p.source_video_path.split(/[\\/]/).pop()}</span>
+          <span class="project-media-status">${p.media_exists ? '✓ Media Found' : '⚠️ Missing File'}</span>
+          <span class="project-filename" title="${safeFile}">${filename}</span>
         </div>
       </div>
       <div class="project-card-actions">
@@ -1674,7 +1805,8 @@ function renderProjectsCards(projects) {
         <button class="btn btn-sm btn-primary btn-load-proj" data-id="${p.project_id}">Open Project</button>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 
   grid.querySelectorAll('.btn-load-proj').forEach(btn => {
     btn.addEventListener('click', (e) => {
@@ -1859,7 +1991,8 @@ function updateDownloadedWhisperModelsDropdown(models) {
   installed.forEach(m => {
     const opt = document.createElement('option');
     opt.value = m.id;
-    opt.textContent = `${m.name} (${m.id}, ~${m.size_mb} MB) ✓`;
+    const gpuTag = m.openvino_installed ? ' [Intel Arc GPU]' : '';
+    opt.textContent = `${m.name} (${m.id}, ~${m.size_mb} MB)${gpuTag} ✓`;
     if (m.id === currentVal) {
       opt.selected = true;
     }
