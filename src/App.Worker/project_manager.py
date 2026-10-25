@@ -28,10 +28,17 @@ from models import (
     NormalizedClip
 )
 
-DEFAULT_DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects", "clipxton_projects.db"))
+def get_default_db_path() -> str:
+    """Returns writable database path in user data dir (packaged) or repo root (dev)."""
+    user_data = os.environ.get("CLIPXTON_USER_DATA")
+    if user_data and user_data.strip():
+        return os.path.join(os.path.abspath(user_data), "projects", "clipxton_projects.db")
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects", "clipxton_projects.db"))
+
+DEFAULT_DB_PATH = get_default_db_path()
 
 def get_db_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
-    path = db_path or DEFAULT_DB_PATH
+    path = db_path or get_default_db_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row

@@ -19,3 +19,21 @@ projects/*.clipx
 *.mp4
 *.ass
 *.srt
+
+# Cryptographic Keys & Local Licenses (Never commit private keys)
+*.pem
+*.key
+*.private.*
+keys/
+license_keys/
+dev_keys/
+*.clipx-license
+*.license
+
+# Cloudflare Wrangler Local State
+.wrangler/
+
+
+# Agent and skill caches
+.agents/
+skills-lock.json

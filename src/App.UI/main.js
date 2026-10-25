@@ -1,10 +1,28 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
+const fs = require('fs');
+const { pathToFileURL } = require('url');
+const { licensingService } = require('./licensing/licensingService');
+
+// Register custom protocol for safe local video playback with webSecurity: true
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'clipx-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      bypassCSP: true
+    }
+  }
+]);
 
 let mainWindow = null;
 let workerProcess = null;
+let workerReadyPromise = null;
 const WORKER_PORT = 8765;
 const WORKER_URL = `http://127.0.0.1:${WORKER_PORT}`;
 const LONG_JOB_TIMEOUT_MS = 12 * 60 * 60 * 1000;
@@ -65,48 +83,128 @@ function makeWorkerRequest(endpoint, method = 'GET', data = null, timeoutMs = 30
   });
 }
 
+
+async function executeWorkerRequest(endpoint, method = 'GET', data = null, timeoutMs = 300000) {
+  if (endpoint !== '/health' && workerReadyPromise) {
+    await workerReadyPromise;
+  }
+  return makeWorkerRequest(endpoint, method, data, timeoutMs);
+}
+
+function getWorkerLaunchConfig() {
+  const isPackaged = app.isPackaged;
+  const userDataDir = app.getPath('userData');
+  const logsDir = path.join(userDataDir, 'logs');
+  if (!fs.existsSync(logsDir)) {
+    fs.mkdirSync(logsDir, { recursive: true });
+  }
+
+  if (isPackaged) {
+    // Packaged production executable outside app.asar in process.resourcesPath/worker
+    const workerExe = path.join(process.resourcesPath, 'worker', 'worker_server.exe');
+    const ffmpegDir = path.join(process.resourcesPath, 'bin', 'ffmpeg');
+    return {
+      command: workerExe,
+      args: [WORKER_PORT.toString()],
+      cwd: path.join(process.resourcesPath, 'worker'),
+      isPackaged: true,
+      ffmpegDir,
+      userDataDir,
+      logFile: path.join(logsDir, 'worker.log')
+    };
+  } else {
+    // Development mode running from local repository
+    const rootDir = path.resolve(__dirname, '..', '..');
+    const venvPython = path.join(rootDir, '.venv', 'Scripts', 'python.exe');
+    const workerScript = path.join(rootDir, 'src', 'App.Worker', 'worker_server.py');
+    const pythonExe = fs.existsSync(venvPython) ? venvPython : 'python';
+    const ffmpegDir = path.join(rootDir, 'bin', 'ffmpeg');
+    return {
+      command: pythonExe,
+      args: [workerScript, WORKER_PORT.toString()],
+      cwd: rootDir,
+      isPackaged: false,
+      ffmpegDir,
+      userDataDir,
+      logFile: path.join(logsDir, 'worker.log')
+    };
+  }
+}
+
 function ensureWorkerRunning() {
   return new Promise((resolve) => {
-    // Check if worker is already responding
     makeWorkerRequest('/health')
       .then(() => {
         console.log('[Main] Background worker is already active.');
         resolve(true);
       })
       .catch(() => {
-        console.log('[Main] Starting Python worker server...');
-        const rootDir = path.resolve(__dirname, '..', '..');
-        const venvPython = path.join(rootDir, '.venv', 'Scripts', 'python.exe');
-        const workerScript = path.join(rootDir, 'src', 'App.Worker', 'worker_server.py');
+        const config = getWorkerLaunchConfig();
+        console.log(`[Main] Launching worker (${config.isPackaged ? 'Packaged' : 'Dev'}): ${config.command}`);
 
-        const pythonExe = require('fs').existsSync(venvPython) ? venvPython : 'python';
-        workerProcess = spawn(pythonExe, [workerScript, WORKER_PORT.toString()], {
-          cwd: rootDir,
+        if (config.isPackaged && !fs.existsSync(config.command)) {
+          console.error(`[Main] Packaged worker executable missing at: ${config.command}`);
+          dialog.showErrorBox(
+            'Clipxton Engine Missing',
+            `The background worker executable was not found at:\n${config.command}\n\nPlease reinstall Clipxton.`
+          );
+          resolve(false);
+          return;
+        }
+
+        const env = {
+          ...process.env,
+          CLIPXTON_PORT: WORKER_PORT.toString(),
+          CLIPXTON_USER_DATA: config.userDataDir,
+          CLIPXTON_FFMPEG_DIR: config.ffmpegDir,
+          CLIPXTON_RESOURCES_PATH: process.resourcesPath || ''
+        };
+
+        workerProcess = spawn(config.command, config.args, {
+          cwd: config.cwd,
+          env: env,
           stdio: 'pipe',
-          detached: false
+          detached: false,
+          windowsHide: true
         });
 
         workerProcess.stdout.on('data', (d) => console.log(`[Worker STDOUT] ${d}`));
         workerProcess.stderr.on('data', (d) => console.error(`[Worker STDERR] ${d}`));
+        workerProcess.on('error', (err) => {
+          console.error('[Main] Worker spawn failed:', err);
+          dialog.showErrorBox(
+            'Clipxton Engine Error',
+            `Failed to spawn worker process:\n${err.message}\n\nCommand: ${config.command}`
+          );
+        });
 
-        // Wait up to 5 seconds for health check
+        // Fast adaptive polling for up to 15 seconds
         let attempts = 0;
-        const interval = setInterval(() => {
+        const maxAttempts = 60;
+        const pollWorker = () => {
           attempts++;
-          makeWorkerRequest('/health')
+          makeWorkerRequest('/health', 'GET', null, 800)
             .then(() => {
-              clearInterval(interval);
-              console.log('[Main] Worker started successfully.');
+              console.log('[Main] Worker started successfully and responded healthy.');
               resolve(true);
             })
             .catch(() => {
-              if (attempts >= 10) {
-                clearInterval(interval);
-                console.warn('[Main] Worker did not respond in time, proceeding anyway.');
+              if (attempts >= maxAttempts) {
+                console.warn('[Main] Worker did not respond in time, showing diagnostic notification.');
+                dialog.showErrorBox(
+                  'Clipxton Engine Startup Notice',
+                  `The Clipxton background worker is taking longer than expected to start.\n\n` +
+                  `Log file: ${config.logFile}\n\n` +
+                  `Port: ${WORKER_PORT}`
+                );
                 resolve(false);
+              } else {
+                const delay = attempts < 5 ? 50 : (attempts < 15 ? 150 : 300);
+                setTimeout(pollWorker, delay);
               }
             });
-        }, 500);
+        };
+        setTimeout(pollWorker, 50);
       });
   });
 }
@@ -126,7 +224,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      webSecurity: false // allow loading local file:// video paths for playback
+      webSecurity: true // Safe local video playback via clipx-media:// protocol
     }
   };
 
@@ -203,57 +301,163 @@ ipcMain.handle('app:openExternal', async (_, url) => {
 });
 
 // Worker Proxy handlers
-ipcMain.handle('worker:health', () => makeWorkerRequest('/health'));
+ipcMain.handle('worker:health', async () => {
+  if (workerReadyPromise) await workerReadyPromise;
+  return makeWorkerRequest('/health');
+});
 ipcMain.handle('worker:probe', (_, filePath) => {
   if (!filePath || typeof filePath !== 'string' || !filePath.trim()) {
     throw new Error('A valid file_path string is required to probe media.');
   }
-  return makeWorkerRequest('/api/probe', 'POST', { file_path: filePath });
+  return executeWorkerRequest('/api/probe', 'POST', { file_path: filePath });
 });
 ipcMain.handle('worker:transcribe', (_, opts) => {
   if (!opts || !opts.video_path) {
     throw new Error('video_path is required for transcription.');
   }
-  return makeWorkerRequest('/api/transcribe', 'POST', opts, LONG_JOB_TIMEOUT_MS);
+  return executeWorkerRequest('/api/transcribe', 'POST', opts, LONG_JOB_TIMEOUT_MS);
 });
-ipcMain.handle('worker:transcribeStatus', () => makeWorkerRequest('/api/transcribe/status'));
-ipcMain.handle('worker:toolsStatus', () => makeWorkerRequest('/api/tools/status'));
-ipcMain.handle('worker:toolsSetPaths', (_, paths) => makeWorkerRequest('/api/tools/set-paths', 'POST', paths));
-ipcMain.handle('worker:downloadModel', (_, opts) => makeWorkerRequest('/api/tools/download-model', 'POST', opts));
-ipcMain.handle('worker:downloadModelStatus', () => makeWorkerRequest('/api/tools/download-model/status'));
-ipcMain.handle('worker:getIntelArcStatus', () => makeWorkerRequest('/api/gpu/intel-arc-status'));
-ipcMain.handle('worker:downloadOpenVinoModel', (_, opts) => makeWorkerRequest('/api/tools/download-openvino-model', 'POST', opts));
-ipcMain.handle('worker:getOpenVinoModelStatus', () => makeWorkerRequest('/api/tools/download-openvino-model/status'));
-ipcMain.handle('worker:downloadFFmpeg', (_, opts) => makeWorkerRequest('/api/tools/download-ffmpeg', 'POST', opts));
-ipcMain.handle('worker:downloadFFmpegStatus', () => makeWorkerRequest('/api/tools/download-ffmpeg/status'));
-ipcMain.handle('worker:easySetup', (_, opts) => makeWorkerRequest('/api/tools/easy-setup', 'POST', opts));
-ipcMain.handle('worker:easySetupStatus', () => makeWorkerRequest('/api/tools/easy-setup/status'));
-ipcMain.handle('worker:manualPacket', (_, opts) => makeWorkerRequest('/api/ai/manual-packet', 'POST', opts));
-ipcMain.handle('worker:validateAI', (_, opts) => makeWorkerRequest('/api/ai/validate', 'POST', opts));
-ipcMain.handle('worker:generateAPI', (_, opts) => makeWorkerRequest('/api/ai/generate-api', 'POST', opts));
-ipcMain.handle('worker:exportClip', (_, opts) => makeWorkerRequest('/api/export', 'POST', opts, LONG_JOB_TIMEOUT_MS));
-ipcMain.handle('worker:saveProject', (_, data) => makeWorkerRequest('/api/projects/save', 'POST', data));
-ipcMain.handle('worker:loadProject', (_, projectId) => makeWorkerRequest('/api/projects/load', 'POST', { project_id: projectId }));
-ipcMain.handle('worker:listProjects', () => makeWorkerRequest('/api/projects/list'));
-ipcMain.handle('worker:relinkMedia', (_, data) => makeWorkerRequest('/api/projects/relink', 'POST', data));
-ipcMain.handle('worker:captionPresets', () => makeWorkerRequest('/api/caption-presets'));
-ipcMain.handle('worker:promptTemplates', () => makeWorkerRequest('/api/templates'));
+ipcMain.handle('worker:transcribeStatus', () => executeWorkerRequest('/api/transcribe/status'));
+ipcMain.handle('worker:toolsStatus', () => executeWorkerRequest('/api/tools/status'));
+ipcMain.handle('worker:toolsSetPaths', (_, paths) => executeWorkerRequest('/api/tools/set-paths', 'POST', paths));
+ipcMain.handle('worker:downloadModel', (_, opts) => executeWorkerRequest('/api/tools/download-model', 'POST', opts));
+ipcMain.handle('worker:downloadModelStatus', () => executeWorkerRequest('/api/tools/download-model/status'));
+ipcMain.handle('worker:getIntelArcStatus', () => executeWorkerRequest('/api/gpu/intel-arc-status'));
+ipcMain.handle('worker:downloadOpenVinoModel', (_, opts) => executeWorkerRequest('/api/tools/download-openvino-model', 'POST', opts));
+ipcMain.handle('worker:getOpenVinoModelStatus', () => executeWorkerRequest('/api/tools/download-openvino-model/status'));
+ipcMain.handle('worker:downloadFFmpeg', (_, opts) => executeWorkerRequest('/api/tools/download-ffmpeg', 'POST', opts));
+ipcMain.handle('worker:downloadFFmpegStatus', () => executeWorkerRequest('/api/tools/download-ffmpeg/status'));
+ipcMain.handle('worker:easySetup', (_, opts) => executeWorkerRequest('/api/tools/easy-setup', 'POST', opts));
+ipcMain.handle('worker:easySetupStatus', () => executeWorkerRequest('/api/tools/easy-setup/status'));
+ipcMain.handle('worker:manualPacket', (_, opts) => executeWorkerRequest('/api/ai/manual-packet', 'POST', opts));
+ipcMain.handle('worker:validateAI', (_, opts) => executeWorkerRequest('/api/ai/validate', 'POST', opts));
+ipcMain.handle('worker:generateAPI', (_, opts) => {
+  licensingService.assertFeature('cloud_ai');
+  return executeWorkerRequest('/api/ai/generate-api', 'POST', opts);
+});
+ipcMain.handle('worker:exportClip', (_, opts) => {
+  if (opts && opts.settings && (opts.settings.resolution === '4k' || opts.settings.resolution === '3840x2160')) {
+    licensingService.assertFeature('export_4k');
+  }
+  return executeWorkerRequest('/api/export', 'POST', opts, LONG_JOB_TIMEOUT_MS);
+});
+ipcMain.handle('worker:saveProject', (_, data) => executeWorkerRequest('/api/projects/save', 'POST', data));
+ipcMain.handle('worker:loadProject', (_, projectId) => executeWorkerRequest('/api/projects/load', 'POST', { project_id: projectId }));
+ipcMain.handle('worker:listProjects', () => executeWorkerRequest('/api/projects/list'));
+ipcMain.handle('worker:relinkMedia', (_, data) => executeWorkerRequest('/api/projects/relink', 'POST', data));
+ipcMain.handle('worker:captionPresets', () => executeWorkerRequest('/api/caption-presets'));
+ipcMain.handle('worker:promptTemplates', () => executeWorkerRequest('/api/templates'));
+
+// Offline Licensing Handlers
+ipcMain.handle('license:getStatus', () => {
+  return licensingService.getStatus();
+});
+
+ipcMain.handle('license:import', (_, content) => {
+  return licensingService.importLicense(content);
+});
+
+ipcMain.handle('license:importFromFile', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select Clipxton License File',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Clipxton License Files (*.clipx-license, *.license, *.json)', extensions: ['clipx-license', 'license', 'json'] },
+      { name: 'All Files', extensions: ['*'] }
+    ]
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  const filePath = result.filePaths[0];
+  try {
+    const fileContent = fs.readFileSync(filePath, 'utf8');
+    return licensingService.importLicense(fileContent);
+  } catch (err) {
+    return {
+      success: false,
+      error: `Failed to read file '${path.basename(filePath)}': ${err.message}`
+    };
+  }
+});
+
+ipcMain.handle('license:deactivate', () => {
+  return licensingService.deactivateLicense();
+});
+
+ipcMain.handle('license:checkFeature', (_, featureName) => {
+  return licensingService.isFeatureEnabled(featureName);
+});
+
+// Online & Hybrid Licensing Handlers
+ipcMain.handle('license:activateOnlineKey', (_, { licenseKey, serverUrl }) => {
+  return licensingService.activateOnlineKey(licenseKey, serverUrl);
+});
+
+ipcMain.handle('license:validateOnline', (_, force) => {
+  return licensingService.validateOnline(force);
+});
+
+ipcMain.handle('license:deactivateDevice', () => {
+  return licensingService.deactivateDevice();
+});
+
+ipcMain.handle('app:quit', () => {
+  app.quit();
+});
 
 app.whenReady().then(async () => {
-  await ensureWorkerRunning();
+  // Register protocol handler for clipx-media with native range request streaming
+  protocol.handle('clipx-media', (request) => {
+    try {
+      const url = new URL(request.url);
+      let filePath = decodeURIComponent(url.pathname);
+      if (process.platform === 'win32' && /^\/[a-zA-Z]:/.test(filePath)) {
+        filePath = filePath.slice(1);
+      }
+      return net.fetch(pathToFileURL(filePath).toString());
+    } catch (err) {
+      console.error('[Protocol] Failed to load local media:', err);
+      return new Response('File Not Found', { status: 404 });
+    }
+  });
+
+  licensingService.init();
+  // Non-blocking background check on startup
+  licensingService.validateOnline(false).catch(err => {
+    console.log('[Main] Startup online validation notice:', err.message);
+  });
+
+  // Launch window immediately for instant UI feedback (<300ms)
   createWindow();
+
+  // Concurrently ensure worker is running in parallel
+  workerReadyPromise = ensureWorkerRunning();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
-app.on('window-all-closed', () => {
+function cleanupWorker() {
   if (workerProcess) {
     try {
-      workerProcess.kill();
+      if (process.platform === 'win32' && workerProcess.pid) {
+        spawn('taskkill', ['/F', '/T', '/PID', workerProcess.pid.toString()], {
+          windowsHide: true,
+          stdio: 'ignore'
+        });
+      } else {
+        workerProcess.kill();
+      }
     } catch (e) {}
+    workerProcess = null;
   }
+}
+
+app.on('before-quit', cleanupWorker);
+app.on('will-quit', cleanupWorker);
+
+app.on('window-all-closed', () => {
+  cleanupWorker();
   if (process.platform !== 'darwin') {
     app.quit();
   }

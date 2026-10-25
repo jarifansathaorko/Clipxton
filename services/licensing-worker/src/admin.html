@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clipxton — License Management Console</title>
+  <style>
+    :root {
+      --bg-app: #070a14;
+      --bg-card: #0d1224;
+      --bg-card-hover: #131b36;
+      --bg-input: #090e20;
+      --border-color: rgba(99, 102, 241, 0.22);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent-primary: #6366f1;
+      --accent-gradient: linear-gradient(135deg, #6366f1, #38bdf8);
+      --color-success: #10b981;
+      --color-warning: #f59e0b;
+      --color-danger: #ef4444;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      font-family: var(--font-family);
+      font-size: 13px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* Layout */
+    .app-header {
+      background: rgba(13, 18, 36, 0.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-color);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .brand-wrap { display: flex; align-items: center; gap: 10px; }
+    .brand-title { font-size: 16px; font-weight: 700; background: var(--accent-gradient); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .brand-badge { background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 600; }
+
+    .main-container { max-width: 1280px; margin: 0 auto; padding: 24px; }
+
+    /* Login Box */
+    .auth-overlay {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 70vh;
+    }
+    .auth-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 32px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+    }
+    .auth-card h2 { font-size: 18px; margin-bottom: 8px; }
+    .auth-card p { color: var(--text-dim); margin-bottom: 20px; font-size: 12px; }
+
+    /* Form Controls */
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px; }
+    .form-control {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      color: var(--text-main);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .form-control:focus { border-color: var(--accent-primary); }
+    .form-row { display: flex; gap: 12px; }
+    .form-row > * { flex: 1; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all 0.15s;
+    }
+    .btn-primary { background: var(--accent-primary); color: #fff; }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-outline { background: transparent; border: 1px solid var(--border-color); color: var(--text-main); }
+    .btn-outline:hover { background: rgba(255,255,255,0.05); }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #f87171; }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.3); }
+    .btn-success { background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399; }
+    .btn-xs { padding: 4px 8px; font-size: 11px; }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+
+    /* Cards & Stats */
+    .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 16px;
+    }
+    .stat-card .label { font-size: 11px; text-transform: uppercase; color: var(--text-dim); font-weight: 600; }
+    .stat-card .value { font-size: 24px; font-weight: 700; color: #fff; margin-top: 4px; }
+
+    /* Navigation Tabs */
+    .tab-bar { display: flex; gap: 8px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 20px; }
+    .tab-btn {
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 10px 16px;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active { color: #fff; border-bottom-color: var(--accent-primary); }
+
+    /* Tables */
+    .table-container {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th {
+      background: rgba(0,0,0,0.2);
+      padding: 12px 14px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    td { padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--bg-card-hover); }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .badge-active { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .badge-revoked { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .badge-expired { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .badge-plan { background: rgba(99, 102, 241, 0.15); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.3); }
+
+    .key-badge {
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #38bdf8;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.75);
+      backdrop-filter: blur(4px);
+      z-index: 200;
+      justify-content: center;
+      align-items: center;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-content {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      width: 100%;
+      max-width: 540px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .modal-header h3 { font-size: 16px; }
+
+    /* Alert Banner */
+    .alert-box {
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      margin-bottom: 16px;
+      font-size: 12px;
+      display: none;
+    }
+    .alert-box.success { display: block; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399; }
+    .alert-box.error { display: block; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #f87171; }
+
+    /* Toast */
+    .toast-box {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 999;
+      background: #1e293b;
+      border: 1px solid var(--border-color);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header class="app-header">
+    <div class="brand-wrap">
+      <span class="brand-title">Clipxton License Manager</span>
+      <span class="brand-badge">Cloudflare Workers + D1 ($0 Hosting)</span>
+    </div>
+    <div id="header-auth" style="display: flex; align-items: center; gap: 12px;">
+      <span id="user-display" style="color: var(--text-muted); font-size: 12px;"></span>
+      <button class="btn btn-outline btn-xs" id="btn-logout" style="display: none;">Log Out</button>
+    </div>
+  </header>
+
+  <!-- Login Section -->
+  <div class="auth-overlay" id="section-login">
+    <div class="auth-card">
+      <div id="login-alert" class="alert-box"></div>
+      <h2>Administrator Sign In</h2>
+      <p>Enter your credentials to access the private license dashboard.</p>
+      
+      <form id="form-login">
+        <div class="form-group">
+          <label>Username</label>
+          <input type="text" id="login-username" class="form-control" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="login-password" class="form-control" required autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 10px;" id="btn-login-submit">
+          Sign In
+        </button>
+      </form>
+
+      <!-- First-Admin Setup Notice -->
+      <div id="setup-notice" style="display: none; margin-top: 20px; border-top: 1px solid var(--border-subtle); padding-top: 14px;">
+        <span style="font-size: 11px; color: var(--text-dim);">First time deploying?</span>
+        <button class="btn btn-outline btn-xs" style="width: 100%; margin-top: 6px;" id="btn-toggle-setup">
+          Run First-Admin Setup
+        </button>
+      </div>
+
+      <!-- First-Admin Setup Form -->
+      <form id="form-setup" style="display: none; margin-top: 16px;">
+        <h4 style="font-size: 13px; margin-bottom: 8px;">Create Initial Administrator</h4>
+        <div class="form-group">
+          <label>Setup Secret (from ADMIN_SETUP_SECRET)</label>
+          <input type="password" id="setup-secret" class="form-control" placeholder="Secret configured in Worker" required>
+        </div>
+        <div class="form-group">
+          <label>Admin Username</label>
+          <input type="text" id="setup-username" class="form-control" placeholder="e.g. admin" required>
+        </div>
+        <div class="form-group">
+          <label>Admin Password</label>
+          <input type="password" id="setup-password" class="form-control" placeholder="Strong password (min 8 chars)" required>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm" style="width: 100%; margin-top: 6px;">
+          Create Administrator
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Management Dashboard (Visible upon authentication) -->
+  <div class="main-container" id="section-dashboard" style="display: none;">
+
+    <!-- Top Summary Metrics -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="label">Total Licenses Issued</div>
+        <div class="value" id="stat-total">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Active Licenses</div>
+        <div class="value" id="stat-active" style="color: #34d399;">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Total Active Devices</div>
+        <div class="value" id="stat-devices" style="color: #38bdf8;">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Revoked / Expired</div>
+        <div class="value" id="stat-revoked" style="color: #f87171;">0</div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="tab-bar">
+      <button class="tab-btn active" data-tab="tab-licenses">Licenses</button>
+      <button class="tab-btn" data-tab="tab-audit">Audit Logs</button>
+    </div>
+
+    <!-- Tab 1: Licenses Management -->
+    <div id="tab-licenses" class="tab-content">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; flex-wrap: wrap;">
+        <!-- Filters & Search -->
+        <div style="display: flex; gap: 8px; flex: 1; max-width: 600px;">
+          <input type="text" id="search-input" class="form-control" placeholder="Search by customer name, email, or key prefix...">
+          <select id="filter-status" class="form-control" style="width: 140px;">
+            <option value="">All Statuses</option>
+            <option value="active">Active</option>
+            <option value="expired">Expired</option>
+            <option value="revoked">Revoked</option>
+          </select>
+          <select id="filter-plan" class="form-control" style="width: 140px;">
+            <option value="">All Licenses</option>
+            <option value="pro">Full License</option>
+          </select>
+        </div>
+        <!-- Create Button -->
+        <button class="btn btn-primary" id="btn-open-create-modal">
+          + Issue New License
+        </button>
+      </div>
+
+      <!-- Licenses Table -->
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>License Key</th>
+              <th>Customer</th>
+              <th>Plan</th>
+              <th>Duration</th>
+              <th>Status</th>
+              <th>Devices</th>
+              <th>Expiry</th>
+              <th>Last Validation</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="licenses-tbody">
+            <tr>
+              <td colspan="9" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading customer licenses...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 2: Audit Logs -->
+    <div id="tab-audit" class="tab-content" style="display: none;">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Admin</th>
+              <th>Action</th>
+              <th>Target</th>
+              <th>Details</th>
+              <th>IP Address</th>
+            </tr>
+          </thead>
+          <tbody id="audit-tbody">
+            <tr>
+              <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading audit logs...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Modal: Issue New License -->
+  <div class="modal-backdrop" id="modal-create-license">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Issue Customer License</h3>
+        <button class="btn btn-outline btn-xs" id="btn-close-create-modal">✕</button>
+      </div>
+      <form id="form-create-license">
+        <div class="form-group">
+          <label>Customer Name *</label>
+          <input type="text" id="create-name" class="form-control" placeholder="e.g. Jane Doe / Studio Acme" required>
+        </div>
+        <div class="form-group">
+          <label>Customer Email (Optional)</label>
+          <input type="email" id="create-email" class="form-control" placeholder="e.g. customer@example.com">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Plan Tier</label>
+            <select id="create-plan" class="form-control">
+              <option value="pro">Clipxton Full License (All Features)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Duration</label>
+            <select id="create-duration" class="form-control">
+              <option value="perpetual">Perpetual (Never Expires)</option>
+              <option value="1y">1 Year (365 Days)</option>
+              <option value="2y">2 Years (730 Days)</option>
+              <option value="90d">90 Days</option>
+              <option value="30d">30 Days</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Allowed Devices</label>
+            <input type="number" id="create-max-devices" class="form-control" value="2" min="1" max="50" required>
+          </div>
+          <div class="form-group">
+            <label>Order Reference / Invoice</label>
+            <input type="text" id="create-notes" class="form-control" placeholder="e.g. INV-2026-104">
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px;">
+          <button type="button" class="btn btn-outline" id="btn-cancel-create">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btn-submit-create">Generate License Key</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: License Created Success (Shows raw plaintext key once) -->
+  <div class="modal-backdrop" id="modal-key-success">
+    <div class="modal-content" style="text-align: center;">
+      <h3 style="color: #34d399; margin-bottom: 8px;">✓ License Generated Successfully</h3>
+      <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 16px;">
+        Provide this license key to the customer. For security, only the cryptographic hash is stored in the database.
+      </p>
+
+      <div style="background: var(--bg-input); border: 1px dashed var(--accent-primary); border-radius: 8px; padding: 14px; margin-bottom: 16px;">
+        <span id="display-created-key" style="font-family: monospace; font-size: 16px; font-weight: 700; color: #38bdf8; word-break: break-all;"></span>
+      </div>
+
+      <div style="display: flex; justify-content: center; gap: 10px;">
+        <button class="btn btn-primary" id="btn-copy-created-key">📋 Copy License Key</button>
+        <button class="btn btn-outline" id="btn-close-key-success">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-box" id="toast"></div>
+
+  <!-- Embedded Client Logic -->
+  <script>
+    let authToken = sessionStorage.getItem('clx_admin_token') || '';
+    let adminUser = sessionStorage.getItem('clx_admin_user') || '';
+
+    const sectionLogin = document.getElementById('section-login');
+    const sectionDashboard = document.getElementById('section-dashboard');
+    const userDisplay = document.getElementById('user-display');
+    const btnLogout = document.getElementById('btn-logout');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg, duration = 3500) {
+      toast.textContent = msg;
+      toast.style.display = 'block';
+      setTimeout(() => { toast.style.display = 'none'; }, duration);
+    }
+
+    async function apiRequest(path, method = 'GET', body = null) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+      const res = await fetch(path, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : null
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && !path.includes('/login') && !path.includes('/setup')) {
+        handleLogout();
+        throw new Error('Session expired. Please log in again.');
+      }
+      if (!res.ok) {
+        throw new Error(data.error || 'Server error HTTP ' + res.status);
+      }
+      return data;
+    }
+
+    function initAuth() {
+      if (authToken) {
+        sectionLogin.style.display = 'none';
+        sectionDashboard.style.display = 'block';
+        userDisplay.textContent = 'Admin: ' + adminUser;
+        btnLogout.style.display = 'inline-block';
+        loadDashboard();
+      } else {
+        sectionLogin.style.display = 'flex';
+        sectionDashboard.style.display = 'none';
+        userDisplay.textContent = '';
+        btnLogout.style.display = 'none';
+        checkSetupNeeded();
+      }
+    }
+
+    async function checkSetupNeeded() {
+      try {
+        const res = await fetch('/api/admin/setup-check');
+        const data = await res.json();
+        if (data.needs_setup) {
+          document.getElementById('setup-notice').style.display = 'block';
+        }
+      } catch (e) {}
+    }
+
+    // Login Form Submit
+    document.getElementById('form-login').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const alertBox = document.getElementById('login-alert');
+      alertBox.className = 'alert-box';
+      const u = document.getElementById('login-username').value.trim();
+      const p = document.getElementById('login-password').value;
+      try {
+        const res = await apiRequest('/api/admin/login', 'POST', { username: u, password: p });
+        authToken = res.token;
+        adminUser = res.username;
+        sessionStorage.setItem('clx_admin_token', authToken);
+        sessionStorage.setItem('clx_admin_user', adminUser);
+        initAuth();
+      } catch (err) {
+        alertBox.className = 'alert-box error';
+        alertBox.textContent = err.message;
+      }
+    });
+
+    // Setup Toggle & Form Submit
+    document.getElementById('btn-toggle-setup').addEventListener('click', () => {
+      const f = document.getElementById('form-setup');
+      f.style.display = f.style.display === 'none' ? 'block' : 'none';
+    });
+
+    document.getElementById('form-setup').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const alertBox = document.getElementById('login-alert');
+      const secret = document.getElementById('setup-secret').value;
+      const u = document.getElementById('setup-username').value.trim();
+      const p = document.getElementById('setup-password').value;
+      try {
+        await apiRequest('/api/admin/setup', 'POST', { setup_secret: secret, username: u, password: p });
+        alertBox.className = 'alert-box success';
+        alertBox.textContent = 'Administrator account created successfully! You may now sign in.';
+        document.getElementById('form-setup').style.display = 'none';
+      } catch (err) {
+        alertBox.className = 'alert-box error';
+        alertBox.textContent = err.message;
+      }
+    });
+
+    btnLogout.addEventListener('click', handleLogout);
+    function handleLogout() {
+      authToken = '';
+      adminUser = '';
+      sessionStorage.removeItem('clx_admin_token');
+      sessionStorage.removeItem('clx_admin_user');
+      initAuth();
+    }
+
+    // Dashboard Tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
+        btn.classList.add('active');
+        const target = document.getElementById(btn.getAttribute('data-tab'));
+        if (target) target.style.display = 'block';
+        if (btn.getAttribute('data-tab') === 'tab-audit') loadAuditLogs();
+      });
+    });
+
+    // Load Licenses
+    let licensesCache = [];
+    async function loadDashboard() {
+      try {
+        const query = document.getElementById('search-input').value.trim();
+        const status = document.getElementById('filter-status').value;
+        const plan = document.getElementById('filter-plan').value;
+
+        const params = new URLSearchParams();
+        if (query) params.append('q', query);
+        if (status) params.append('status', status);
+        if (plan) params.append('plan', plan);
+
+        const res = await apiRequest('/api/admin/licenses?' + params.toString());
+        licensesCache = res.licenses || [];
+
+        // Render Stats
+        document.getElementById('stat-total').textContent = res.stats?.total || 0;
+        document.getElementById('stat-active').textContent = res.stats?.active || 0;
+        document.getElementById('stat-devices').textContent = res.stats?.total_devices || 0;
+        document.getElementById('stat-revoked').textContent = (res.stats?.revoked || 0) + (res.stats?.expired || 0);
+
+        // Render Table
+        const tbody = document.getElementById('licenses-tbody');
+        if (licensesCache.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-dim); padding: 24px;">No licenses found matching criteria.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = licensesCache.map(lic => {
+          const statusBadge = lic.status === 'active' 
+            ? '<span class="badge badge-active">Active</span>' 
+            : (lic.status === 'revoked' ? '<span class="badge badge-revoked">Revoked</span>' : '<span class="badge badge-expired">Expired</span>');
+          
+          const expDisplay = lic.expires_at ? new Date(lic.expires_at).toLocaleDateString() : 'Perpetual';
+          const lastVal = lic.last_validated_at ? new Date(lic.last_validated_at).toLocaleString() : 'Never';
+
+          return `
+            <tr>
+              <td><span class="key-badge">${lic.license_key_prefix}...</span></td>
+              <td>
+                <strong>${escapeHtml(lic.customer_name)}</strong>
+                ${lic.customer_email ? `<div style="font-size: 11px; color: var(--text-dim);">${escapeHtml(lic.customer_email)}</div>` : ''}
+              </td>
+              <td><span class="badge badge-plan">${lic.plan.toUpperCase()}</span></td>
+              <td>${lic.duration_type}</td>
+              <td>${statusBadge}</td>
+              <td>${lic.active_device_count} / ${lic.max_devices}</td>
+              <td>${expDisplay}</td>
+              <td style="font-size: 11px; color: var(--text-dim);">${lastVal}</td>
+              <td>
+                <div style="display: flex; gap: 6px;">
+                  <button class="btn btn-outline btn-xs" onclick="handleExtendLicense('${lic.id}')">Extend</button>
+                  <button class="btn btn-outline btn-xs" onclick="handleResetDevices('${lic.id}')" title="Reset active device slots">Reset Dev</button>
+                  ${lic.status === 'active' ? `<button class="btn btn-danger btn-xs" onclick="handleRevokeLicense('${lic.id}')">Revoke</button>` : ''}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        showToast('Error loading licenses: ' + err.message);
+      }
+    }
+
+    // Filter event listeners
+    document.getElementById('search-input').addEventListener('input', debounce(loadDashboard, 300));
+    document.getElementById('filter-status').addEventListener('change', loadDashboard);
+    document.getElementById('filter-plan').addEventListener('change', loadDashboard);
+
+    function debounce(func, wait) {
+      let timeout;
+      return function(...args) {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => func.apply(this, args), wait);
+      };
+    }
+
+    // Modal Create License
+    const modalCreate = document.getElementById('modal-create-license');
+    document.getElementById('btn-open-create-modal').addEventListener('click', () => {
+      modalCreate.classList.add('open');
+    });
+    document.getElementById('btn-close-create-modal').addEventListener('click', () => modalCreate.classList.remove('open'));
+    document.getElementById('btn-cancel-create').addEventListener('click', () => modalCreate.classList.remove('open'));
+
+    document.getElementById('form-create-license').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        customer_name: document.getElementById('create-name').value.trim(),
+        customer_email: document.getElementById('create-email').value.trim() || null,
+        plan: document.getElementById('create-plan').value,
+        duration_type: document.getElementById('create-duration').value,
+        max_devices: parseInt(document.getElementById('create-max-devices').value, 10) || 2,
+        notes: document.getElementById('create-notes').value.trim() || null
+      };
+
+      try {
+        const res = await apiRequest('/api/admin/licenses', 'POST', payload);
+        modalCreate.classList.remove('open');
+        document.getElementById('form-create-license').reset();
+        loadDashboard();
+
+        // Show generated key
+        document.getElementById('display-created-key').textContent = res.license_key;
+        document.getElementById('modal-key-success').classList.add('open');
+      } catch (err) {
+        alert('Failed to create license: ' + err.message);
+      }
+    });
+
+    // Copy Key Button
+    document.getElementById('btn-copy-created-key').addEventListener('click', () => {
+      const key = document.getElementById('display-created-key').textContent;
+      navigator.clipboard.writeText(key).then(() => {
+        showToast('License Key copied to clipboard! 📋');
+      });
+    });
+    document.getElementById('btn-close-key-success').addEventListener('click', () => {
+      document.getElementById('modal-key-success').classList.remove('open');
+    });
+
+    // Extend License
+    window.handleExtendLicense = async function(id) {
+      const choice = prompt('Select extension duration:\n1: 30 Days\n2: 90 Days\n3: 1 Year\n4: 2 Years\n5: Perpetual (Lifetime)\nEnter 1-5:');
+      if (!choice) return;
+      const durationMap = { '1': '30d', '2': '90d', '3': '1y', '4': '2y', '5': 'perpetual' };
+      const duration = durationMap[choice];
+      if (!duration) { alert('Invalid option.'); return; }
+      try {
+        await apiRequest('/api/admin/licenses/' + id + '/extend', 'POST', { duration_type: duration });
+        showToast('License extended successfully!');
+        loadDashboard();
+      } catch (err) {
+        alert('Failed to extend license: ' + err.message);
+      }
+    };
+
+    // Reset Devices
+    window.handleResetDevices = async function(id) {
+      if (!confirm('Are you sure you want to reset all device activations for this license?\nActive machines will be required to re-authenticate on next validation.')) return;
+      try {
+        await apiRequest('/api/admin/licenses/' + id + '/reset-devices', 'POST');
+        showToast('Device activations reset.');
+        loadDashboard();
+      } catch (err) {
+        alert('Failed to reset devices: ' + err.message);
+      }
+    };
+
+    // Revoke License
+    window.handleRevokeLicense = async function(id) {
+      const reason = prompt('Enter revocation reason (e.g. Refunded, Fraud, Chargeback):');
+      if (reason === null) return;
+      try {
+        await apiRequest('/api/admin/licenses/' + id + '/revoke', 'POST', { reason: reason || 'Administrative Revocation' });
+        showToast('License revoked.');
+        loadDashboard();
+      } catch (err) {
+        alert('Failed to revoke license: ' + err.message);
+      }
+    };
+
+    // Load Audit Logs
+    async function loadAuditLogs() {
+      try {
+        const res = await apiRequest('/api/admin/audit-logs');
+        const tbody = document.getElementById('audit-tbody');
+        const logs = res.logs || [];
+        if (logs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-dim); padding: 24px;">No audit logs recorded yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = logs.map(l => `
+          <tr>
+            <td style="font-size: 11px; color: var(--text-dim);">${new Date(l.timestamp).toLocaleString()}</td>
+            <td><strong>${escapeHtml(l.admin_username)}</strong></td>
+            <td><span class="badge badge-plan">${l.action}</span></td>
+            <td>${l.target_type}</td>
+            <td style="font-family: monospace; font-size: 11px;">${escapeHtml(l.details_json || '—')}</td>
+            <td style="font-size: 11px; color: var(--text-dim);">${l.ip_address || '—'}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        showToast('Error loading audit logs: ' + err.message);
+      }
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // Startup check
+    initAuth();
+  </script>
+</body>
+</html>

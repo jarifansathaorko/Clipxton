@@ -17,8 +17,13 @@ if core_dir not in sys.path:
     sys.path.insert(0, core_dir)
 from models import MediaMetadata
 
+_BINARY_CACHE: Dict[str, str] = {}
+
 def find_binary(name: str) -> str:
-    """Finds binary in custom configured directory, local bin directory, or system PATH."""
+    """Finds binary in custom configured directory, local bin directory, or system PATH (cached)."""
+    cached = _BINARY_CACHE.get(name)
+    if cached and os.path.exists(cached):
+        return cached
     try:
         from tool_manager import get_active_ffmpeg_dir
         active_dir = get_active_ffmpeg_dir()
@@ -26,12 +31,34 @@ def find_binary(name: str) -> str:
             for candidate in [f"{name}.exe", name]:
                 p = os.path.join(active_dir, candidate)
                 if os.path.exists(p):
+                    _BINARY_CACHE[name] = p
                     return p
     except Exception:
         pass
 
+    # Check CLIPXTON_FFMPEG_DIR
+    env_ffmpeg = os.environ.get("CLIPXTON_FFMPEG_DIR")
+    if env_ffmpeg:
+        for candidate in [f"{name}.exe", name]:
+            p = os.path.join(env_ffmpeg, candidate)
+            if os.path.exists(p):
+                return p
+
+    # Check Electron extraResources relative path when frozen
+    if getattr(sys, 'frozen', False):
+        exe_dir = os.path.dirname(sys.executable)
+        for rel_candidate in [
+            os.path.abspath(os.path.join(exe_dir, "..", "bin", "ffmpeg", f"{name}.exe")),
+            os.path.abspath(os.path.join(exe_dir, "bin", "ffmpeg", f"{name}.exe")),
+            os.path.abspath(os.path.join(exe_dir, "..", "bin", "ffmpeg", name))
+        ]:
+            if os.path.exists(rel_candidate):
+                _BINARY_CACHE[name] = rel_candidate
+                return rel_candidate
+
     local_bin = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg", f"{name}.exe"))
     if os.path.exists(local_bin):
+        _BINARY_CACHE[name] = local_bin
         return local_bin
     local_bin_no_ext = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg", name))
     if os.path.exists(local_bin_no_ext):
@@ -39,6 +66,7 @@ def find_binary(name: str) -> str:
     import shutil
     sys_path = shutil.which(name)
     if sys_path:
+        _BINARY_CACHE[name] = sys_path
         return sys_path
     return name
 

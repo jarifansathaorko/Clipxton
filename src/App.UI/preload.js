@@ -48,5 +48,16 @@ contextBridge.exposeInMainWorld('api', {
     new_media_path: newPath
   }),
   getCaptionPresets: () => ipcRenderer.invoke('worker:captionPresets'),
-  getPromptTemplates: () => ipcRenderer.invoke('worker:promptTemplates')
+  getPromptTemplates: () => ipcRenderer.invoke('worker:promptTemplates'),
+  // Offline Licensing APIs
+  getLicenseStatus: () => ipcRenderer.invoke('license:getStatus'),
+  importLicense: (content) => ipcRenderer.invoke('license:import', content),
+  importLicenseFile: () => ipcRenderer.invoke('license:importFromFile'),
+  deactivateLicense: () => ipcRenderer.invoke('license:deactivate'),
+  checkFeature: (feature) => ipcRenderer.invoke('license:checkFeature', feature),
+  // Online & Hybrid Licensing APIs
+  activateOnlineKey: (licenseKey, serverUrl) => ipcRenderer.invoke('license:activateOnlineKey', { licenseKey, serverUrl }),
+  validateOnlineLicense: (force) => ipcRenderer.invoke('license:validateOnline', force),
+  deactivateDevice: () => ipcRenderer.invoke('license:deactivateDevice'),
+  quitApp: () => ipcRenderer.invoke('app:quit')
 });

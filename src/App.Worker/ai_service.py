@@ -24,10 +24,26 @@ from models import (
     AIClipResponse
 )
 
+def get_core_resource_path(filename: str) -> str:
+    """Finds resource file in App.Core in development or PyInstaller frozen bundle."""
+    if getattr(sys, 'frozen', False):
+        base = getattr(sys, '_MEIPASS', os.path.dirname(sys.executable))
+        for cand in [
+            os.path.join(base, "App.Core", filename),
+            os.path.join(base, filename),
+            os.path.join(os.path.dirname(sys.executable), "App.Core", filename)
+        ]:
+            if os.path.exists(cand):
+                return cand
+    dev_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "App.Core", filename))
+    if os.path.exists(dev_path):
+        return dev_path
+    return ""
+
 def load_prompt_templates() -> Dict[str, Any]:
     """Loads prompt templates from Core."""
-    path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "App.Core", "prompt_templates.json"))
-    if os.path.exists(path):
+    path = get_core_resource_path("prompt_templates.json")
+    if path and os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
     return {

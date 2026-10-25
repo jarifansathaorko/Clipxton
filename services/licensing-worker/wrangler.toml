@@ -1,0 +1,24 @@
+# Cloudflare Workers Configuration for Clipxton Licensing Service
+# Designed for Cloudflare Workers Free Plan ($0/mo) + Cloudflare D1 Free Plan ($0/mo)
+
+name = "clipxton-licensing"
+main = "src/index.js"
+compatibility_date = "2024-10-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Public environment variables
+[vars]
+PRODUCT_ID = "clipxton"
+APP_NAME = "Clipxton Commercial Licensing"
+
+# Cloudflare D1 Relational Database Binding
+# Run 'wrangler d1 create clipxton-licensing-db' to generate your database_id,
+# then replace the database_id below before running 'wrangler deploy'.
+[[d1_databases]]
+binding = "DB"
+database_name = "clipxton-licensing-db"
+database_id = "624b5f62-b14e-4ce1-96c4-c241ac7ea7b5"
+
+# Secret environment variables (Set via `wrangler secret put <NAME>`):
+# - ADMIN_SETUP_SECRET: Temporary token used to create the very first admin user
+# - ED25519_PRIVATE_KEY: (Optional) Base64 or PEM private key for signing device leases

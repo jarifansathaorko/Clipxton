@@ -21,7 +21,13 @@ core_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "App.Co
 if core_dir not in sys.path:
     sys.path.insert(0, core_dir)
 
-CONFIG_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "tool_config.json"))
+def get_tool_config_path() -> str:
+    user_data = os.environ.get("CLIPXTON_USER_DATA")
+    if user_data and user_data.strip():
+        return os.path.join(os.path.abspath(user_data), "tool_config.json")
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "tool_config.json"))
+
+CONFIG_FILE = get_tool_config_path()
 
 # Known model registry with approximate sizes and descriptions
 WHISPER_MODELS_CATALOG = [
@@ -173,12 +179,29 @@ def get_active_ffmpeg_dir() -> str:
     """Returns the effective active FFmpeg directory."""
     cfg = load_tool_config()
     if cfg.get("ffmpeg_dir") and os.path.isdir(cfg["ffmpeg_dir"]):
-        # Verify ffmpeg binary exists there
         for candidate in ["ffmpeg.exe", "ffmpeg"]:
             if os.path.exists(os.path.join(cfg["ffmpeg_dir"], candidate)):
                 return cfg["ffmpeg_dir"]
 
-    # Fallback to project bundled bin/ffmpeg
+    # Check environment variable set by Electron in packaged/prod mode
+    env_ffmpeg = os.environ.get("CLIPXTON_FFMPEG_DIR")
+    if env_ffmpeg and os.path.isdir(env_ffmpeg):
+        for candidate in ["ffmpeg.exe", "ffmpeg"]:
+            if os.path.exists(os.path.join(env_ffmpeg, candidate)):
+                return env_ffmpeg
+
+    # Check Electron extraResources relative path when frozen with PyInstaller
+    if getattr(sys, 'frozen', False):
+        exe_dir = os.path.dirname(sys.executable)
+        for rel_candidate in [
+            os.path.abspath(os.path.join(exe_dir, "..", "bin", "ffmpeg")),
+            os.path.abspath(os.path.join(exe_dir, "bin", "ffmpeg")),
+            os.path.abspath(os.path.join(exe_dir, "..", "ffmpeg"))
+        ]:
+            if os.path.isdir(rel_candidate) and os.path.exists(os.path.join(rel_candidate, "ffmpeg.exe")):
+                return rel_candidate
+
+    # Fallback to project bundled bin/ffmpeg (development mode)
     bundled = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg"))
     if os.path.isdir(bundled) and os.path.exists(os.path.join(bundled, "ffmpeg.exe")):
         return bundled
@@ -188,13 +211,20 @@ def get_active_ffmpeg_dir() -> str:
 def get_active_whisper_models_dir() -> Optional[str]:
     """
     Returns the custom Whisper models directory if configured and valid,
-    or None to use HuggingFace's standard cache (~/.cache/huggingface/hub).
+    or writable user-data models directory, or HuggingFace default cache.
     """
     cfg = load_tool_config()
     custom_dir = cfg.get("whisper_models_dir", "").strip()
     if custom_dir:
         os.makedirs(custom_dir, exist_ok=True)
         return os.path.abspath(custom_dir)
+
+    user_data = os.environ.get("CLIPXTON_USER_DATA")
+    if user_data and user_data.strip():
+        models_dir = os.path.join(os.path.abspath(user_data), "models", "whisper")
+        os.makedirs(models_dir, exist_ok=True)
+        return models_dir
+
     return None
 
 def check_ffmpeg_status(custom_dir: Optional[str] = None) -> Dict[str, Any]:
@@ -275,21 +305,26 @@ def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None)
     installed = False
     local_path = ""
 
-    # Check target storage or default cache
-    try:
-        kwargs: Dict[str, Any] = {
-            "local_files_only": True,
-            "allow_patterns": allow_patterns
-        }
-        if target_storage:
-            kwargs["cache_dir"] = target_storage
+    # Check target storage or default cache with fast existence check
+    hub_dir = target_storage if target_storage else os.path.expanduser(os.path.join("~", ".cache", "huggingface", "hub"))
+    folder_name = "models--" + repo_id.replace("/", "--")
+    model_hub_path = os.path.join(hub_dir, folder_name)
 
-        snapshot_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
-        if snapshot_path and os.path.exists(snapshot_path):
-            installed = True
-            local_path = snapshot_path
-    except Exception:
-        installed = False
+    if os.path.exists(model_hub_path):
+        try:
+            kwargs: Dict[str, Any] = {
+                "local_files_only": True,
+                "allow_patterns": allow_patterns
+            }
+            if target_storage:
+                kwargs["cache_dir"] = target_storage
+
+            snapshot_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
+            if snapshot_path and os.path.exists(snapshot_path):
+                installed = True
+                local_path = snapshot_path
+        except Exception:
+            installed = False
 
     # Also check if it's stored directly as a folder (e.g. if extracted manually)
     if not installed and target_storage:
@@ -355,20 +390,35 @@ def check_openvino_whisper_status(model_id: str = "base.en", storage_dir: Option
     import huggingface_hub
     target_storage = storage_dir or get_active_whisper_models_dir()
     item = next((m for m in OPENVINO_MODELS_CATALOG if m["id"] == model_id), None)
-    repo_id = item["repo_id"] if item else f"OpenVINO/whisper-{model_id}-fp16-ov"
+    if not item:
+        return {
+            "id": model_id,
+            "name": model_id,
+            "size_mb": 140,
+            "description": "",
+            "repo_id": f"OpenVINO/whisper-{model_id}-fp16-ov",
+            "installed": False,
+            "path": ""
+        }
+    repo_id = item["repo_id"]
 
     installed = False
     local_path = ""
-    try:
-        kwargs: Dict[str, Any] = {"local_files_only": True}
-        if target_storage:
-            kwargs["cache_dir"] = target_storage
-        snapshot_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
-        if snapshot_path and os.path.exists(snapshot_path):
-            installed = True
-            local_path = snapshot_path
-    except Exception:
-        installed = False
+    hub_dir = target_storage if target_storage else os.path.expanduser(os.path.join("~", ".cache", "huggingface", "hub"))
+    folder_name = "models--" + repo_id.replace("/", "--")
+    model_hub_path = os.path.join(hub_dir, folder_name)
+
+    if os.path.exists(model_hub_path):
+        try:
+            kwargs: Dict[str, Any] = {"local_files_only": True}
+            if target_storage:
+                kwargs["cache_dir"] = target_storage
+            snapshot_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
+            if snapshot_path and os.path.exists(snapshot_path):
+                installed = True
+                local_path = snapshot_path
+        except Exception:
+            installed = False
 
     return {
         "id": model_id,
