@@ -7,19 +7,27 @@ let mainWindow = null;
 let workerProcess = null;
 const WORKER_PORT = 8765;
 const WORKER_URL = `http://127.0.0.1:${WORKER_PORT}`;
+const LONG_JOB_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 
-function makeWorkerRequest(endpoint, method = 'GET', data = null) {
+function makeWorkerRequest(endpoint, method = 'GET', data = null, timeoutMs = 300000) {
   return new Promise((resolve, reject) => {
     const url = new URL(endpoint, WORKER_URL);
+    const postData = (data && (method === 'POST' || method === 'PUT')) ? Buffer.from(JSON.stringify(data), 'utf8') : null;
+
+    const headers = {
+      'Content-Type': 'application/json'
+    };
+    if (postData) {
+      headers['Content-Length'] = postData.length;
+    }
+
     const options = {
       hostname: url.hostname,
       port: url.port,
       path: url.pathname + url.search,
       method: method,
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      timeout: 300000 // 5 minute timeout for long exports/transcriptions
+      headers: headers,
+      timeout: timeoutMs
     };
 
     const req = http.request(options, (res) => {
@@ -50,8 +58,8 @@ function makeWorkerRequest(endpoint, method = 'GET', data = null) {
       reject(new Error('Worker request timed out.'));
     });
 
-    if (data && (method === 'POST' || method === 'PUT')) {
-      req.write(JSON.stringify(data));
+    if (postData) {
+      req.write(postData);
     }
     req.end();
   });
@@ -123,6 +131,16 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    console.log(`[Renderer ${sourceId}:${line}] ${message}`);
+  });
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    console.error('[Main] Renderer process gone:', details);
+  });
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
+    console.error('[Main] Failed to load:', errorCode, errorDescription);
+  });
+
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
   });
@@ -155,6 +173,15 @@ ipcMain.handle('dialog:selectDirectory', async () => {
   return result.filePaths[0];
 });
 
+ipcMain.handle('dialog:selectDirectoryWithTitle', async (_, title) => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: title || 'Select Folder',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  return result.filePaths[0];
+});
+
 ipcMain.handle('app:openFolder', async (_, targetPath) => {
   if (targetPath) {
     shell.showItemInFolder(targetPath);
@@ -169,12 +196,31 @@ ipcMain.handle('app:openExternal', async (_, url) => {
 
 // Worker Proxy handlers
 ipcMain.handle('worker:health', () => makeWorkerRequest('/health'));
-ipcMain.handle('worker:probe', (_, filePath) => makeWorkerRequest('/api/probe', 'POST', { file_path: filePath }));
-ipcMain.handle('worker:transcribe', (_, opts) => makeWorkerRequest('/api/transcribe', 'POST', opts));
+ipcMain.handle('worker:probe', (_, filePath) => {
+  if (!filePath || typeof filePath !== 'string' || !filePath.trim()) {
+    throw new Error('A valid file_path string is required to probe media.');
+  }
+  return makeWorkerRequest('/api/probe', 'POST', { file_path: filePath });
+});
+ipcMain.handle('worker:transcribe', (_, opts) => {
+  if (!opts || !opts.video_path) {
+    throw new Error('video_path is required for transcription.');
+  }
+  return makeWorkerRequest('/api/transcribe', 'POST', opts, LONG_JOB_TIMEOUT_MS);
+});
+ipcMain.handle('worker:transcribeStatus', () => makeWorkerRequest('/api/transcribe/status'));
+ipcMain.handle('worker:toolsStatus', () => makeWorkerRequest('/api/tools/status'));
+ipcMain.handle('worker:toolsSetPaths', (_, paths) => makeWorkerRequest('/api/tools/set-paths', 'POST', paths));
+ipcMain.handle('worker:downloadModel', (_, opts) => makeWorkerRequest('/api/tools/download-model', 'POST', opts));
+ipcMain.handle('worker:downloadModelStatus', () => makeWorkerRequest('/api/tools/download-model/status'));
+ipcMain.handle('worker:downloadFFmpeg', (_, opts) => makeWorkerRequest('/api/tools/download-ffmpeg', 'POST', opts));
+ipcMain.handle('worker:downloadFFmpegStatus', () => makeWorkerRequest('/api/tools/download-ffmpeg/status'));
+ipcMain.handle('worker:easySetup', (_, opts) => makeWorkerRequest('/api/tools/easy-setup', 'POST', opts));
+ipcMain.handle('worker:easySetupStatus', () => makeWorkerRequest('/api/tools/easy-setup/status'));
 ipcMain.handle('worker:manualPacket', (_, opts) => makeWorkerRequest('/api/ai/manual-packet', 'POST', opts));
 ipcMain.handle('worker:validateAI', (_, opts) => makeWorkerRequest('/api/ai/validate', 'POST', opts));
 ipcMain.handle('worker:generateAPI', (_, opts) => makeWorkerRequest('/api/ai/generate-api', 'POST', opts));
-ipcMain.handle('worker:exportClip', (_, opts) => makeWorkerRequest('/api/export', 'POST', opts));
+ipcMain.handle('worker:exportClip', (_, opts) => makeWorkerRequest('/api/export', 'POST', opts, LONG_JOB_TIMEOUT_MS));
 ipcMain.handle('worker:saveProject', (_, data) => makeWorkerRequest('/api/projects/save', 'POST', data));
 ipcMain.handle('worker:loadProject', (_, projectId) => makeWorkerRequest('/api/projects/load', 'POST', { project_id: projectId }));
 ipcMain.handle('worker:listProjects', () => makeWorkerRequest('/api/projects/list'));

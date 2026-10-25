@@ -1,6 +1,8 @@
 """
 Media Probe Module for AI Clipper.
 Inspects video containers and streams using ffprobe or ffmpeg.
+Includes rotation tag detection (smartphone videos), stream validation,
+and Unicode path normalization.
 """
 
 import os
@@ -16,14 +18,24 @@ if core_dir not in sys.path:
 from models import MediaMetadata
 
 def find_binary(name: str) -> str:
-    """Finds binary in local bin directory or system PATH."""
+    """Finds binary in custom configured directory, local bin directory, or system PATH."""
+    try:
+        from tool_manager import get_active_ffmpeg_dir
+        active_dir = get_active_ffmpeg_dir()
+        if active_dir:
+            for candidate in [f"{name}.exe", name]:
+                p = os.path.join(active_dir, candidate)
+                if os.path.exists(p):
+                    return p
+    except Exception:
+        pass
+
     local_bin = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg", f"{name}.exe"))
     if os.path.exists(local_bin):
         return local_bin
     local_bin_no_ext = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg", name))
     if os.path.exists(local_bin_no_ext):
         return local_bin_no_ext
-    # Check system PATH
     import shutil
     sys_path = shutil.which(name)
     if sys_path:
@@ -33,8 +45,12 @@ def find_binary(name: str) -> str:
 def probe_media_file(file_path: str) -> MediaMetadata:
     """
     Probes video file using ffprobe (or ffmpeg fallback) and returns MediaMetadata.
-    Raises ValueError with specific error codes if file is corrupt or missing streams.
+    Handles non-square pixels, rotation tags (e.g. 90/270 degrees on mobile),
+    and validates audio/video streams.
     """
+    if not file_path or not isinstance(file_path, str) or not file_path.strip():
+        raise ValueError("ERR_INP_MISSING: file_path is required and must be a non-empty string.")
+
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"ERR_INP_NOT_FOUND: Media file does not exist at '{file_path}'")
 
@@ -69,9 +85,16 @@ def probe_media_file(file_path: str) -> MediaMetadata:
         )
 
         if result.returncode == 0 and result.stdout.strip():
-            probe_data = json.loads(result.stdout)
-            return _parse_ffprobe_data(file_path, file_name, file_size, probe_data)
-    except Exception:
+            try:
+                probe_data = json.loads(result.stdout)
+            except json.JSONDecodeError:
+                pass
+            else:
+                # Preserve validated ffprobe errors (for example, audio-only media)
+                # instead of turning them into plausible-looking fallback metadata.
+                return _parse_ffprobe_data(file_path, file_name, file_size, probe_data)
+    except OSError:
+        # ffprobe is unavailable; try the ffmpeg diagnostic fallback below.
         pass
 
     # Fallback to ffmpeg -i parsing
@@ -94,26 +117,44 @@ def _parse_ffprobe_data(file_path: str, file_name: str, file_size: int, data: Di
     if not video_stream:
         raise ValueError(f"ERR_INP_NO_VIDEO: The file '{file_name}' does not contain a valid video stream.")
 
-    # Duration parsing
+    # Duration parsing (check format, then video, then audio)
     duration_sec = 0.0
-    if "duration" in format_info:
-        try:
-            duration_sec = float(format_info["duration"])
-        except (ValueError, TypeError):
-            pass
-
-    if duration_sec <= 0.0 and "duration" in video_stream:
-        try:
-            duration_sec = float(video_stream["duration"])
-        except (ValueError, TypeError):
-            pass
+    for source in [format_info, video_stream, audio_stream]:
+        if source and "duration" in source:
+            try:
+                d = float(source["duration"])
+                if d > duration_sec:
+                    duration_sec = d
+            except (ValueError, TypeError):
+                pass
 
     duration_ms = int(duration_sec * 1000)
 
-    # Resolution & FPS
+    # Resolution & Orientation
     width = int(video_stream.get("width", 1920))
     height = int(video_stream.get("height", 1080))
     video_codec = video_stream.get("codec_name", "h264")
+
+    # Check for rotation tags (e.g. mobile 90 or 270 degree rotation)
+    rotation = 0
+    tags = video_stream.get("tags", {})
+    if "rotate" in tags:
+        try:
+            rotation = int(tags["rotate"])
+        except (ValueError, TypeError):
+            pass
+
+    side_data = video_stream.get("side_data_list", [])
+    for sd in side_data:
+        if "rotation" in sd:
+            try:
+                rotation = int(sd["rotation"])
+            except (ValueError, TypeError):
+                pass
+
+    # If rotated 90 or 270 degrees, swap display width & height
+    if abs(rotation) in [90, 270]:
+        width, height = height, width
 
     # FPS parsing
     r_frame_rate = video_stream.get("r_frame_rate", "30/1")
@@ -175,19 +216,22 @@ def _probe_with_ffmpeg_fallback(file_path: str, file_name: str, file_size: int) 
         duration_sec = int(h) * 3600 + int(m) * 60 + float(s)
         duration_ms = int(duration_sec * 1000)
 
-    # Parse Video: Video: h264 (...), 1920x1080, 30 fps
-    video_match = re.search(r"Video:\s*(\w+)[^,]*,\s*[^,]*,\s*(\d+)x(\d+).*?(\d+(?:\.\d+)?)\s*fps", output)
-    if video_match:
-        v_codec, w, h, fps_str = video_match.groups()
-        width = int(w)
-        height = int(h)
-        fps = float(fps_str)
-    else:
-        v_res_match = re.search(r"(\d{3,4})x(\d{3,4})", output)
-        width = int(v_res_match.group(1)) if v_res_match else 1920
-        height = int(v_res_match.group(2)) if v_res_match else 1080
-        v_codec = "h264"
-        fps = 30.0
+    # Parse the video stream line without assuming codec-specific formatting.
+    video_line = re.search(r"\bVideo:\s*([^\r\n]+)", output)
+    if not video_line:
+        if re.search(r"\bAudio:\s*", output):
+            raise ValueError(f"ERR_INP_NO_VIDEO: The file '{file_name}' does not contain a valid video stream.")
+        raise ValueError(f"ERR_INP_PROBE: FFmpeg could not find a valid video stream in '{file_name}'.")
+
+    video_text = video_line.group(1)
+    v_codec_match = re.match(r"([^,\s]+)", video_text)
+    resolution_match = re.search(r"\b(\d{2,5})x(\d{2,5})\b", video_text)
+    if not resolution_match:
+        raise ValueError(f"ERR_INP_PROBE: FFmpeg could not read video dimensions for '{file_name}'.")
+    v_codec = v_codec_match.group(1) if v_codec_match else "unknown"
+    width, height = map(int, resolution_match.groups())
+    fps_match = re.search(r"(\d+(?:\.\d+)?)\s*fps\b", video_text)
+    fps = float(fps_match.group(1)) if fps_match else 30.0
 
     audio_match = re.search(r"Audio:\s*(\w+)", output)
     has_audio = audio_match is not None

@@ -1,8 +1,8 @@
 """
 AI Service & Manual Handoff Provider for AI Clipper.
 Handles:
-1. Zero-extra-cost Manual Handoff Packets for ChatGPT / Claude / Gemini.
-2. Strict JSON validation, deduplication, and timestamp normalization.
+1. Zero-extra-cost Manual Handoff Packets for ChatGPT / Claude / Gemini with chunking for long transcripts.
+2. Strict JSON validation, deduplication, timestamp normalization, and millisecond auto-correction.
 3. Optional direct API integrations (OpenAI, Google Gemini, Anthropic Claude).
 """
 
@@ -42,7 +42,7 @@ def load_prompt_templates() -> Dict[str, Any]:
 
 def format_timestamp_ms(ms: int) -> str:
     """Formats ms into MM:SS.mmm"""
-    total_sec = ms / 1000.0
+    total_sec = max(0, ms) / 1000.0
     minutes = int(total_sec // 60)
     seconds = total_sec % 60
     return f"{minutes:02d}:{seconds:06.3f}"
@@ -52,11 +52,14 @@ def create_manual_handoff_packet(
     genre: str = "general",
     clip_count: int = 10,
     min_duration_sec: int = 15,
-    max_duration_sec: int = 60
+    max_duration_sec: int = 60,
+    chunk_index: int = 0,
+    max_chunk_chars: int = 25000
 ) -> Dict[str, Any]:
     """
     Builds the complete manual handoff packet for the user to copy/paste
     into their personal ChatGPT, Claude, or Gemini web subscription.
+    Automatically segments long transcripts into deterministic chunks with global timestamps.
     """
     templates = load_prompt_templates()
     genre_data = templates.get("genres", {}).get(genre, templates.get("genres", {}).get("general", {}))
@@ -66,18 +69,43 @@ def create_manual_handoff_packet(
                                  .replace("{{min_duration}}", str(min_duration_sec)) \
                                  .replace("{{max_duration}}", str(max_duration_sec))
 
-    lines = []
-    lines.append(f"--- SOURCE TRANSCRIPT (Language: {transcript.language}, Total Duration: {format_timestamp_ms(transcript.duration_ms)}) ---")
+    # Format transcript lines
+    formatted_lines = []
     for seg in transcript.segments:
         start_str = format_timestamp_ms(seg.start_ms)
         end_str = format_timestamp_ms(seg.end_ms)
         speaker = seg.speaker or "speaker_0"
-        lines.append(f"[{start_str} -> {end_str}] {speaker}: {seg.text}")
+        formatted_lines.append(f"[{start_str} -> {end_str}] {speaker}: {seg.text}")
 
-    full_transcript_text = "\n".join(lines)
+    full_text = "\n".join(formatted_lines)
+
+    # Calculate chunks if transcript is long (> 25k chars)
+    chunks = []
+    if len(full_text) <= max_chunk_chars:
+        chunks.append(full_text)
+    else:
+        current_chunk = []
+        current_len = 0
+        for line in formatted_lines:
+            line_len = len(line) + 1
+            if current_len + line_len > max_chunk_chars and current_chunk:
+                chunks.append("\n".join(current_chunk))
+                current_chunk = [line]
+                current_len = line_len
+            else:
+                current_chunk.append(line)
+                current_len += line_len
+        if current_chunk:
+            chunks.append("\n".join(current_chunk))
+
+    total_chunks = len(chunks)
+    safe_chunk_idx = min(max(0, chunk_index), total_chunks - 1)
+    chunk_transcript_text = chunks[safe_chunk_idx]
+
+    part_header = f" (Part {safe_chunk_idx + 1} of {total_chunks})" if total_chunks > 1 else ""
 
     full_packet = f"""================================================================================
-AI CLIPPER — VIRAL SHORT CLIPS SELECTION REQUEST
+AI CLIPPER — VIRAL SHORT CLIPS SELECTION REQUEST{part_header}
 ================================================================================
 
 {prompt_text}
@@ -105,7 +133,7 @@ REQUIRED JSON FORMAT:
 ================================================================================
 TRANSCRIPT:
 ================================================================================
-{full_transcript_text}
+{chunk_transcript_text}
 """
 
     return {
@@ -113,35 +141,75 @@ TRANSCRIPT:
         "genre_name": genre_data.get("name", genre),
         "clip_count": clip_count,
         "packet_text": full_packet,
+        "total_chunks": total_chunks,
+        "current_chunk": safe_chunk_idx + 1,
         "transcript_duration_ms": transcript.duration_ms,
         "transcript_segment_count": len(transcript.segments)
     }
 
 def clean_json_string(raw_text: str) -> str:
-    """Strips markdown fences and isolates JSON payload."""
+    """
+    Strips markdown fences, removes JS-style comments, removes trailing commas,
+    and isolates JSON payload (handles both objects and arrays).
+    """
     text = raw_text.strip()
     if "```" in text:
         match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text, re.IGNORECASE)
         if match:
             text = match.group(1).strip()
+
+    # Strip JS comments // ... (common LLM artifact)
+    text = re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE)
+    text = re.sub(r"(?<=[,\{\}\[\]\s])//.*$", "", text, flags=re.MULTILINE)
+
+    # Strip trailing commas before closing braces/brackets
+    text = re.sub(r",\s*([\]}])", r"\1", text)
+
+    # Try direct parse
+    try:
+        json.loads(text)
+        return text
+    except Exception:
+        pass
+
+    # Find boundaries
     first_brace = text.find("{")
     last_brace = text.rfind("}")
-    if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
-        text = text[first_brace:last_brace + 1]
-    return text
+    first_bracket = text.find("[")
+    last_bracket = text.rfind("]")
+
+    # Decide whether JSON is an object or array
+    if first_bracket != -1 and (first_brace == -1 or first_bracket < first_brace) and last_bracket > first_bracket:
+        extracted = text[first_bracket:last_bracket + 1]
+    elif first_brace != -1 and last_brace > first_brace:
+        extracted = text[first_brace:last_brace + 1]
+    else:
+        extracted = text
+
+    # Strip JS comments and trailing commas on the extracted substring as well
+    extracted = re.sub(r"^\s*//.*$", "", extracted, flags=re.MULTILINE)
+    extracted = re.sub(r"(?<=[,\{\}\[\]\s])//.*$", "", extracted, flags=re.MULTILINE)
+    extracted = re.sub(r",\s*([\]}])", r"\1", extracted)
+    return extracted
 
 def parse_time_to_seconds(val: Any) -> float:
-    """Parses various timestamp representations (float, int, or '01:23.45') to seconds."""
+    """
+    Parses various timestamp representations (float, int, '01:23.45', '01:23,450', '15.4s') to seconds.
+    """
     if isinstance(val, (int, float)):
         return float(val)
     if isinstance(val, str):
-        val = val.strip()
+        val = val.strip().lower()
+        val = val.replace(",", ".").replace("s", "").replace("sec", "").replace("seconds", "").strip()
         if ":" in val:
             parts = val.split(":")
-            if len(parts) == 2:
-                return float(parts[0]) * 60 + float(parts[1])
-            elif len(parts) == 3:
-                return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+            try:
+                if len(parts) == 2:
+                    return float(parts[0]) * 60 + float(parts[1])
+                elif len(parts) == 3:
+                    return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+            except ValueError:
+                pass
         try:
             return float(val)
         except ValueError:
@@ -156,23 +224,39 @@ def validate_and_normalize_ai_response(
 ) -> List[NormalizedClip]:
     """
     Parses and validates raw AI model response.
-    Enforces time bounds, deduplicates overlaps >50%, and normalizes to NormalizedClip.
+    Enforces time bounds, detects accidental millisecond units,
+    deduplicates overlaps >50%, and normalizes to NormalizedClip.
     """
     clean_text = clean_json_string(raw_response_text)
+    if min_duration_sec < 1 or max_duration_sec < min_duration_sec:
+        raise ValueError("ERR_SCHEMA_DURATION_SETTINGS: Clip duration limits are invalid.")
     try:
         data = json.loads(clean_text)
     except json.JSONDecodeError as e:
         raise ValueError(f"ERR_SCHEMA_JSON_DECODE: Unable to parse AI response as JSON: {str(e)}")
 
     raw_clips = []
-    if isinstance(data, dict) and "clips" in data:
-        raw_clips = data["clips"]
+    if isinstance(data, dict):
+        if "clips" in data and isinstance(data["clips"], list):
+            raw_clips = data["clips"]
+        else:
+            for key in ["highlights", "viral_clips", "results", "segments", "data"]:
+                if key in data and isinstance(data[key], list):
+                    raw_clips = data[key]
+                    break
+            if not raw_clips:
+                for v in data.values():
+                    if isinstance(v, list):
+                        raw_clips = v
+                        break
     elif isinstance(data, list):
         raw_clips = data
     else:
         raise ValueError("ERR_SCHEMA_INVALID_STRUCTURE: JSON must contain a 'clips' array.")
 
     max_video_sec = media_duration_ms / 1000.0 if media_duration_ms > 0 else 7200.0
+    min_clip_sec = min(float(min_duration_sec), max_video_sec)
+    max_clip_sec = min(float(max_duration_sec), max_video_sec)
     parsed_clips: List[Tuple[float, float, str, str, List[str], float]] = []
 
     for idx, c in enumerate(raw_clips):
@@ -189,22 +273,50 @@ def validate_and_normalize_ai_response(
         score = 0.85
         if "score" in c:
             try:
-                score = max(0.1, min(1.0, float(c["score"])))
+                raw_score = float(c["score"])
+                if raw_score > 1.0:
+                    if raw_score <= 10.0:
+                        raw_score = raw_score / 10.0
+                    else:
+                        raw_score = raw_score / 100.0
+                score = max(0.1, min(1.0, raw_score))
             except (ValueError, TypeError):
                 score = 0.85
 
-        raw_start = c.get("start_sec", c.get("start", c.get("start_time", 0.0)))
-        raw_end = c.get("end_sec", c.get("end", c.get("end_time", 0.0)))
+        # Check alternative timestamp containers:
+        raw_start = None
+        raw_end = None
+        for k in ["timestamps", "time_range", "range", "interval"]:
+            if k in c and isinstance(c[k], (list, tuple)) and len(c[k]) >= 2:
+                raw_start = c[k][0]
+                raw_end = c[k][1]
+                break
+
+        if raw_start is None:
+            raw_start = c.get("start_sec", c.get("start", c.get("start_time", c.get("startTime", 0.0))))
+        if raw_end is None:
+            raw_end = c.get("end_sec", c.get("end", c.get("end_time", c.get("endTime", 0.0))))
 
         start_s = max(0.0, parse_time_to_seconds(raw_start))
         end_s = parse_time_to_seconds(raw_end)
 
-        if end_s <= start_s:
-            end_s = start_s + float(min_duration_sec)
-
+        # Auto-correct if model output milliseconds instead of seconds (e.g. 15000 instead of 15.0)
         if max_video_sec > 0:
-            start_s = min(start_s, max_video_sec - 0.5)
-            end_s = min(end_s, max_video_sec)
+            if start_s > max_video_sec and (start_s / 1000.0) <= max_video_sec:
+                start_s = start_s / 1000.0
+            if end_s > max_video_sec and (end_s / 1000.0) <= max_video_sec:
+                end_s = end_s / 1000.0
+
+        start_s = min(start_s, max(0.0, max_video_sec - 0.5))
+        end_s = min(end_s, max_video_sec)
+        if end_s <= start_s:
+            end_s = min(max_video_sec, start_s + min_clip_sec)
+
+        if end_s - start_s > max_clip_sec:
+            end_s = start_s + max_clip_sec
+        if end_s - start_s < min_clip_sec:
+            start_s = max(0.0, end_s - min_clip_sec)
+            end_s = min(max_video_sec, start_s + min_clip_sec)
 
         duration = end_s - start_s
         if duration < 0.5:
@@ -215,6 +327,7 @@ def validate_and_normalize_ai_response(
     if not parsed_clips:
         raise ValueError("ERR_SCHEMA_NO_VALID_CLIPS: No valid clips could be parsed from the model response.")
 
+    # Sort descending by score to keep highest quality clips during deduplication
     parsed_clips.sort(key=lambda x: x[5], reverse=True)
     accepted_clips: List[Tuple[float, float, str, str, List[str], float]] = []
 

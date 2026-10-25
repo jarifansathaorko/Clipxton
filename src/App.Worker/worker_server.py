@@ -12,6 +12,18 @@ from typing import Any, Dict, List, Optional
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 import urllib.parse
+import threading
+from pydantic import ValidationError
+
+_worker_tasks = {
+    "transcription": {
+        "status": "idle",
+        "percent": 0.0,
+        "message": "Idle",
+        "error": None
+    }
+}
+_task_lock = threading.Lock()
 
 worker_dir = os.path.dirname(__file__)
 if worker_dir not in sys.path:
@@ -49,9 +61,25 @@ from project_manager import (
     list_projects,
     relink_media
 )
+from tool_manager import (
+    get_all_tools_status,
+    save_tool_config,
+    check_ffmpeg_status,
+    check_whisper_model_status,
+    download_whisper_model,
+    download_and_install_ffmpeg,
+    run_easy_setup,
+    get_download_status,
+    get_active_ffmpeg_dir,
+    get_active_whisper_models_dir
+)
 
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
+    allow_reuse_address = True
+
+class RequestBodyError(ValueError):
+    """A malformed HTTP request body that should receive a 400 response."""
 
 class WorkerHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -80,11 +108,53 @@ class WorkerHandler(BaseHTTPRequestHandler):
         self._send_json({"error": message, "code": code, "success": False}, status=status)
 
     def _read_json_body(self) -> Dict[str, Any]:
-        content_len = int(self.headers.get("Content-Length", 0))
+        transfer_encoding = self.headers.get("Transfer-Encoding", "").lower()
+        if "chunked" in transfer_encoding:
+            chunks = []
+            while True:
+                line = self.rfile.readline().strip()
+                if not line:
+                    break
+                try:
+                    chunk_len = int(line, 16)
+                except ValueError:
+                    break
+                if chunk_len == 0:
+                    self.rfile.readline()
+                    break
+                chunk = self.rfile.read(chunk_len)
+                chunks.append(chunk)
+                self.rfile.readline()
+            raw_body = b"".join(chunks).decode("utf-8")
+            if not raw_body.strip():
+                return {}
+            try:
+                data = json.loads(raw_body)
+            except json.JSONDecodeError as exc:
+                raise RequestBodyError("Request body must contain valid UTF-8 JSON.") from exc
+            if not isinstance(data, dict):
+                raise RequestBodyError("Request JSON must be an object.")
+            return data
+
+        try:
+            content_len_hdr = self.headers.get("Content-Length")
+            content_len = int(content_len_hdr) if content_len_hdr is not None else 0
+        except (TypeError, ValueError) as exc:
+            raise RequestBodyError("Content-Length must be a non-negative integer.") from exc
+        if content_len < 0:
+            raise RequestBodyError("Content-Length must be a non-negative integer.")
+        if content_len > 64 * 1024 * 1024:
+            raise RequestBodyError("Request body exceeds the 64 MiB limit.")
         if content_len == 0:
             return {}
-        body = self.rfile.read(content_len).decode("utf-8")
-        return json.loads(body)
+        try:
+            body = self.rfile.read(content_len).decode("utf-8")
+            data = json.loads(body)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RequestBodyError("Request body must contain valid UTF-8 JSON.") from exc
+        if not isinstance(data, dict):
+            raise RequestBodyError("Request JSON must be an object.")
+        return data
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -121,6 +191,30 @@ class WorkerHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({})
 
+        elif path in ["/api/transcribe/status", "/api/transcribe-status"]:
+            with _task_lock:
+                task_data = dict(_worker_tasks["transcription"])
+            self._send_json(task_data)
+
+        elif path == "/api/tools/status":
+            try:
+                tools_status = get_all_tools_status()
+                self._send_json({"tools": tools_status, "success": True})
+            except Exception as e:
+                self._send_error(str(e), 500, "ERR_TOOLS_STATUS")
+
+        elif path == "/api/tools/download-model/status":
+            st = get_download_status("whisper")
+            self._send_json(st)
+
+        elif path == "/api/tools/download-ffmpeg/status":
+            st = get_download_status("ffmpeg")
+            self._send_json(st)
+
+        elif path == "/api/tools/easy-setup/status":
+            st = get_download_status("easy_setup")
+            self._send_json(st)
+
         else:
             self._send_error("Endpoint not found", 404, "ERR_NOT_FOUND")
 
@@ -133,8 +227,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
 
             if path == "/api/probe":
                 file_path = body.get("file_path")
-                if not file_path:
-                    return self._send_error("file_path is required", 400, "ERR_INP_MISSING")
+                if not file_path or not isinstance(file_path, str) or not file_path.strip():
+                    return self._send_error("file_path is required and must be a valid path string", 400, "ERR_INP_MISSING")
                 meta = probe_media_file(file_path)
                 self._send_json({"metadata": meta.model_dump(), "success": True})
 
@@ -144,21 +238,54 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 device = body.get("device", "auto")
                 compute_type = body.get("compute_type", "auto")
 
-                if not video_path:
-                    return self._send_error("video_path is required", 400, "ERR_INP_MISSING")
+                if not video_path or not isinstance(video_path, str) or not video_path.strip():
+                    return self._send_error("video_path is required and must be a valid path string", 400, "ERR_INP_MISSING")
 
-                audio_path = extract_audio(video_path)
-                transcript = transcribe_audio_file(
-                    audio_path=audio_path,
-                    model_size=model_size,
-                    device=device,
-                    compute_type=compute_type
-                )
-                self._send_json({
-                    "transcript": transcript.model_dump(),
-                    "audio_path": audio_path,
-                    "success": True
-                })
+                with _task_lock:
+                    _worker_tasks["transcription"] = {
+                        "status": "extracting",
+                        "percent": 5.0,
+                        "message": "Extracting 16kHz audio track...",
+                        "error": None
+                    }
+
+                def on_transcribe_progress(pct: float, msg: str):
+                    with _task_lock:
+                        _worker_tasks["transcription"]["percent"] = round(pct, 1)
+                        _worker_tasks["transcription"]["message"] = msg
+                        _worker_tasks["transcription"]["status"] = "transcribing" if pct < 100 else "completed"
+
+                try:
+                    audio_path = extract_audio(video_path)
+                    with _task_lock:
+                        _worker_tasks["transcription"]["percent"] = 15.0
+                        _worker_tasks["transcription"]["status"] = "loading_model"
+                        _worker_tasks["transcription"]["message"] = f"Loading Whisper model ({model_size})..."
+
+                    transcript = transcribe_audio_file(
+                        audio_path=audio_path,
+                        model_size=model_size,
+                        device=device,
+                        compute_type=compute_type,
+                        progress_callback=on_transcribe_progress
+                    )
+                    with _task_lock:
+                        _worker_tasks["transcription"]["status"] = "completed"
+                        _worker_tasks["transcription"]["percent"] = 100.0
+                        _worker_tasks["transcription"]["message"] = "Transcription complete!"
+
+                    self._send_json({
+                        "transcript": transcript.model_dump(),
+                        "audio_path": audio_path,
+                        "success": True
+                    })
+                except Exception as e:
+                    with _task_lock:
+                        _worker_tasks["transcription"]["status"] = "error"
+                        _worker_tasks["transcription"]["percent"] = 0.0
+                        _worker_tasks["transcription"]["error"] = str(e)
+                        _worker_tasks["transcription"]["message"] = f"Transcription failed: {str(e)}"
+                    raise
 
             elif path == "/api/ai/manual-packet":
                 raw_transcript = body.get("transcript")
@@ -166,6 +293,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 clip_count = int(body.get("clip_count", 10))
                 min_dur = int(body.get("min_duration_sec", 15))
                 max_dur = int(body.get("max_duration_sec", 60))
+                chunk_index = int(body.get("chunk_index", 0))
 
                 if not raw_transcript:
                     return self._send_error("transcript is required", 400, "ERR_TRANS_MISSING")
@@ -176,7 +304,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     genre=genre,
                     clip_count=clip_count,
                     min_duration_sec=min_dur,
-                    max_duration_sec=max_dur
+                    max_duration_sec=max_dur,
+                    chunk_index=chunk_index
                 )
                 self._send_json({"packet": packet, "success": True})
 
@@ -204,6 +333,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 model = body.get("model", "")
                 prompt_text = body.get("prompt_text", "")
                 media_duration_ms = int(body.get("media_duration_ms", 0))
+                min_dur = int(body.get("min_duration_sec", 15))
+                max_dur = int(body.get("max_duration_sec", 60))
 
                 if not api_key:
                     return self._send_error("API key is required for automated API mode.", 400, "ERR_AI_NO_KEY")
@@ -220,7 +351,9 @@ class WorkerHandler(BaseHTTPRequestHandler):
 
                 clips = validate_and_normalize_ai_response(
                     raw_response_text=raw_output,
-                    media_duration_ms=media_duration_ms
+                    media_duration_ms=media_duration_ms,
+                    min_duration_sec=min_dur,
+                    max_duration_sec=max_dur
                 )
                 self._send_json({
                     "raw_output": raw_output,
@@ -271,20 +404,97 @@ class WorkerHandler(BaseHTTPRequestHandler):
             elif path == "/api/projects/relink":
                 project_id = body.get("project_id")
                 new_path = body.get("new_media_path")
+                if not isinstance(project_id, str) or not project_id.strip():
+                    return self._send_error("project_id is required", 400, "ERR_INP_MISSING")
+                if not isinstance(new_path, str) or not new_path.strip():
+                    return self._send_error("new_media_path is required", 400, "ERR_INP_MISSING")
                 manifest = relink_media(project_id, new_path)
                 self._send_json({"manifest": manifest.model_dump(), "success": True})
+
+            elif path == "/api/tools/set-paths":
+                ffmpeg_dir = body.get("ffmpeg_dir")
+                whisper_models_dir = body.get("whisper_models_dir")
+                save_tool_config(ffmpeg_dir=ffmpeg_dir, whisper_models_dir=whisper_models_dir)
+                status = get_all_tools_status()
+                self._send_json({"tools": status, "success": True})
+
+            elif path == "/api/tools/download-model":
+                model_id = body.get("model_id", "base.en")
+                storage_dir = body.get("storage_dir")
+
+                def run_model_dl():
+                    try:
+                        download_whisper_model(model_id, storage_dir=storage_dir)
+                    except Exception as ex:
+                        sys.stderr.write(f"[ToolManager] Model download error: {ex}\n")
+
+                thread = threading.Thread(target=run_model_dl, daemon=True)
+                thread.start()
+                self._send_json({"status": "started", "model_id": model_id, "success": True})
+
+            elif path == "/api/tools/download-ffmpeg":
+                target_dir = body.get("target_dir") or get_active_ffmpeg_dir() or os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg"))
+
+                def run_ff_dl():
+                    try:
+                        download_and_install_ffmpeg(target_dir)
+                    except Exception as ex:
+                        sys.stderr.write(f"[ToolManager] FFmpeg install error: {ex}\n")
+
+                thread = threading.Thread(target=run_ff_dl, daemon=True)
+                thread.start()
+                self._send_json({"status": "started", "target_dir": target_dir, "success": True})
+
+            elif path == "/api/tools/easy-setup":
+                model_size = body.get("model_size", "base.en")
+                ffmpeg_dir = body.get("ffmpeg_dir")
+                whisper_models_dir = body.get("whisper_models_dir")
+
+                def run_setup_job():
+                    try:
+                        run_easy_setup(
+                            model_size=model_size,
+                            ffmpeg_dir=ffmpeg_dir,
+                            whisper_models_dir=whisper_models_dir
+                        )
+                    except Exception as ex:
+                        sys.stderr.write(f"[ToolManager] Easy setup error: {ex}\n")
+
+                thread = threading.Thread(target=run_setup_job, daemon=True)
+                thread.start()
+                self._send_json({"status": "started", "success": True})
 
             else:
                 self._send_error("Endpoint not found", 404, "ERR_NOT_FOUND")
 
+        except RequestBodyError as e:
+            self._send_error(str(e), 400, "ERR_REQUEST_INVALID")
+        except ValidationError as e:
+            self._send_error(f"Request fields are invalid: {e}", 400, "ERR_REQUEST_INVALID")
         except Exception as e:
             traceback.print_exc()
             self._send_error(str(e), 500, "ERR_SERVER_EXCEPTION")
 
 def run_server(port: int = 8765):
+    # Check if a healthy worker is already active on this port
+    import urllib.request
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/health", headers={"User-Agent": "HealthCheck"})
+        with urllib.request.urlopen(req, timeout=1.0) as resp:
+            if resp.status == 200:
+                print(f"AI Clipper Background Worker is already active and healthy on http://127.0.0.1:{port}", flush=True)
+                return
+    except Exception:
+        pass
+
     init_database()
     server_address = ("127.0.0.1", port)
-    httpd = ThreadedHTTPServer(server_address, WorkerHandler)
+    try:
+        httpd = ThreadedHTTPServer(server_address, WorkerHandler)
+    except OSError as e:
+        print(f"[Worker] Could not bind port {port}: {e}", file=sys.stderr)
+        return
+
     print(f"AI Clipper Background Worker running on http://127.0.0.1:{port}", flush=True)
     try:
         httpd.serve_forever()

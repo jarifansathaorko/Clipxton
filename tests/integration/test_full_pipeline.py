@@ -17,6 +17,7 @@ if worker_dir not in sys.path:
 
 from media_probe import probe_media_file, find_binary
 from audio_extractor import extract_audio
+from transcription import transcribe_audio_file
 from video_processor import export_clip
 from models import (
     MediaMetadata,
@@ -128,3 +129,27 @@ def test_export_clip_9x16_with_subtitles(sample_video_fixture, tmp_path):
     assert exported_meta.width == 720
     assert exported_meta.height == 1280
     assert exported_meta.duration_ms >= 3000
+
+def test_transcribe_with_model_selection_and_progress(sample_video_fixture, tmp_path):
+    out_wav = str(tmp_path / "audio_for_transcribe.wav")
+    wav_path = extract_audio(sample_video_fixture, output_wav_path=out_wav)
+    assert os.path.exists(wav_path)
+
+    progress_events = []
+    def on_progress(pct: float, msg: str):
+        progress_events.append((pct, msg))
+
+    # Test with base.en model and progress tracking
+    transcript = transcribe_audio_file(
+        audio_path=wav_path,
+        model_size="base.en",
+        progress_callback=on_progress
+    )
+
+    assert transcript is not None
+    assert transcript.duration_ms > 0
+    assert "faster-whisper-base.en" in transcript.model_used
+    # Verify progress callback was called
+    assert len(progress_events) >= 2
+    assert progress_events[0][0] == 5.0
+    assert progress_events[-1][0] == 100.0

@@ -1,0 +1,166 @@
+"""
+Unit tests for Worker Server REST API endpoints.
+Tests request/response contracts and error handling without requiring a spawned server.
+"""
+
+import os
+import sys
+import json
+import pytest
+import threading
+import time
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+core_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src", "App.Core"))
+worker_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src", "App.Worker"))
+if core_dir not in sys.path:
+    sys.path.insert(0, core_dir)
+if worker_dir not in sys.path:
+    sys.path.insert(0, worker_dir)
+
+from worker_server import ThreadedHTTPServer, WorkerHandler, init_database
+
+@pytest.fixture(scope="module")
+def server_port():
+    init_database()
+    # Bind to random ephemeral port
+    server = ThreadedHTTPServer(("127.0.0.1", 0), WorkerHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    time.sleep(0.1)
+    yield port
+    server.shutdown()
+    server.server_close()
+
+def http_get(port: int, path: str):
+    url = f"http://127.0.0.1:{port}{path}"
+    req = Request(url, headers={"User-Agent": "TestClient"})
+    with urlopen(req) as resp:
+        return json.loads(resp.read().decode("utf-8")), resp.status
+
+def http_post(port: int, path: str, data: dict):
+    url = f"http://127.0.0.1:{port}{path}"
+    body = json.dumps(data).encode("utf-8")
+    req = Request(url, data=body, headers={"Content-Type": "application/json", "User-Agent": "TestClient"})
+    with urlopen(req) as resp:
+        return json.loads(resp.read().decode("utf-8")), resp.status
+
+def test_api_health_endpoint(server_port):
+    data, status = http_get(server_port, "/health")
+    assert status == 200
+    assert data["status"] == "ok"
+    assert "hardware_acceleration" in data
+    assert "ffmpeg_available" in data
+
+def test_api_templates_and_presets(server_port):
+    templates, s1 = http_get(server_port, "/api/templates")
+    assert s1 == 200
+    assert "genres" in templates
+    assert "general" in templates["genres"]
+
+    presets, s2 = http_get(server_port, "/api/caption-presets")
+    assert s2 == 200
+    assert "presets" in presets
+    assert "tiktok_pop" in presets["presets"]
+
+def test_api_validate_ai_clips(server_port):
+    raw_payload = {
+        "raw_text": '{"clips": [{"title": "API Test Clip", "start_sec": 5.0, "end_sec": 20.0, "score": 0.9}]}',
+        "media_duration_ms": 60000
+    }
+    data, status = http_post(server_port, "/api/ai/validate", raw_payload)
+    assert status == 200
+    assert data["success"] is True
+    assert len(data["clips"]) == 1
+    assert data["clips"][0]["title"] == "API Test Clip"
+
+def test_api_manual_packet(server_port):
+    payload = {
+        "transcript": {
+            "version": "1.0.0",
+            "language": "en",
+            "duration_ms": 30000,
+            "model_used": "faster-whisper-base.en",
+            "segments": [
+                {
+                    "id": 1,
+                    "start_ms": 0,
+                    "end_ms": 5000,
+                    "speaker": "speaker_0",
+                    "text": "Hello world from worker API test."
+                }
+            ]
+        },
+        "genre": "comedy",
+        "clip_count": 5
+    }
+    data, status = http_post(server_port, "/api/ai/manual-packet", payload)
+    assert status == 200
+    assert data["success"] is True
+    assert "packet" in data
+    assert "Hello world from worker API test." in data["packet"]["packet_text"]
+
+def test_api_chunked_transfer_encoding(server_port):
+    import http.client
+    conn = http.client.HTTPConnection("127.0.0.1", server_port)
+    conn.putrequest("POST", "/api/ai/validate")
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Transfer-Encoding", "chunked")
+    conn.endheaders()
+
+    body = b'{"raw_text": "{\\"clips\\": [{\\"title\\": \\"Chunked Clip\\", \\"start_sec\\": 1.0, \\"end_sec\\": 10.0}]}", "media_duration_ms": 60000}'
+    # Send in chunked format: <hex_len>\r\n<chunk>\r\n0\r\n\r\n
+    chunk = f"{len(body):x}\r\n".encode("utf-8") + body + b"\r\n0\r\n\r\n"
+    conn.send(chunk)
+    resp = conn.getresponse()
+    assert resp.status == 200
+    res_data = json.loads(resp.read().decode("utf-8"))
+    assert res_data["success"] is True
+    assert res_data["clips"][0]["title"] == "Chunked Clip"
+
+def test_api_error_handling_on_invalid_endpoint(server_port):
+    with pytest.raises(HTTPError) as exc_info:
+        http_get(server_port, "/api/nonexistent")
+    assert exc_info.value.code == 404
+
+def test_api_transcribe_status_endpoint(server_port):
+    data, status = http_get(server_port, "/api/transcribe/status")
+    assert status == 200
+    assert "status" in data
+    assert "percent" in data
+    assert "message" in data
+
+def test_api_tools_status_and_paths(server_port):
+    # Test GET /api/tools/status
+    data, status = http_get(server_port, "/api/tools/status")
+    assert status == 200
+    assert data["success"] is True
+    assert "tools" in data
+    assert "ffmpeg" in data["tools"]
+    assert "whisper" in data["tools"]
+    assert "models" in data["tools"]["whisper"]
+    assert len(data["tools"]["whisper"]["models"]) >= 4
+
+    # Test POST /api/tools/set-paths
+    post_data, post_status = http_post(server_port, "/api/tools/set-paths", {
+        "ffmpeg_dir": "",
+        "whisper_models_dir": ""
+    })
+    assert post_status == 200
+    assert post_data["success"] is True
+    assert "tools" in post_data
+
+    # Test download status endpoints
+    dl_wh_data, wh_status = http_get(server_port, "/api/tools/download-model/status")
+    assert wh_status == 200
+    assert "status" in dl_wh_data
+
+    dl_ff_data, ff_status = http_get(server_port, "/api/tools/download-ffmpeg/status")
+    assert ff_status == 200
+    assert "status" in dl_ff_data
+
+    dl_easy_data, easy_status = http_get(server_port, "/api/tools/easy-setup/status")
+    assert easy_status == 200
+    assert "status" in dl_easy_data
