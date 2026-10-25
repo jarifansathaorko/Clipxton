@@ -1,6 +1,9 @@
 // AI Clipper — Frontend Application Controller (renderer.js)
+// Overhauled for Sleek Dark Navy & Neon Violet-Blue Modern UI
 
 let state = {
+  currentView: 'view-home',
+  currentGenStep: 1, // 1: Transcript & Request, 2: AI Response, 3: Generated Clips
   currentProject: null,
   currentTranscript: null,
   activeClipId: null,
@@ -11,16 +14,18 @@ let state = {
   isPlaying: false,
   isTranscribing: false,
   isExporting: false,
-  workflowMode: 'review', // 'review' or 'quick'
+  workflowMode: 'review',
   currentChunkIndex: 0,
-  totalChunks: 1
+  totalChunks: 1,
+  selectedClips: new Set(),
+  projectsList: []
 };
 
-// UI Elements
+// UI Elements Cache
 const videoPlayer = document.getElementById('preview-player');
+const thumbPreviewPlayer = document.getElementById('thumb-preview-player');
 const timecodeDisplay = document.getElementById('timecode-display');
 const mediaDropzone = document.getElementById('media-dropzone');
-const videoStage = document.getElementById('video-stage');
 const timelineCard = document.getElementById('timeline-card');
 const clipsListContainer = document.getElementById('clips-list-container');
 const emptyStateDeck = document.getElementById('empty-state-deck');
@@ -42,6 +47,23 @@ const toastContainer = document.getElementById('toast-container');
 const acceptedCountBadge = document.getElementById('accepted-count-badge');
 const logsConsole = document.getElementById('logs-console');
 
+// Bottom Bar Elements
+const bottomStatusDot = document.getElementById('bottom-status-dot');
+const bottomStatusTitle = document.getElementById('bottom-status-title');
+const bottomStatusDetail = document.getElementById('bottom-status-detail');
+const globalProgressTrack = document.getElementById('global-progress-track');
+const globalProgressFill = document.getElementById('global-progress-fill');
+const globalProgressPct = document.getElementById('global-progress-pct');
+const globalProgressEta = document.getElementById('global-progress-eta');
+const btnGlobalCancel = document.getElementById('btn-global-cancel');
+const btnGlobalExport = document.getElementById('btn-global-export-selected');
+const globalAcceptedCount = document.getElementById('global-accepted-count');
+
+// Stepper Elements
+const generatorStepper = document.getElementById('generator-stepper');
+const deckSteps12 = document.getElementById('deck-steps-1-and-2');
+const deckStep3 = document.getElementById('deck-step-3-clips');
+
 // Logging
 function log(level, message, module = 'App') {
   const time = new Date().toLocaleTimeString();
@@ -55,6 +77,7 @@ function log(level, message, module = 'App') {
 
 // Toast Notifications
 function showToast(message, type = 'info', duration = 4000) {
+  if (!toastContainer) return;
   const toast = document.createElement('div');
   toast.className = `toast ${type === 'error' ? 'toast-error' : (type === 'success' ? 'toast-success' : (type === 'warning' ? 'toast-warning' : ''))}`;
   toast.textContent = message;
@@ -82,7 +105,14 @@ function formatShortTime(ms) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${tenths}`;
 }
 
-// Safe Local Video URI Generator (handles Windows paths with spaces, '#', '[', ']')
+function formatDurationHuman(ms) {
+  const totalSec = Math.round(Math.max(0, ms) / 1000.0);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}m ${s}s`;
+}
+
+// Safe Local Video URI Generator
 function toLocalVideoUrl(filePath) {
   if (!filePath || typeof filePath !== 'string') return '';
   const normalized = filePath.replace(/\\/g, '/');
@@ -94,6 +124,122 @@ function toLocalVideoUrl(filePath) {
   return 'file:///' + encodedParts.join('/');
 }
 
+// ==================== UNIFIED BOTTOM BAR CONTROLLER ====================
+function updateBottomBar(options = {}) {
+  const {
+    title = 'Ready',
+    detail = 'Import a video to get started',
+    percent = null,
+    eta = '',
+    status = 'online', // 'online' | 'busy' | 'error'
+    showCancel = false,
+    showExport = false
+  } = options;
+
+  if (bottomStatusTitle) bottomStatusTitle.textContent = title;
+  if (bottomStatusDetail) bottomStatusDetail.textContent = detail;
+
+  if (bottomStatusDot) {
+    bottomStatusDot.className = `status-indicator-dot ${status}`;
+  }
+
+  if (percent !== null && percent !== undefined) {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    if (globalProgressFill) globalProgressFill.style.width = `${clamped}%`;
+    if (globalProgressPct) {
+      globalProgressPct.style.display = 'inline-block';
+      globalProgressPct.textContent = `${clamped}%`;
+    }
+  } else {
+    if (globalProgressFill) globalProgressFill.style.width = '0%';
+    if (globalProgressPct) globalProgressPct.style.display = 'none';
+  }
+
+  if (globalProgressEta) {
+    globalProgressEta.textContent = eta ? `ETA: ${eta}` : '';
+  }
+
+  if (btnGlobalCancel) {
+    btnGlobalCancel.style.display = showCancel ? 'inline-flex' : 'none';
+  }
+
+  if (btnGlobalExport) {
+    btnGlobalExport.style.display = showExport ? 'inline-flex' : 'none';
+  }
+}
+
+// ==================== VIEW NAVIGATION ====================
+function switchView(viewId) {
+  state.currentView = viewId;
+
+  // Update sidebar active state
+  document.querySelectorAll('.sidebar-nav .nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-view') === viewId);
+  });
+
+  // Toggle View Panels
+  document.querySelectorAll('.view-panel').forEach(panel => {
+    panel.classList.toggle('active', panel.id === viewId);
+  });
+
+  // Top header elements
+  const heading = document.getElementById('page-title-heading');
+  if (viewId === 'view-generator') {
+    if (generatorStepper) generatorStepper.style.display = 'flex';
+    if (heading) heading.innerHTML = '';
+    renderGeneratorSubviews();
+  } else {
+    if (generatorStepper) generatorStepper.style.display = 'none';
+    const titles = {
+      'view-home': 'Home',
+      'view-projects': 'Projects',
+      'view-history': 'Export History',
+      'view-settings': 'Settings & Preferences'
+    };
+    if (heading) heading.innerHTML = `<h2>${titles[viewId] || ''}</h2>`;
+  }
+
+  // Reload data for particular views
+  if (viewId === 'view-projects') {
+    renderProjectsPage();
+  } else if (viewId === 'view-history') {
+    renderHistoryPage();
+  } else if (viewId === 'view-settings') {
+    refreshToolsStatus().catch(() => {});
+  } else if (viewId === 'view-home') {
+    loadRecentProjectsList();
+  }
+
+  updateExportCounts();
+}
+
+function setGeneratorStep(stepNum) {
+  state.currentGenStep = stepNum;
+
+  // Update Stepper buttons
+  [1, 2, 3].forEach(n => {
+    const btn = document.getElementById(`step-btn-${n}`);
+    if (btn) {
+      btn.classList.toggle('active', n === stepNum);
+      btn.classList.toggle('completed', n < stepNum);
+    }
+  });
+
+  renderGeneratorSubviews();
+}
+
+function renderGeneratorSubviews() {
+  if (state.currentGenStep === 1 || state.currentGenStep === 2) {
+    if (deckSteps12) deckSteps12.style.display = 'grid';
+    if (deckStep3) deckStep3.style.display = 'none';
+  } else {
+    if (deckSteps12) deckSteps12.style.display = 'none';
+    if (deckStep3) deckStep3.style.display = 'grid';
+    updateCropOverlay();
+  }
+  updateExportCounts();
+}
+
 // Preferences Persistence
 function savePreferences() {
   const prefs = {
@@ -101,7 +247,8 @@ function savePreferences() {
     min_dur: parseInt(document.getElementById('setting-min-dur').value, 10) || 15,
     max_dur: parseInt(document.getElementById('setting-max-dur').value, 10) || 60,
     gpu: document.getElementById('setting-gpu').value || 'auto',
-    whisper_model: document.getElementById('setting-whisper-model').value || 'base.en'
+    whisper_model: document.getElementById('setting-whisper-model').value || 'base.en',
+    theme: document.getElementById('setting-theme').value || 'dark'
   };
 
   try {
@@ -110,7 +257,6 @@ function savePreferences() {
     console.warn('Failed to save to localStorage:', err);
   }
 
-  // Sync to active project settings if currently loaded
   if (state.currentProject && state.currentProject.settings) {
     state.currentProject.settings.clip_count = prefs.clip_count;
     state.currentProject.settings.min_duration_sec = prefs.min_dur;
@@ -119,9 +265,8 @@ function savePreferences() {
     debouncedSaveProject();
   }
 
-  closeModal('modal-settings');
   showToast('Preferences saved successfully!', 'success');
-  log('info', `Saved global preferences: Model=${prefs.whisper_model}, GPU=${prefs.gpu}, Clips=${prefs.clip_count}, Range=${prefs.min_dur}-${prefs.max_dur}s`);
+  log('info', `Saved preferences: Model=${prefs.whisper_model}, GPU=${prefs.gpu}, Clips=${prefs.clip_count}`);
 }
 
 function loadPreferences() {
@@ -129,42 +274,105 @@ function loadPreferences() {
     const raw = localStorage.getItem('clipxton_preferences');
     if (!raw) return;
     const prefs = JSON.parse(raw);
-    if (prefs.clip_count) document.getElementById('setting-clip-count').value = prefs.clip_count;
-    if (prefs.min_dur) document.getElementById('setting-min-dur').value = prefs.min_dur;
-    if (prefs.max_dur) document.getElementById('setting-max-dur').value = prefs.max_dur;
-    if (prefs.gpu) document.getElementById('setting-gpu').value = prefs.gpu;
-    if (prefs.whisper_model) document.getElementById('setting-whisper-model').value = prefs.whisper_model;
-    log('info', `Loaded user preferences: Model=${prefs.whisper_model || 'base.en'}, GPU=${prefs.gpu || 'auto'}, Clips=${prefs.clip_count || 10}`);
+    if (prefs.clip_count && document.getElementById('setting-clip-count')) {
+      document.getElementById('setting-clip-count').value = prefs.clip_count;
+    }
+    if (prefs.min_dur && document.getElementById('setting-min-dur')) {
+      document.getElementById('setting-min-dur').value = prefs.min_dur;
+    }
+    if (prefs.max_dur && document.getElementById('setting-max-dur')) {
+      document.getElementById('setting-max-dur').value = prefs.max_dur;
+    }
+    if (prefs.gpu && document.getElementById('setting-gpu')) {
+      document.getElementById('setting-gpu').value = prefs.gpu;
+    }
+    if (prefs.whisper_model && document.getElementById('setting-whisper-model')) {
+      document.getElementById('setting-whisper-model').value = prefs.whisper_model;
+    }
   } catch (err) {
-    log('warn', `Failed to load preferences from storage: ${err.message}`);
+    log('warn', `Failed to load preferences: ${err.message}`);
   }
 }
 
-// Initialize Application
+// ==================== APP INITIALIZATION ====================
 async function init() {
   log('info', 'Initializing AI Clipper UI...');
   loadPreferences();
+
   try {
     const health = await window.api.getWorkerHealth();
     log('info', `Worker connected. FFmpeg: ${health.ffmpeg_available ? 'Available' : 'Missing'}, Encoders: ${health.hardware_acceleration.encoders_found.join(', ')}`);
     
     state.presets = (await window.api.getCaptionPresets()).presets || {};
     state.templates = (await window.api.getPromptTemplates()).genres || {};
-    log('info', `Loaded ${Object.keys(state.presets).length} caption presets and ${Object.keys(state.templates).length} prompt templates.`);
 
-    // Check tools status on launch
+    const chipStatus = document.getElementById('chip-worker-status');
+    if (chipStatus) {
+      const dot = chipStatus.querySelector('.status-indicator-dot');
+      const text = chipStatus.querySelector('.status-chip-text');
+      if (dot) dot.className = 'status-indicator-dot online';
+      if (text) text.textContent = 'Engine Ready';
+    }
+
     refreshToolsStatus().catch(() => {});
+    loadRecentProjectsList();
   } catch (err) {
     log('error', `Failed to connect to background worker: ${err.message}`);
     showToast('Could not connect to Python background worker. Check logs.', 'error');
+    const chipStatus = document.getElementById('chip-worker-status');
+    if (chipStatus) {
+      const dot = chipStatus.querySelector('.status-indicator-dot');
+      const text = chipStatus.querySelector('.status-chip-text');
+      if (dot) dot.className = 'status-indicator-dot error';
+      if (text) text.textContent = 'Engine Offline';
+    }
   }
 
   setupEventListeners();
   applySubtitlePresetStyle();
+  updateBottomBar({ title: 'Ready', detail: 'Import a video to get started' });
 }
 
-// Setup Event Listeners
+// ==================== SETUP EVENT LISTENERS ====================
 function setupEventListeners() {
+  // Sidebar Navigation Links
+  document.querySelectorAll('.sidebar-nav .nav-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const viewId = btn.getAttribute('data-view');
+      switchView(viewId);
+    });
+  });
+
+  // Header quick buttons
+  document.getElementById('btn-quick-projects').addEventListener('click', () => switchView('view-projects'));
+  document.getElementById('btn-quick-settings').addEventListener('click', () => switchView('view-settings'));
+  document.getElementById('btn-home-view-all-projects').addEventListener('click', () => switchView('view-projects'));
+
+  // Stepper buttons
+  [1, 2, 3].forEach(n => {
+    const btn = document.getElementById(`step-btn-${n}`);
+    if (btn) {
+      btn.addEventListener('click', () => setGeneratorStep(n));
+    }
+  });
+
+  const btnBackToHandoff = document.getElementById('btn-back-to-handoff');
+  if (btnBackToHandoff) {
+    btnBackToHandoff.addEventListener('click', () => setGeneratorStep(2));
+  }
+
+  // Settings Sub-Navigation Tabs
+  document.querySelectorAll('.settings-nav-tabs .settings-tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.settings-nav-tabs .settings-tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.settings-tab-content').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      const tabId = btn.getAttribute('data-tab');
+      const content = document.getElementById(tabId);
+      if (content) content.classList.add('active');
+    });
+  });
+
   // Video browse & dropzone
   const btnBrowse = document.getElementById('btn-browse-video');
   btnBrowse.addEventListener('click', (e) => {
@@ -172,20 +380,9 @@ function setupEventListeners() {
     handleSelectVideo();
   });
 
-  // Top header and stage re-select video buttons
-  const btnHeaderOpen = document.getElementById('btn-header-open-video');
-  if (btnHeaderOpen) {
-    btnHeaderOpen.addEventListener('click', handleSelectVideo);
-  }
-  const btnStageReselect = document.getElementById('btn-stage-reselect');
-  if (btnStageReselect) {
-    btnStageReselect.addEventListener('click', handleSelectVideo);
-  }
-
-  // Save Settings Modal Button
-  const btnSaveSettings = document.getElementById('btn-save-settings');
-  if (btnSaveSettings) {
-    btnSaveSettings.addEventListener('click', savePreferences);
+  const btnGenReplace = document.getElementById('btn-gen-replace-video');
+  if (btnGenReplace) {
+    btnGenReplace.addEventListener('click', handleSelectVideo);
   }
 
   mediaDropzone.addEventListener('click', (e) => {
@@ -193,7 +390,7 @@ function setupEventListeners() {
       handleSelectVideo();
     }
   });
-  
+
   mediaDropzone.addEventListener('dragover', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -227,20 +424,21 @@ function setupEventListeners() {
       if (filePath && typeof filePath === 'string' && filePath.trim()) {
         loadVideoFile(filePath);
       } else {
-        showToast('Could not resolve dropped file path. Please click "Browse Video File".', 'warning');
+        showToast('Could not resolve file path. Please click "Browse Video File".', 'warning');
       }
     }
   });
 
-  // Video Player Error Handler
-  videoPlayer.addEventListener('error', () => {
-    const err = videoPlayer.error;
-    log('warn', `Video preview playback error (code ${err ? err.code : 'unknown'}). Note: FFmpeg export will still render properly.`);
-  });
+  // Settings Save
+  const btnSaveSettings = document.getElementById('btn-save-settings');
+  if (btnSaveSettings) {
+    btnSaveSettings.addEventListener('click', savePreferences);
+  }
 
-  // Transport Controls
+  // Play/Pause transport controls
   const btnPlayPause = document.getElementById('btn-play-pause');
   btnPlayPause.addEventListener('click', togglePlayPause);
+
   document.getElementById('btn-step-back').addEventListener('click', () => {
     videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - 1.0);
   });
@@ -248,6 +446,12 @@ function setupEventListeners() {
     videoPlayer.currentTime = Math.min(videoPlayer.duration || 0, videoPlayer.currentTime + 1.0);
   });
 
+  // Set In / Out Buttons
+  document.getElementById('btn-set-in').addEventListener('click', setClipInPoint);
+  document.getElementById('btn-set-out').addEventListener('click', setClipOutPoint);
+  document.getElementById('btn-restore-ai').addEventListener('click', restoreAiBoundaries);
+
+  // Keyboard Shortcuts
   window.addEventListener('keydown', (e) => {
     const isEditingText = e.target && (
       e.target.tagName === 'INPUT' ||
@@ -274,20 +478,10 @@ function setupEventListeners() {
     } else if (e.code === 'KeyO') {
       e.preventDefault();
       setClipOutPoint();
-    } else if (e.code === 'KeyJ') {
-      e.preventDefault();
-      videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - 2.0);
-    } else if (e.code === 'KeyK') {
-      e.preventDefault();
-      togglePlayPause();
-    } else if (e.code === 'KeyL') {
-      e.preventDefault();
-      const maxT = Number.isFinite(videoPlayer.duration) ? videoPlayer.duration : 7200;
-      videoPlayer.currentTime = Math.min(maxT, videoPlayer.currentTime + 2.0);
     }
   });
 
-  // Video Events
+  // Video Time Update & Play State
   videoPlayer.addEventListener('timeupdate', handleVideoTimeUpdate);
   videoPlayer.addEventListener('play', () => {
     state.isPlaying = true;
@@ -298,9 +492,8 @@ function setupEventListeners() {
     btnPlayPause.textContent = '▶';
   });
 
-  // Timeline Track Click & Drag Scrubbing
+  // Timeline Scrubber Click & Drag
   let isScrubbing = false;
-
   function seekFromMouseEvent(e) {
     const totalDuration = (Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0)
       ? videoPlayer.duration
@@ -318,35 +511,14 @@ function setupEventListeners() {
     isScrubbing = true;
     seekFromMouseEvent(e);
   });
-
   window.addEventListener('mousemove', (e) => {
-    if (isScrubbing) {
-      seekFromMouseEvent(e);
-    }
+    if (isScrubbing) seekFromMouseEvent(e);
   });
-
   window.addEventListener('mouseup', () => {
     isScrubbing = false;
   });
 
-  // Workflow mode switcher: Review Mode vs Quick Mode
-  const tabReview = document.getElementById('tab-review-mode');
-  const tabQuick = document.getElementById('tab-quick-mode');
-
-  tabReview.addEventListener('click', () => {
-    state.workflowMode = 'review';
-    tabReview.classList.add('active');
-    tabQuick.classList.remove('active');
-  });
-
-  tabQuick.addEventListener('click', () => {
-    state.workflowMode = 'quick';
-    tabQuick.classList.add('active');
-    tabReview.classList.remove('active');
-    showToast('⚡ Quick Mode: Auto-picks top highlights and sets up one-click batch export.', 'info');
-  });
-
-  // Aspect ratio switcher
+  // Aspect ratio switchers
   document.querySelectorAll('.aspect-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       document.querySelectorAll('.aspect-btn').forEach(b => b.classList.remove('active'));
@@ -373,125 +545,104 @@ function setupEventListeners() {
     updateCropOverlay();
   });
 
-  // Trim sliders
-  trimStartSlider.addEventListener('input', handleTrimSliderChange);
-  trimEndSlider.addEventListener('input', handleTrimSliderChange);
-
-  // Restore AI Boundaries
-  document.getElementById('btn-restore-ai').addEventListener('click', () => {
-    const clip = getActiveClip();
-    if (!clip) return;
-    clip.start_ms = clip.original_start_ms;
-    clip.end_ms = clip.original_end_ms;
-    syncTimelineSlidersWithActiveClip();
-    showToast('Restored AI clip boundaries', 'info');
+  // AI Provider Buttons
+  document.querySelectorAll('.ai-provider-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.ai-provider-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const provider = btn.getAttribute('data-provider');
+      const banner = document.getElementById('zero-cost-banner');
+      if (banner) {
+        banner.querySelector('span').textContent = `Using your own ${provider.toUpperCase()} account. $0 token fees.`;
+      }
+    });
   });
 
-  // Transcribe button
-  document.getElementById('btn-retranscribe').addEventListener('click', startTranscription);
-
-  // Find Top Clips button
-  document.getElementById('btn-find-clips').addEventListener('click', openAIModal);
-  document.getElementById('btn-ai-handoff').addEventListener('click', openAIModal);
-
-  // AI Modal Tabs & Actions
-  document.getElementById('tab-provider-manual').addEventListener('click', () => {
-    document.getElementById('tab-provider-manual').classList.add('active');
-    document.getElementById('tab-provider-api').classList.remove('active');
-    document.getElementById('view-manual-handoff').style.display = 'flex';
-    document.getElementById('view-api-handoff').style.display = 'none';
-  });
-  document.getElementById('tab-provider-api').addEventListener('click', () => {
-    document.getElementById('tab-provider-api').classList.add('active');
-    document.getElementById('tab-provider-manual').classList.remove('active');
-    document.getElementById('view-api-handoff').style.display = 'flex';
-    document.getElementById('view-manual-handoff').style.display = 'none';
-  });
-
+  // Copy Packet Button
   document.getElementById('btn-copy-packet').addEventListener('click', () => {
     const box = document.getElementById('packet-preview-box');
     navigator.clipboard.writeText(box.textContent);
     showToast('Copied full request packet & transcript to clipboard!', 'success');
   });
 
-  // Chunk paging buttons
-  document.getElementById('btn-prev-chunk').addEventListener('click', () => {
-    if (state.currentChunkIndex > 0) {
-      fetchAndDisplayChunk(state.currentChunkIndex - 1);
-    }
-  });
-
-  document.getElementById('btn-next-chunk').addEventListener('click', () => {
-    if (state.currentChunkIndex < state.totalChunks - 1) {
-      fetchAndDisplayChunk(state.currentChunkIndex + 1);
-    }
-  });
-
+  // External AI Provider Links
   document.getElementById('btn-open-chatgpt').addEventListener('click', () => window.api.openExternal('https://chatgpt.com'));
   document.getElementById('btn-open-claude').addEventListener('click', () => window.api.openExternal('https://claude.ai'));
   document.getElementById('btn-open-gemini').addEventListener('click', () => window.api.openExternal('https://gemini.google.com'));
 
+  // Validate & Load Clips Button
   document.getElementById('btn-validate-apply-clips').addEventListener('click', handleValidateAndApplyClips);
 
-  // Export buttons
-  document.getElementById('btn-export-all').addEventListener('click', handleExportAllAcceptedClips);
-  document.getElementById('btn-change-export-dir').addEventListener('click', handleChangeExportDir);
+  // Retranscribe Button
+  document.getElementById('btn-retranscribe').addEventListener('click', startTranscription);
 
-  // Header modal triggers
-  document.getElementById('btn-open-projects').addEventListener('click', openProjectsModal);
-  document.getElementById('btn-open-settings').addEventListener('click', () => openModal('modal-settings'));
-  
-  const btnToolsSetup = document.getElementById('btn-open-tools-setup');
-  if (btnToolsSetup) {
-    btnToolsSetup.addEventListener('click', openToolsModal);
-  }
-  const btnDeps = document.getElementById('btn-open-deps');
-  if (btnDeps) {
-    btnDeps.addEventListener('click', openToolsModal);
-  }
-  const btnSettingsTools = document.getElementById('btn-settings-open-tools');
-  if (btnSettingsTools) {
-    btnSettingsTools.addEventListener('click', () => {
-      closeModal('modal-settings');
-      openToolsModal();
+  // Chunk pagination
+  document.getElementById('btn-prev-chunk').addEventListener('click', () => {
+    if (state.currentChunkIndex > 0) fetchAndDisplayChunk(state.currentChunkIndex - 1);
+  });
+  document.getElementById('btn-next-chunk').addEventListener('click', () => {
+    if (state.currentChunkIndex < state.totalChunks - 1) fetchAndDisplayChunk(state.currentChunkIndex + 1);
+  });
+
+  // Select All Clips Checkbox
+  const checkSelectAll = document.getElementById('check-select-all-clips');
+  if (checkSelectAll) {
+    checkSelectAll.addEventListener('change', (e) => {
+      const isChecked = e.target.checked;
+      if (state.currentProject && state.currentProject.clips) {
+        state.currentProject.clips.forEach(c => {
+          c.status = isChecked ? 'accepted' : 'rejected';
+        });
+        renderClipsDeck();
+        debouncedSaveProject();
+      }
     });
   }
 
-  // Tools Modal Action Listeners
-  const btnRefreshTools = document.getElementById('btn-refresh-tools-status');
-  if (btnRefreshTools) {
-    btnRefreshTools.addEventListener('click', refreshToolsStatus);
-  }
-  const btnEasySetup = document.getElementById('btn-run-easy-setup');
-  if (btnEasySetup) {
-    btnEasySetup.addEventListener('click', handleRunEasySetup);
-  }
-  const btnBrowseFf = document.getElementById('btn-browse-ffmpeg-dir');
-  if (btnBrowseFf) {
-    btnBrowseFf.addEventListener('click', handleBrowseFFmpegDir);
-  }
-  const btnResetFf = document.getElementById('btn-reset-ffmpeg-dir');
-  if (btnResetFf) {
-    btnResetFf.addEventListener('click', handleResetFFmpegDir);
-  }
-  const btnBrowseWh = document.getElementById('btn-browse-whisper-dir');
-  if (btnBrowseWh) {
-    btnBrowseWh.addEventListener('click', handleBrowseWhisperDir);
-  }
-  const btnResetWh = document.getElementById('btn-reset-whisper-dir');
-  if (btnResetWh) {
-    btnResetWh.addEventListener('click', handleResetWhisperDir);
-  }
-  const btnInstFf = document.getElementById('btn-install-ffmpeg');
-  if (btnInstFf) {
-    btnInstFf.addEventListener('click', handleInstallFFmpeg);
-  }
-  const btnOpenFfFold = document.getElementById('btn-open-ffmpeg-folder');
-  if (btnOpenFfFold) {
-    btnOpenFfFold.addEventListener('click', handleOpenFFmpegFolder);
+  // Batch Export Buttons (In deck and in global bottom bar!)
+  document.getElementById('btn-export-all').addEventListener('click', handleExportAllAcceptedClips);
+  btnGlobalExport.addEventListener('click', handleExportAllAcceptedClips);
+
+  // Change Export Directory
+  document.getElementById('btn-change-export-dir').addEventListener('click', handleChangeExportDir);
+
+  // Subtitle preset changes
+  const presetSelect = document.getElementById('preset-select');
+  if (presetSelect) {
+    presetSelect.addEventListener('change', (e) => {
+      if (state.currentProject) {
+        state.currentProject.settings.subtitle_style.preset = e.target.value;
+      }
+      applySubtitlePresetStyle();
+    });
   }
 
-  document.getElementById('btn-open-logs').addEventListener('click', () => openModal('modal-logs'));
+  // New Project Button in Projects View
+  document.getElementById('btn-new-project-page').addEventListener('click', resetToNewProject);
+
+  // Tools Actions in Settings
+  const btnRunEasySetup = document.getElementById('btn-run-easy-setup');
+  if (btnRunEasySetup) btnRunEasySetup.addEventListener('click', handleRunEasySetup);
+
+  const btnInstallFf = document.getElementById('btn-install-ffmpeg');
+  if (btnInstallFf) btnInstallFf.addEventListener('click', handleInstallFFmpeg);
+
+  const btnOpenFfFold = document.getElementById('btn-open-ffmpeg-folder');
+  if (btnOpenFfFold) btnOpenFfFold.addEventListener('click', handleOpenFFmpegFolder);
+
+  const btnBrowseFf = document.getElementById('btn-browse-ffmpeg-dir');
+  if (btnBrowseFf) btnBrowseFf.addEventListener('click', handleBrowseFFmpegDir);
+
+  const btnResetFf = document.getElementById('btn-reset-ffmpeg-dir');
+  if (btnResetFf) btnResetFf.addEventListener('click', handleResetFFmpegDir);
+
+  const btnBrowseWh = document.getElementById('btn-browse-whisper-dir');
+  if (btnBrowseWh) btnBrowseWh.addEventListener('click', handleBrowseWhisperDir);
+
+  const btnResetWh = document.getElementById('btn-reset-whisper-dir');
+  if (btnResetWh) btnResetWh.addEventListener('click', handleResetWhisperDir);
+
+  // Logs buttons
   document.getElementById('btn-clear-logs').addEventListener('click', () => {
     state.logs = [];
     logsConsole.textContent = '';
@@ -501,82 +652,61 @@ function setupEventListeners() {
     showToast('Logs copied to clipboard', 'info');
   });
 
-  // Close modals
-  document.querySelectorAll('.btn-close-modal').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      const target = e.target.getAttribute('data-target');
-      closeModal(target);
+  // History Clear
+  const btnClearHist = document.getElementById('btn-clear-history');
+  if (btnClearHist) {
+    btnClearHist.addEventListener('click', () => {
+      localStorage.removeItem('clipxton_history');
+      renderHistoryPage();
+      showToast('History cleared', 'info');
     });
-  });
+  }
 
-  // Subtitle preset change
-  document.getElementById('preset-select').addEventListener('change', (e) => {
-    if (state.currentProject) {
-      state.currentProject.settings.subtitle_style.preset = e.target.value;
-      const presetData = state.presets[e.target.value];
-      if (presetData) {
-        Object.assign(state.currentProject.settings.subtitle_style, presetData);
-      }
+  // Genre select change
+  document.getElementById('genre-select').addEventListener('change', () => {
+    if (state.currentTranscript) {
+      fetchAndDisplayChunk(state.currentChunkIndex);
     }
-    applySubtitlePresetStyle();
   });
 
-  // Export & Subtitle Checkbox toggles
-  const checkBurnIn = document.getElementById('check-burn-in');
-  if (checkBurnIn) {
-    checkBurnIn.addEventListener('change', (e) => {
-      if (state.currentProject) {
-        state.currentProject.settings.subtitle_style.burn_in = e.target.checked;
-      }
-    });
-  }
-
-  const checkExportSrt = document.getElementById('check-export-srt');
-  if (checkExportSrt) {
-    checkExportSrt.addEventListener('change', (e) => {
-      if (state.currentProject) {
-        state.currentProject.settings.subtitle_style.export_srt = e.target.checked;
-      }
-    });
-  }
-
-  // GPU Acceleration setting
-  const settingGpu = document.getElementById('setting-gpu');
-  if (settingGpu) {
-    settingGpu.addEventListener('change', (e) => {
-      if (state.currentProject) {
-        state.currentProject.settings.gpu_acceleration = e.target.value;
-      }
-    });
-  }
-
-  // + New Project button in Projects modal
-  const btnNewProj = document.getElementById('btn-modal-new-project');
-  if (btnNewProj) {
-    btnNewProj.addEventListener('click', () => {
-      closeModal('modal-projects');
-      resetToNewProject();
+  // Projects search input
+  const projSearch = document.getElementById('projects-search-input');
+  if (projSearch) {
+    projSearch.addEventListener('input', (e) => {
+      const query = e.target.value.toLowerCase().trim();
+      const filtered = state.projectsList.filter(p => p.name.toLowerCase().includes(query));
+      renderProjectsCards(filtered);
     });
   }
 }
 
-// Reset UI state for creating a brand new project
+// ==================== RESET / NEW PROJECT ====================
 function resetToNewProject() {
   state.currentProject = null;
   state.currentTranscript = null;
   state.activeClipId = null;
-  videoPlayer.pause();
-  videoPlayer.src = '';
-  videoStage.style.display = 'none';
-  timelineCard.style.display = 'none';
-  mediaDropzone.style.display = 'flex';
+  if (videoPlayer) {
+    videoPlayer.pause();
+    videoPlayer.src = '';
+  }
+  if (thumbPreviewPlayer) {
+    thumbPreviewPlayer.src = '';
+  }
   document.getElementById('active-project-name').textContent = 'Untitled Project';
-  document.getElementById('video-specs-label').textContent = '';
+  document.getElementById('gen-video-title').textContent = 'No video loaded';
+  document.getElementById('gen-video-specs').textContent = '0.0 GB • 00:00 • 1920x1080';
+  document.getElementById('gen-transcript-box').innerHTML = '<p class="transcript-placeholder-text">Audio transcription with timestamps will appear here once video is loaded...</p>';
+  document.getElementById('gen-transcript-status-text').textContent = 'No transcript loaded';
+  document.getElementById('packet-preview-box').textContent = 'Request packet will automatically generate from your video transcript...';
+  document.getElementById('ai-json-input').value = '';
+  
   renderClipsDeck();
+  switchView('view-home');
+  updateBottomBar({ title: 'Ready', detail: 'Choose a video file to create a project' });
   showToast('Ready for new project. Choose a video to begin.', 'info');
 }
 
-// Media Selection & Loading
+// ==================== MEDIA SELECTION & LOADING ====================
 async function handleSelectVideo() {
   try {
     const filePath = await window.api.openVideoFile();
@@ -591,28 +721,24 @@ async function handleSelectVideo() {
 
 async function loadVideoFile(filePath) {
   if (!filePath || typeof filePath !== 'string' || !filePath.trim()) {
-    log('warn', `loadVideoFile called with invalid filePath: ${filePath}`);
     showToast('Please select a valid video file.', 'warning');
     return;
   }
 
   log('info', `Loading media file: ${filePath}`);
   showToast('Inspecting video metadata...', 'info');
+  updateBottomBar({ title: 'Probing Media', detail: filePath, status: 'busy' });
 
   try {
     const probeRes = await window.api.probeMedia(filePath);
     const meta = probeRes.metadata;
 
-    // Check duration limit warning (> 2 hours)
     if (meta.duration_ms > 7200000) {
       showToast('Warning: Video is longer than 2 hours. Processing may take longer.', 'warning');
     }
 
-    if (videoPlayer) {
-      videoPlayer.pause();
-    }
+    if (videoPlayer) videoPlayer.pause();
 
-    // Initialize project manifest using user preferences
     const projectName = meta.file_name.replace(/\.[^/.]+$/, "");
     const prefClipCount = parseInt(document.getElementById('setting-clip-count').value, 10) || 10;
     const prefMinDur = parseInt(document.getElementById('setting-min-dur').value, 10) || 15;
@@ -654,31 +780,40 @@ async function loadVideoFile(filePath) {
       clips: []
     };
 
+    // Update Header and Generator Col 1 elements
     document.getElementById('active-project-name').textContent = projectName;
+    document.getElementById('gen-video-title').textContent = meta.file_name;
+    document.getElementById('gen-video-duration-pill').textContent = formatShortTime(meta.duration_ms);
+    const fileSizeMb = (meta.file_size_bytes / (1024 * 1024)).toFixed(1);
+    document.getElementById('gen-video-specs').textContent = `${fileSizeMb} MB • ${formatShortTime(meta.duration_ms)} • ${meta.width}x${meta.height}`;
     document.getElementById('video-specs-label').textContent = `${meta.width}x${meta.height} | ${meta.fps}fps | ${meta.video_codec.toUpperCase()}`;
 
-    // Load video element with encoded local URI
-    videoPlayer.src = toLocalVideoUrl(meta.file_path);
-    mediaDropzone.style.display = 'none';
-    videoStage.style.display = 'flex';
-    timelineCard.style.display = 'flex';
+    // Load video player URIs
+    const localUrl = toLocalVideoUrl(meta.file_path);
+    videoPlayer.src = localUrl;
+    if (thumbPreviewPlayer) thumbPreviewPlayer.src = localUrl;
+
+    // Switch to Clip Generator View, Step 1
+    switchView('view-generator');
+    setGeneratorStep(1);
 
     updateCropOverlay();
     applySubtitlePresetStyle();
     showToast(`Loaded ${meta.file_name} (${formatShortTime(meta.duration_ms)})`, 'success');
 
-    // Prompt user to transcribe
+    // Trigger speech transcription
     setTimeout(() => {
       startTranscription();
-    }, 500);
+    }, 400);
 
   } catch (err) {
     log('error', `Media probe failed: ${err.message}`);
     showToast(`Failed to open media: ${err.message}`, 'error');
+    updateBottomBar({ title: 'Error', detail: err.message, status: 'error' });
   }
 }
 
-// Transcription with Live Progress Tracking
+// ==================== TRANSCRIPTION ====================
 async function startTranscription() {
   if (!state.currentProject) return;
   if (state.isTranscribing) {
@@ -687,39 +822,39 @@ async function startTranscription() {
   }
   const videoPath = state.currentProject.source_media.file_path;
   const modelSize = document.getElementById('setting-whisper-model').value || 'base.en';
-  const btnTranscribe = document.getElementById('btn-retranscribe');
-  const statusPill = document.getElementById('transcribe-status-pill');
+  const statusText = document.getElementById('gen-transcript-status-text');
+  const statusDot = document.getElementById('transcript-status-dot');
 
   state.isTranscribing = true;
-  if (btnTranscribe) {
-    btnTranscribe.disabled = true;
-    btnTranscribe.textContent = '🎙️ Transcribing (0%)...';
-  }
-  if (statusPill) {
-    statusPill.style.display = 'inline-block';
-    statusPill.textContent = 'Extracting audio...';
-  }
+  if (statusDot) statusDot.className = 'status-indicator-dot busy';
+  if (statusText) statusText.textContent = `Extracting audio & transcribing (${modelSize})...`;
+
+  updateBottomBar({
+    title: 'Transcribing speech...',
+    detail: `Faster-Whisper (${modelSize}) processing audio`,
+    percent: 10,
+    status: 'busy',
+    showCancel: false
+  });
 
   log('info', `Starting speech transcription with Whisper (${modelSize})...`);
-  showToast(`Extracting audio and transcribing (${modelSize})...`, 'info', 6000);
+  showToast(`Extracting audio and transcribing (${modelSize})...`, 'info', 5000);
 
-  // Poll progress from background worker
   const pollTimer = setInterval(async () => {
     try {
       if (!state.isTranscribing) return;
       const statusRes = await window.api.getTranscriptionStatus();
       if (statusRes && statusRes.percent !== undefined) {
         const pct = Math.round(statusRes.percent);
-        if (btnTranscribe) {
-          btnTranscribe.textContent = `🎙️ Transcribing (${pct}%)...`;
-        }
-        if (statusPill) {
-          statusPill.textContent = `${pct}% — ${statusRes.message || 'Transcribing speech...'}`;
-        }
+        updateBottomBar({
+          title: 'Transcribing speech...',
+          detail: statusRes.message || `Transcribing audio (${pct}%)...`,
+          percent: pct,
+          status: 'busy'
+        });
+        if (statusText) statusText.textContent = `${pct}% — ${statusRes.message || 'Transcribing...'}`;
       }
-    } catch (e) {
-      // Ignore transient polling errors
-    }
+    } catch (e) {}
   }, 600);
 
   try {
@@ -732,48 +867,55 @@ async function startTranscription() {
     log('info', `Transcription complete. Found ${res.transcript.segments.length} segments.`);
     showToast(`Transcribed ${res.transcript.segments.length} speech segments! Ready for AI clipping.`, 'success');
 
-    // Auto-save project state
+    // Populate Transcript box in Step 1
+    renderTranscriptBox(res.transcript);
+
+    // Generate Request Prompt Packet
+    await fetchAndDisplayChunk(0);
+
+    if (statusDot) statusDot.className = 'status-indicator-dot online';
+    const totalWords = res.transcript.segments.reduce((acc, s) => acc + (s.text ? s.text.split(/\s+/).length : 0), 0);
+    if (statusText) statusText.textContent = `Transcript ready • ${totalWords.toLocaleString()} words`;
+
+    updateBottomBar({
+      title: 'Ready for AI Request',
+      detail: `Transcript prepared (${res.transcript.segments.length} segments)`,
+      percent: 100,
+      status: 'online'
+    });
+
+    // Auto-save project
     await window.api.saveProject(state.currentProject, state.currentTranscript);
+    loadRecentProjectsList();
 
   } catch (err) {
     log('error', `Transcription failed: ${err.message}`);
     showToast(`Transcription failed: ${err.message}`, 'error');
+    if (statusDot) statusDot.className = 'status-indicator-dot error';
+    if (statusText) statusText.textContent = `Transcription failed: ${err.message}`;
+    updateBottomBar({ title: 'Transcription Failed', detail: err.message, status: 'error' });
   } finally {
     state.isTranscribing = false;
     clearInterval(pollTimer);
-    if (statusPill) {
-      statusPill.style.display = 'none';
-      statusPill.textContent = '';
-    }
-    if (btnTranscribe) {
-      btnTranscribe.disabled = false;
-      btnTranscribe.textContent = '🎙️ Retranscribe Audio';
-    }
   }
 }
 
-// AI Modal & Handoff with Chunk Support
-async function openAIModal() {
-  if (!state.currentProject) {
-    showToast('Please import a video file first.', 'warning');
-    return;
-  }
-  if (!state.currentTranscript) {
-    showToast('Video has not been transcribed yet. Running transcription...', 'info');
-    await startTranscription();
-    if (!state.currentTranscript) return;
-  }
-  if (!state.currentTranscript.segments || !state.currentTranscript.segments.length) {
-    showToast('No speech detected in this video. AI clipping requires spoken dialogue.', 'warning', 6000);
-    return;
-  }
+function renderTranscriptBox(transcript) {
+  const box = document.getElementById('gen-transcript-box');
+  if (!box || !transcript || !transcript.segments) return;
 
-  state.currentChunkIndex = 0;
-  await fetchAndDisplayChunk(0);
-  openModal('modal-ai-handoff');
+  box.innerHTML = transcript.segments.slice(0, 150).map(s => {
+    const timeStr = formatShortTime(s.start_ms);
+    return `<div class="transcript-line"><strong>[${timeStr}]</strong> ${s.text}</div>`;
+  }).join('');
+  if (transcript.segments.length > 150) {
+    box.innerHTML += `<div style="color:var(--text-dim); text-align:center; padding:4px;">...and ${transcript.segments.length - 150} more segments</div>`;
+  }
 }
 
+// ==================== PROMPT PACKET & CHUNKING ====================
 async function fetchAndDisplayChunk(chunkIdx) {
+  if (!state.currentTranscript) return;
   const genre = document.getElementById('genre-select').value;
   const clipCount = parseInt(document.getElementById('setting-clip-count').value, 10) || 10;
   const minDur = parseInt(document.getElementById('setting-min-dur').value, 10) || 15;
@@ -803,87 +945,58 @@ async function fetchAndDisplayChunk(chunkIdx) {
       chunkControls.style.display = 'none';
     }
   } catch (err) {
-    log('error', `Failed to generate manual handoff packet: ${err.message}`);
-    showToast(`Error: ${err.message}`, 'error');
+    log('error', `Failed to generate prompt packet: ${err.message}`);
   }
 }
 
-// Validate & Apply AI Clips
+// ==================== VALIDATE & LOAD CLIPS ====================
 async function handleValidateAndApplyClips() {
-  const isApiTab = document.getElementById('tab-provider-api').classList.contains('active');
+  if (!state.currentProject) {
+    showToast('Please import a video first.', 'warning');
+    return;
+  }
+
+  const rawText = document.getElementById('ai-json-input').value.trim();
+  if (!rawText) {
+    showToast('Please paste the JSON response returned by the AI.', 'warning');
+    return;
+  }
+
   const mediaDurMs = state.currentProject.source_media.duration_ms;
   const minDur = parseInt(document.getElementById('setting-min-dur').value, 10) || 15;
   const maxDur = parseInt(document.getElementById('setting-max-dur').value, 10) || 60;
 
-  if (isApiTab) {
-    // Automated API call
-    const provider = document.getElementById('api-provider-select').value;
-    const apiKey = document.getElementById('api-key-input').value.trim();
-    if (!apiKey) {
-      showToast('Please enter your API Key.', 'warning');
-      return;
+  updateBottomBar({ title: 'Validating Clips', detail: 'Parsing JSON response...', status: 'busy' });
+
+  try {
+    const res = await window.api.validateAIResponse({
+      raw_text: rawText,
+      media_duration_ms: mediaDurMs,
+      min_duration_sec: minDur,
+      max_duration_sec: maxDur
+    });
+
+    state.currentProject.clips = res.clips;
+    renderClipsDeck();
+
+    if (res.clips.length > 0) {
+      selectClip(res.clips[0].id);
     }
 
-    showToast(`Calling ${provider.toUpperCase()} API...`, 'info', 10000);
-    try {
-      const packetText = document.getElementById('packet-preview-box').textContent;
-      const res = await window.api.generateWithAPI({
-        provider: provider,
-        api_key: apiKey,
-        prompt_text: packetText,
-        media_duration_ms: mediaDurMs,
-        min_duration_sec: minDur,
-        max_duration_sec: maxDur
-      });
+    // Auto transition to Step 3: Generated Clips!
+    setGeneratorStep(3);
 
-      applyValidatedClips(res.clips);
-      closeModal('modal-ai-handoff');
-      showToast(`AI generated ${res.clips.length} viral clips!`, 'success');
-    } catch (err) {
-      log('error', `API Generation failed: ${err.message}`);
-      showToast(`API call failed: ${err.message}`, 'error');
-    }
+    showToast(`Successfully validated and loaded ${res.clips.length} viral clips!`, 'success');
+    log('info', `Loaded ${res.clips.length} clips into review deck.`);
 
-  } else {
-    // Manual handoff paste
-    const rawText = document.getElementById('ai-json-input').value.trim();
-    if (!rawText) {
-      showToast('Please paste the JSON response returned by the AI.', 'warning');
-      return;
-    }
+    window.api.saveProject(state.currentProject, state.currentTranscript);
+    loadRecentProjectsList();
 
-    try {
-      const res = await window.api.validateAIResponse({
-        raw_text: rawText,
-        media_duration_ms: mediaDurMs,
-        min_duration_sec: minDur,
-        max_duration_sec: maxDur
-      });
-
-      applyValidatedClips(res.clips);
-      closeModal('modal-ai-handoff');
-      showToast(`Successfully validated and loaded ${res.clips.length} clips!`, 'success');
-    } catch (err) {
-      log('error', `Validation failed: ${err.message}`);
-      showToast(`Validation error: ${err.message}`, 'error');
-    }
+  } catch (err) {
+    log('error', `Validation failed: ${err.message}`);
+    showToast(`Validation error: ${err.message}`, 'error');
+    updateBottomBar({ title: 'Validation Error', detail: err.message, status: 'error' });
   }
-}
-
-function applyValidatedClips(clips) {
-  if (!state.currentProject) return;
-
-  // In Quick Mode, auto-accept all suggested clips
-  if (state.workflowMode === 'quick') {
-    clips.forEach(c => c.status = 'accepted');
-  }
-
-  state.currentProject.clips = clips;
-  renderClipsDeck();
-  if (clips.length > 0) {
-    selectClip(clips[0].id);
-  }
-  window.api.saveProject(state.currentProject, state.currentTranscript);
 }
 
 function getClipTranscriptText(clip) {
@@ -894,61 +1007,54 @@ function getClipTranscriptText(clip) {
     .join(' ');
 }
 
-let saveProjectTimer = null;
-function debouncedSaveProject() {
-  if (saveProjectTimer) clearTimeout(saveProjectTimer);
-  saveProjectTimer = setTimeout(() => {
-    if (state.currentProject) {
-      window.api.saveProject(state.currentProject, state.currentTranscript);
-    }
-  }, 400);
-}
-
-// Render Clips Deck
+// ==================== RENDER CLIPS DECK ====================
 function renderClipsDeck() {
   clipsListContainer.innerHTML = '';
   const clips = state.currentProject ? state.currentProject.clips : [];
+  const totalCountEl = document.getElementById('clips-total-count');
+  if (totalCountEl) totalCountEl.textContent = String(clips ? clips.length : 0);
 
   if (!clips || clips.length === 0) {
     clipsListContainer.appendChild(emptyStateDeck);
-    acceptedCountBadge.textContent = '0';
+    updateExportCounts();
     return;
   }
 
-  const acceptedClips = clips.filter(c => c.status === 'accepted' || c.status === 'edited');
-  acceptedCountBadge.textContent = String(acceptedClips.length);
-
-  clips.forEach((clip, index) => {
+  clips.forEach((clip) => {
     const card = document.createElement('div');
     card.className = `clip-card ${clip.id === state.activeClipId ? 'active' : ''}`;
     card.dataset.clipId = clip.id;
 
     const durSec = (clip.end_ms - clip.start_ms) / 1000.0;
-    const scorePct = Math.round((clip.score || 0.85) * 100);
-    const captionText = (clip.custom_subtitle_text !== undefined && clip.custom_subtitle_text !== null) ? clip.custom_subtitle_text : getClipTranscriptText(clip);
+    const scoreVal = Math.round((clip.score > 1 ? clip.score : clip.score * 100) || 85);
+    const captionText = (clip.custom_subtitle_text !== undefined && clip.custom_subtitle_text !== null)
+      ? clip.custom_subtitle_text
+      : getClipTranscriptText(clip);
+
+    const isAccepted = clip.status === 'accepted' || clip.status === 'edited';
 
     card.innerHTML = `
       <div class="clip-card-header">
+        <input type="checkbox" class="checkbox-clip" ${isAccepted ? 'checked' : ''} title="Include in batch export">
+        <div class="clip-thumb-box">
+          <span class="clip-thumb-badge">${Math.round(durSec)}s</span>
+        </div>
         <input type="text" class="clip-title-input" value="${clip.title}">
-        <span class="score-badge">🔥 ${scorePct}% Viral Score</span>
+        <span class="score-badge">${scoreVal}</span>
       </div>
 
       <div class="clip-meta-row">
-        <span class="clip-meta-pill">⏱ ${formatShortTime(clip.start_ms)} → ${formatShortTime(clip.end_ms)}</span>
+        <span class="clip-meta-pill">⏱ ${formatShortTime(clip.start_ms)} - ${formatShortTime(clip.end_ms)}</span>
         <span class="clip-meta-pill">Duration: ${durSec.toFixed(1)}s</span>
       </div>
 
       <div class="clip-rationale-text">
-        <strong>Hook Reason:</strong> ${clip.rationale}
+        "${clip.rationale || clip.hook || 'High engagement viral hook'}"
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 4px;">
-        <span style="font-size: 11px; color: var(--text-dim);">Captions & Subtitles:</span>
+        <span style="font-size: 10px; color: var(--text-dim);">Captions & Subtitles:</span>
         <textarea class="clip-sub-input" placeholder="Edit caption text...">${captionText}</textarea>
-      </div>
-
-      <div class="clip-tags-row">
-        ${(clip.tags || []).map(t => `<span class="tag-pill">#${t}</span>`).join('')}
       </div>
 
       <div class="clip-actions-deck">
@@ -956,9 +1062,9 @@ function renderClipsDeck() {
           Status: <strong>${clip.status.toUpperCase()}</strong>
         </div>
         <div style="display: flex; gap: 6px;">
-          <button class="btn btn-icon btn-accept" title="Accept Clip" style="color: var(--success);">✓</button>
-          <button class="btn btn-icon btn-reject" title="Reject Clip" style="color: var(--danger);">✕</button>
-          <button class="btn btn-icon btn-export-single" title="Export this clip individually">⬇</button>
+          <button class="btn btn-icon btn-accept" title="Accept Clip" style="color: var(--success); width:28px; height:28px;">✓</button>
+          <button class="btn btn-icon btn-reject" title="Reject Clip" style="color: var(--danger); width:28px; height:28px;">✕</button>
+          <button class="btn btn-icon btn-export-single" title="Export this clip individually" style="width:28px; height:28px;">⬇</button>
         </div>
       </div>
     `;
@@ -968,6 +1074,14 @@ function renderClipsDeck() {
       if (!e.target.closest('button') && !e.target.closest('input') && !e.target.closest('textarea')) {
         selectClip(clip.id);
       }
+    });
+
+    const chk = card.querySelector('.checkbox-clip');
+    chk.addEventListener('change', (e) => {
+      e.stopPropagation();
+      clip.status = e.target.checked ? 'accepted' : 'rejected';
+      renderClipsDeck();
+      debouncedSaveProject();
     });
 
     const titleInput = card.querySelector('.clip-title-input');
@@ -1003,6 +1117,30 @@ function renderClipsDeck() {
 
     clipsListContainer.appendChild(card);
   });
+
+  updateExportCounts();
+}
+
+function updateExportCounts() {
+  const clips = state.currentProject ? state.currentProject.clips : [];
+  const accepted = clips.filter(c => c.status === 'accepted' || c.status === 'edited');
+  const countStr = String(accepted.length);
+
+  if (acceptedCountBadge) acceptedCountBadge.textContent = countStr;
+  if (globalAcceptedCount) globalAcceptedCount.textContent = countStr;
+
+  const totalMs = accepted.reduce((sum, c) => sum + (c.end_ms - c.start_ms), 0);
+
+  if (state.currentGenStep === 3 && accepted.length > 0 && !state.isExporting) {
+    updateBottomBar({
+      title: `Ready to export ${accepted.length} clips`,
+      detail: `Total length: ${formatDurationHuman(totalMs)}`,
+      status: 'online',
+      showExport: true
+    });
+  } else if (!state.isExporting && !state.isTranscribing) {
+    btnGlobalExport.style.display = 'none';
+  }
 }
 
 function selectClip(clipId) {
@@ -1010,7 +1148,6 @@ function selectClip(clipId) {
   const clip = getActiveClip();
   if (!clip) return;
 
-  // Highlight card
   document.querySelectorAll('.clip-card').forEach(c => {
     c.classList.toggle('active', c.dataset.clipId === clipId);
   });
@@ -1020,13 +1157,9 @@ function selectClip(clipId) {
     activeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  // Seek video player to clip start
   videoPlayer.currentTime = clip.start_ms / 1000.0;
-
-  // Sync timeline sliders
   syncTimelineSlidersWithActiveClip();
 
-  // Sync crop slider
   if (clip.crop_x_percent !== undefined) {
     cropSlider.value = Math.round(clip.crop_x_percent * 100);
     cropValLabel.textContent = `${Math.round(clip.crop_x_percent * 100)}%`;
@@ -1039,7 +1172,7 @@ function getActiveClip() {
   return state.currentProject.clips.find(c => c.id === state.activeClipId);
 }
 
-// Timeline & Sliders Synchronization
+// ==================== TIMELINE & SLIDERS ====================
 function syncTimelineSlidersWithActiveClip() {
   const clip = getActiveClip();
   if (!clip || !state.currentProject) return;
@@ -1057,51 +1190,10 @@ function syncTimelineSlidersWithActiveClip() {
   const durSec = (clip.end_ms - clip.start_ms) / 1000.0;
   timelineDurationLabel.textContent = `Selected Duration: ${durSec.toFixed(1)}s`;
 
-  // Update visual timeline highlight
   const leftPct = (clip.start_ms / totalDurMs) * 100;
   const widthPct = ((clip.end_ms - clip.start_ms) / totalDurMs) * 100;
   timelineClipRange.style.left = `${leftPct}%`;
   timelineClipRange.style.width = `${widthPct}%`;
-
-  // Dynamically update metadata on active clip card in deck
-  const activeCard = document.querySelector(`.clip-card[data-clip-id="${clip.id}"]`);
-  if (activeCard) {
-    const metaPills = activeCard.querySelectorAll('.clip-meta-pill');
-    if (metaPills.length >= 2) {
-      metaPills[0].textContent = `⏱ ${formatShortTime(clip.start_ms)} → ${formatShortTime(clip.end_ms)}`;
-      metaPills[1].textContent = `Duration: ${durSec.toFixed(1)}s`;
-    }
-  }
-}
-
-function handleTrimSliderChange(e) {
-  const clip = getActiveClip();
-  if (!clip) return;
-
-  const totalDurMs = state.currentProject ? state.currentProject.source_media.duration_ms : 7200000;
-  let start = parseInt(trimStartSlider.value, 10);
-  let end = parseInt(trimEndSlider.value, 10);
-
-  if (start >= end) {
-    if (e && e.target === trimEndSlider) {
-      end = Math.min(totalDurMs, start + 1000);
-      trimEndSlider.value = end;
-    } else {
-      start = Math.max(0, end - 1000);
-      trimStartSlider.value = start;
-    }
-  }
-
-  clip.start_ms = start;
-  clip.end_ms = end;
-  clip.status = 'edited';
-
-  syncTimelineSlidersWithActiveClip();
-  if (e && e.target === trimEndSlider) {
-    videoPlayer.currentTime = end / 1000.0;
-  } else {
-    videoPlayer.currentTime = start / 1000.0;
-  }
 }
 
 function setClipInPoint() {
@@ -1115,6 +1207,8 @@ function setClipInPoint() {
   clip.start_ms = curMs;
   clip.status = 'edited';
   syncTimelineSlidersWithActiveClip();
+  renderClipsDeck();
+  debouncedSaveProject();
   showToast(`Trim In set to ${formatShortTime(curMs)}`, 'info', 1500);
 }
 
@@ -1129,10 +1223,24 @@ function setClipOutPoint() {
   clip.end_ms = curMs;
   clip.status = 'edited';
   syncTimelineSlidersWithActiveClip();
+  renderClipsDeck();
+  debouncedSaveProject();
   showToast(`Trim Out set to ${formatShortTime(curMs)}`, 'info', 1500);
 }
 
-// Video Time Update & Real-Time Karaoke Subtitles
+function restoreAiBoundaries() {
+  const clip = getActiveClip();
+  if (!clip) return;
+  clip.start_ms = clip.original_start_ms;
+  clip.end_ms = clip.original_end_ms;
+  clip.status = 'accepted';
+  syncTimelineSlidersWithActiveClip();
+  renderClipsDeck();
+  debouncedSaveProject();
+  showToast('Restored AI clip boundaries', 'info');
+}
+
+// ==================== VIDEO PLAYBACK & SUBTITLE KARAOKE ====================
 function handleVideoTimeUpdate() {
   const curMs = videoPlayer.currentTime * 1000;
   const totalMs = (Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0)
@@ -1140,14 +1248,12 @@ function handleVideoTimeUpdate() {
     : (state.currentProject ? state.currentProject.source_media.duration_ms : 0);
   timecodeDisplay.textContent = `${formatMs(curMs)} / ${formatMs(totalMs)}`;
 
-  // Update Playhead on timeline
   if (totalMs > 0) {
     const pct = (curMs / totalMs) * 100;
     timelinePlayhead.style.left = `${pct}%`;
     timelineProgress.style.width = `${pct}%`;
   }
 
-  // Loop active clip if playing in review mode
   const activeClip = getActiveClip();
   if (activeClip && state.isPlaying) {
     if (curMs >= activeClip.end_ms) {
@@ -1155,13 +1261,10 @@ function handleVideoTimeUpdate() {
     }
   }
 
-  // Render Subtitles Karaoke
   renderActiveSubtitles(curMs);
 }
 
-// Cached pointer for O(1) amortized subtitle segment lookups
 let lastSegmentIndex = 0;
-
 function findSegmentAtTime(curMs) {
   if (!state.currentTranscript || !state.currentTranscript.segments || state.currentTranscript.segments.length === 0) {
     return null;
@@ -1169,13 +1272,9 @@ function findSegmentAtTime(curMs) {
   const segs = state.currentTranscript.segments;
   const n = segs.length;
 
-  // 1. O(1) amortized fast-path during normal forward playback
   if (lastSegmentIndex >= 0 && lastSegmentIndex < n) {
     const curSeg = segs[lastSegmentIndex];
-    if (curMs >= curSeg.start_ms && curMs <= curSeg.end_ms) {
-      return curSeg;
-    }
-    // Check immediate next sequential segment
+    if (curMs >= curSeg.start_ms && curMs <= curSeg.end_ms) return curSeg;
     if (lastSegmentIndex + 1 < n) {
       const nextSeg = segs[lastSegmentIndex + 1];
       if (curMs >= nextSeg.start_ms && curMs <= nextSeg.end_ms) {
@@ -1185,7 +1284,6 @@ function findSegmentAtTime(curMs) {
     }
   }
 
-  // 2. O(log N) binary search fallback when seeking or scrubbing
   let low = 0;
   let high = n - 1;
   while (low <= high) {
@@ -1201,14 +1299,12 @@ function findSegmentAtTime(curMs) {
       low = mid + 1;
     }
   }
-
   return null;
 }
 
 function renderActiveSubtitles(curMs) {
-  // If active clip has a customized subtitle override, render that during the clip
   const activeClip = getActiveClip();
-  if (activeClip && activeClip.custom_subtitle_text !== undefined && activeClip.custom_subtitle_text !== null && activeClip.custom_subtitle_text.trim() !== '') {
+  if (activeClip && activeClip.custom_subtitle_text && activeClip.custom_subtitle_text.trim() !== '') {
     if (curMs >= activeClip.start_ms && curMs <= activeClip.end_ms) {
       subtitleOverlay.style.display = 'flex';
       subtitleText.textContent = activeClip.custom_subtitle_text;
@@ -1223,8 +1319,6 @@ function renderActiveSubtitles(curMs) {
   }
 
   subtitleOverlay.style.display = 'flex';
-
-  // If word timings present, render karaoke word-by-word
   if (seg.words && seg.words.length > 0) {
     const htmlWords = seg.words.map(w => {
       const isActive = curMs >= w.start_ms && curMs <= w.end_ms;
@@ -1244,27 +1338,16 @@ function applySubtitlePresetStyle() {
   if (!preset) return;
 
   subtitleOverlay.style.fontFamily = preset.font_family || 'Arial, sans-serif';
-  subtitleOverlay.style.fontSize = `${preset.font_size || 28}px`;
+  subtitleOverlay.style.fontSize = `${preset.font_size || 26}px`;
 
   if (preset.position === 'center') {
     subtitleOverlay.style.bottom = '45%';
-    subtitleOverlay.style.top = 'auto';
   } else if (preset.position === 'top') {
     subtitleOverlay.style.bottom = 'auto';
     subtitleOverlay.style.top = '10%';
   } else {
-    subtitleOverlay.style.bottom = `${preset.margin_bottom || 80}px`;
+    subtitleOverlay.style.bottom = `${preset.margin_bottom || 60}px`;
     subtitleOverlay.style.top = 'auto';
-  }
-
-  if (preset.background_box) {
-    subtitleText.style.background = preset.background_box;
-    subtitleText.style.padding = '6px 16px';
-    subtitleText.style.borderRadius = '8px';
-  } else {
-    subtitleText.style.background = 'transparent';
-    subtitleText.style.padding = '0';
-    subtitleText.style.borderRadius = '0';
   }
 
   document.documentElement.style.setProperty('--sub-active-color', preset.highlight_color || '#FFE600');
@@ -1273,12 +1356,12 @@ function applySubtitlePresetStyle() {
   document.documentElement.style.setProperty('--sub-stroke-width', `${preset.stroke_width || 4}px`);
 }
 
-// Visual Crop Guide Overlay
 function updateCropOverlay() {
   const ratio = state.currentProject ? state.currentProject.settings.aspect_ratio : '9:16';
   const viewport = document.getElementById('video-viewport');
   const overlay = cropOverlay;
   const badge = document.getElementById('crop-badge');
+  if (!viewport || !overlay) return;
 
   if (ratio === '16:9') {
     overlay.style.display = 'none';
@@ -1293,9 +1376,6 @@ function updateCropOverlay() {
   if (ratio === '1:1') {
     targetCropWidth = vpHeight;
     badge.textContent = '1:1 SQUARE';
-  } else if (ratio === '4:5') {
-    targetCropWidth = vpHeight * (4.0 / 5.0);
-    badge.textContent = '4:5 PORTRAIT';
   } else {
     badge.textContent = '9:16 VERTICAL';
   }
@@ -1308,7 +1388,6 @@ function updateCropOverlay() {
 
 window.addEventListener('resize', updateCropOverlay);
 
-// Transport Play/Pause
 function togglePlayPause() {
   if (videoPlayer.paused) {
     videoPlayer.play();
@@ -1317,7 +1396,7 @@ function togglePlayPause() {
   }
 }
 
-// Export Operations
+// ==================== EXPORT OPERATIONS ====================
 async function exportSingleClip(clip) {
   if (!state.currentProject) return;
   if (state.isExporting) {
@@ -1325,8 +1404,12 @@ async function exportSingleClip(clip) {
     return;
   }
   state.isExporting = true;
-  showToast(`Exporting clip "${clip.title}"...`, 'info', 10000);
-  log('info', `Exporting single clip: ${clip.id} (${clip.title})`);
+  updateBottomBar({
+    title: `Exporting "${clip.title}"`,
+    detail: 'Rendering vertical video and captions...',
+    percent: 25,
+    status: 'busy'
+  });
 
   try {
     const res = await window.api.exportClip({
@@ -1341,12 +1424,26 @@ async function exportSingleClip(clip) {
     clip.exported_file_path = res.exported_file_path;
     renderClipsDeck();
 
+    recordExportInHistory({
+      clipTitle: clip.title,
+      projectName: state.currentProject.name,
+      filePath: res.exported_file_path,
+      durationSec: (clip.end_ms - clip.start_ms) / 1000.0,
+      timestamp: new Date().toISOString()
+    });
+
+    updateBottomBar({
+      title: 'Export Complete ✓',
+      detail: `Saved to ${res.exported_file_path}`,
+      percent: 100,
+      status: 'online'
+    });
     showToast(`Clip exported successfully! Saved to ${res.exported_file_path}`, 'success', 6000);
-    log('info', `Export completed: ${res.exported_file_path}`);
 
   } catch (err) {
-    log('error', `Export failed for clip ${clip.id}: ${err.message}`);
+    log('error', `Export failed: ${err.message}`);
     showToast(`Export failed: ${err.message}`, 'error');
+    updateBottomBar({ title: 'Export Failed', detail: err.message, status: 'error' });
   } finally {
     state.isExporting = false;
   }
@@ -1361,23 +1458,23 @@ async function handleExportAllAcceptedClips() {
   const accepted = state.currentProject.clips.filter(c => c.status === 'accepted' || c.status === 'edited');
 
   if (accepted.length === 0) {
-    showToast('No accepted clips found. Mark clips with ✓ to accept.', 'warning');
+    showToast('No accepted clips found. Check the box on clips to select.', 'warning');
     return;
   }
 
   state.isExporting = true;
-  const btnExportAll = document.getElementById('btn-export-all');
-  if (btnExportAll) {
-    btnExportAll.disabled = true;
-  }
-
-  showToast(`Starting batch export of ${accepted.length} clips...`, 'info', 8000);
-  log('info', `Starting batch export of ${accepted.length} accepted clips.`);
+  btnGlobalExport.disabled = true;
 
   try {
     for (let i = 0; i < accepted.length; i++) {
       const clip = accepted[i];
-      showToast(`[${i + 1}/${accepted.length}] Exporting "${clip.title}"...`, 'info', 5000);
+      const pct = Math.round(((i) / accepted.length) * 100);
+      updateBottomBar({
+        title: `Exporting Clip ${i + 1} of ${accepted.length}`,
+        detail: `"${clip.title}"`,
+        percent: pct,
+        status: 'busy'
+      });
 
       try {
         const res = await window.api.exportClip({
@@ -1392,17 +1489,30 @@ async function handleExportAllAcceptedClips() {
         clip.exported_file_path = res.exported_file_path;
         renderClipsDeck();
 
+        recordExportInHistory({
+          clipTitle: clip.title,
+          projectName: state.currentProject.name,
+          filePath: res.exported_file_path,
+          durationSec: (clip.end_ms - clip.start_ms) / 1000.0,
+          timestamp: new Date().toISOString()
+        });
+
       } catch (err) {
         log('error', `Batch export failed on clip ${clip.id}: ${err.message}`);
       }
     }
 
+    updateBottomBar({
+      title: 'Batch Export Completed! 🎉',
+      detail: `All clips saved in ${state.exportDir}`,
+      percent: 100,
+      status: 'online'
+    });
     showToast(`Batch export completed! All clips saved in ${state.exportDir}`, 'success', 8000);
+
   } finally {
     state.isExporting = false;
-    if (btnExportAll) {
-      btnExportAll.disabled = false;
-    }
+    btnGlobalExport.disabled = false;
   }
 }
 
@@ -1410,112 +1520,227 @@ async function handleChangeExportDir() {
   const dir = await window.api.selectOutputDirectory();
   if (dir) {
     state.exportDir = dir;
-    document.getElementById('export-path-label').textContent = `Export Dir: ${dir}`;
+    document.getElementById('export-path-label').textContent = dir;
     showToast(`Output folder set to: ${dir}`, 'info');
   }
 }
 
-// Modal Handlers
-function openModal(id) {
-  const el = document.getElementById(id);
-  if (el) el.classList.add('active');
+// ==================== HISTORY RECORDER ====================
+function recordExportInHistory(item) {
+  try {
+    const raw = localStorage.getItem('clipxton_history');
+    const hist = raw ? JSON.parse(raw) : [];
+    hist.unshift(item);
+    localStorage.setItem('clipxton_history', JSON.stringify(hist.slice(0, 50)));
+  } catch (err) {
+    console.warn('History storage error:', err);
+  }
 }
 
-function closeModal(id) {
-  const el = document.getElementById(id);
-  if (el) el.classList.remove('active');
-}
-
-async function openProjectsModal() {
-  openModal('modal-projects');
-  const body = document.getElementById('projects-list-body');
-  body.innerHTML = '<p style="color: var(--text-muted);">Loading projects...</p>';
+function renderHistoryPage() {
+  const container = document.getElementById('history-list-container');
+  if (!container) return;
 
   try {
-    const res = await window.api.listProjects();
-    const projects = res.projects || [];
+    const raw = localStorage.getItem('clipxton_history');
+    const hist = raw ? JSON.parse(raw) : [];
 
-    if (projects.length === 0) {
-      body.innerHTML = '<p style="color: var(--text-dim); text-align: center; padding: 20px;">No saved projects found.</p>';
+    if (hist.length === 0) {
+      container.innerHTML = `<div class="empty-recent-state"><p>No exports recorded yet. Clips exported to disk will appear here.</p></div>`;
       return;
     }
 
-    body.innerHTML = projects.map(p => `
-      <div style="background: var(--bg-card); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-        <div>
-          <strong>${p.name}</strong>
-          <span style="font-size: 11px; background: rgba(56, 189, 248, 0.15); color: var(--accent); padding: 2px 6px; border-radius: 4px; margin-left: 6px;">${p.clip_count || 0} clips</span>
-          <div style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">
-            ${p.source_video_path} (${p.media_exists ? '✓ Media Found' : '⚠️ Missing Media'})
+    container.innerHTML = hist.map(h => {
+      const dateStr = new Date(h.timestamp).toLocaleString();
+      return `
+        <div class="history-item-row">
+          <div>
+            <strong>${h.clipTitle}</strong>
+            <span style="font-size: 11px; color: var(--text-dim); margin-left: 8px;">(${h.projectName})</span>
+            <div style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">
+              ${h.filePath} • ${h.durationSec.toFixed(1)}s • ${dateStr}
+            </div>
           </div>
+          <button class="btn btn-sm btn-outline btn-open-hist-dir" data-path="${h.filePath}">Open Folder ↗</button>
         </div>
-        <div style="display: flex; gap: 6px;">
-          ${!p.media_exists ? `<button class="btn btn-danger btn-relink" data-id="${p.project_id}" style="padding: 4px 8px; font-size: 11px;">Relink</button>` : ''}
-          <button class="btn btn-primary btn-load-proj" data-id="${p.project_id}" style="padding: 4px 8px; font-size: 11px;">Load</button>
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
 
-    body.querySelectorAll('.btn-relink').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        const id = e.target.getAttribute('data-id');
-        const newPath = await window.api.openVideoFile();
-        if (newPath) {
-          try {
-            await window.api.relinkMedia(id, newPath);
-            showToast('Media relinked successfully!', 'success');
-            await openProjectsModal();
-          } catch (err) {
-            showToast(`Relink failed: ${err.message}`, 'error');
-          }
-        }
-      });
-    });
-
-    body.querySelectorAll('.btn-load-proj').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        const id = e.target.getAttribute('data-id');
-        const loaded = await window.api.loadProject(id);
-        state.currentProject = loaded.manifest;
-        state.currentTranscript = loaded.transcript;
-        document.getElementById('active-project-name').textContent = state.currentProject.name;
-
-        // Restore video player stage if media exists
-        if (state.currentProject.source_media && state.currentProject.source_media.file_path) {
-          const meta = state.currentProject.source_media;
-          document.getElementById('video-specs-label').textContent = `${meta.width}x${meta.height} | ${meta.fps}fps | ${meta.video_codec.toUpperCase()}`;
-          videoPlayer.src = toLocalVideoUrl(meta.file_path);
-          mediaDropzone.style.display = 'none';
-          videoStage.style.display = 'flex';
-          timelineCard.style.display = 'flex';
-          updateCropOverlay();
-          applySubtitlePresetStyle();
-        }
-
-        renderClipsDeck();
-        if (state.currentProject.clips && state.currentProject.clips.length > 0) {
-          selectClip(state.currentProject.clips[0].id);
-        }
-        closeModal('modal-projects');
-        showToast(`Loaded project: ${state.currentProject.name}`, 'success');
+    container.querySelectorAll('.btn-open-hist-dir').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = btn.getAttribute('data-path');
+        window.api.openFolder(p);
       });
     });
 
   } catch (err) {
-    body.innerHTML = `<p style="color: var(--danger);">Failed to load projects: ${err.message}</p>`;
+    container.innerHTML = `<p style="color:var(--danger)">Failed to load history</p>`;
   }
 }
 
-// Tools Installation & Setup Manager
+// ==================== PROJECTS LIST & PAGE ====================
+async function loadRecentProjectsList() {
+  try {
+    const res = await window.api.listProjects();
+    const projects = res.projects || [];
+    state.projectsList = projects;
+
+    const container = document.getElementById('home-recent-projects-list');
+    if (!container) return;
+
+    if (projects.length === 0) {
+      container.innerHTML = `<div class="empty-recent-state"><p>No recent projects yet. Import a video to begin!</p></div>`;
+      return;
+    }
+
+    const recents = projects.slice(0, 4);
+    container.innerHTML = recents.map(p => `
+      <div class="recent-project-item" data-id="${p.project_id}">
+        <div class="recent-thumb-box">
+          <span class="recent-thumb-duration">${p.clip_count || 0} clips</span>
+        </div>
+        <div class="recent-item-meta">
+          <strong class="recent-item-title">${p.name}</strong>
+          <span class="recent-item-sub">${p.media_exists ? '✓ Ready' : '⚠️ Missing file'}</span>
+        </div>
+      </div>
+    `).join('');
+
+    container.querySelectorAll('.recent-project-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const id = item.getAttribute('data-id');
+        loadProjectById(id);
+      });
+    });
+
+  } catch (err) {
+    console.warn('Failed to load recent projects:', err);
+  }
+}
+
+async function renderProjectsPage() {
+  try {
+    const res = await window.api.listProjects();
+    const projects = res.projects || [];
+    state.projectsList = projects;
+    renderProjectsCards(projects);
+  } catch (err) {
+    log('error', `Failed to load projects: ${err.message}`);
+  }
+}
+
+function renderProjectsCards(projects) {
+  const grid = document.getElementById('projects-full-grid');
+  if (!grid) return;
+
+  if (projects.length === 0) {
+    grid.innerHTML = `<div class="empty-recent-state" style="grid-column: 1/-1;"><p>No projects found. Click "+ New Project" to create one.</p></div>`;
+    return;
+  }
+
+  grid.innerHTML = projects.map(p => `
+    <div class="project-card-item" data-id="${p.project_id}">
+      <div class="project-card-thumb">
+        <span class="project-card-badge">${p.clip_count || 0} Clips</span>
+      </div>
+      <div>
+        <strong class="project-card-title">${p.name}</strong>
+        <div class="project-card-meta">
+          <span>${p.media_exists ? '✓ Media Found' : '⚠️ Missing File'}</span>
+          <span>${p.source_video_path.split(/[\\/]/).pop()}</span>
+        </div>
+      </div>
+      <div class="project-card-actions">
+        ${!p.media_exists ? `<button class="btn btn-xs btn-outline btn-relink-proj" data-id="${p.project_id}">Relink</button>` : ''}
+        <button class="btn btn-sm btn-primary btn-load-proj" data-id="${p.project_id}">Open Project</button>
+      </div>
+    </div>
+  `).join('');
+
+  grid.querySelectorAll('.btn-load-proj').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.getAttribute('data-id');
+      loadProjectById(id);
+    });
+  });
+
+  grid.querySelectorAll('.btn-relink-proj').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = btn.getAttribute('data-id');
+      const newPath = await window.api.openVideoFile();
+      if (newPath) {
+        await window.api.relinkMedia(id, newPath);
+        showToast('Project media relinked!', 'success');
+        renderProjectsPage();
+      }
+    });
+  });
+}
+
+async function loadProjectById(id) {
+  try {
+    updateBottomBar({ title: 'Loading Project...', detail: id, status: 'busy' });
+    const loaded = await window.api.loadProject(id);
+    state.currentProject = loaded.manifest;
+    state.currentTranscript = loaded.transcript;
+
+    document.getElementById('active-project-name').textContent = state.currentProject.name;
+
+    if (state.currentProject.source_media && state.currentProject.source_media.file_path) {
+      const meta = state.currentProject.source_media;
+      document.getElementById('gen-video-title').textContent = meta.file_name;
+      document.getElementById('gen-video-duration-pill').textContent = formatShortTime(meta.duration_ms);
+      const sizeMb = (meta.file_size_bytes / (1024 * 1024)).toFixed(1);
+      document.getElementById('gen-video-specs').textContent = `${sizeMb} MB • ${formatShortTime(meta.duration_ms)} • ${meta.width}x${meta.height}`;
+      document.getElementById('video-specs-label').textContent = `${meta.width}x${meta.height} | ${meta.fps}fps | ${meta.video_codec.toUpperCase()}`;
+
+      const localUrl = toLocalVideoUrl(meta.file_path);
+      videoPlayer.src = localUrl;
+      if (thumbPreviewPlayer) thumbPreviewPlayer.src = localUrl;
+    }
+
+    if (state.currentTranscript) {
+      renderTranscriptBox(state.currentTranscript);
+      await fetchAndDisplayChunk(0);
+    }
+
+    renderClipsDeck();
+    switchView('view-generator');
+
+    if (state.currentProject.clips && state.currentProject.clips.length > 0) {
+      setGeneratorStep(3);
+      selectClip(state.currentProject.clips[0].id);
+    } else {
+      setGeneratorStep(1);
+    }
+
+    updateBottomBar({ title: 'Project Loaded', detail: state.currentProject.name, status: 'online' });
+    showToast(`Loaded project: ${state.currentProject.name}`, 'success');
+
+  } catch (err) {
+    log('error', `Failed to load project: ${err.message}`);
+    showToast(`Failed to load project: ${err.message}`, 'error');
+  }
+}
+
+// Debounced Project Save
+let saveProjectTimer = null;
+function debouncedSaveProject() {
+  if (saveProjectTimer) clearTimeout(saveProjectTimer);
+  saveProjectTimer = setTimeout(() => {
+    if (state.currentProject) {
+      window.api.saveProject(state.currentProject, state.currentTranscript);
+    }
+  }, 400);
+}
+
+// ==================== TOOLS & SETUP MANAGER ====================
 let currentToolsData = null;
 let easySetupInterval = null;
 let ffmpegInstallInterval = null;
 let modelDownloadInterval = null;
-
-async function openToolsModal() {
-  openModal('modal-deps');
-  await refreshToolsStatus();
-}
 
 async function refreshToolsStatus() {
   try {
@@ -1524,17 +1749,12 @@ async function refreshToolsStatus() {
     const tools = res.tools;
     currentToolsData = tools;
 
-    // 1. Storage Locations
     const ffPathEl = document.getElementById('display-ffmpeg-dir');
-    if (ffPathEl) {
-      ffPathEl.textContent = tools.ffmpeg.directory || 'Not configured (using system PATH)';
-    }
-    const whPathEl = document.getElementById('display-whisper-dir');
-    if (whPathEl) {
-      whPathEl.textContent = tools.whisper.storage_dir || 'Default Hugging Face Cache';
-    }
+    if (ffPathEl) ffPathEl.textContent = tools.ffmpeg.directory || 'Not configured (using system PATH)';
 
-    // 2. FFmpeg Card
+    const whPathEl = document.getElementById('display-whisper-dir');
+    if (whPathEl) whPathEl.textContent = tools.whisper.storage_dir || 'Default Hugging Face Cache';
+
     const ffBadge = document.getElementById('ffmpeg-status-badge');
     const ffInfo = document.getElementById('ffmpeg-info-text');
     if (tools.ffmpeg.installed) {
@@ -1544,11 +1764,7 @@ async function refreshToolsStatus() {
         ffBadge.style.color = 'var(--success)';
       }
       if (ffInfo) {
-        ffInfo.innerHTML = `
-          <div><strong>Version:</strong> ${tools.ffmpeg.version}</div>
-          <div style="margin-top: 2px;"><strong>Path:</strong> <code>${tools.ffmpeg.ffmpeg_path}</code></div>
-          <div style="margin-top: 2px;"><strong>Probe:</strong> ${tools.ffmpeg.ffprobe_available ? '<span style="color:var(--success);">Available ✓</span>' : '<span style="color:var(--danger);">Missing ffprobe</span>'}</div>
-        `;
+        ffInfo.innerHTML = `<div>Version: ${tools.ffmpeg.version} • Probe: ${tools.ffmpeg.ffprobe_available ? 'Available ✓' : 'Missing ffprobe'}</div>`;
       }
     } else {
       if (ffBadge) {
@@ -1557,27 +1773,22 @@ async function refreshToolsStatus() {
         ffBadge.style.color = 'var(--danger)';
       }
       if (ffInfo) {
-        ffInfo.innerHTML = '<span style="color: var(--danger);">FFmpeg binaries not found. Click "Download & Install FFmpeg" below or run One-Click Setup.</span>';
+        ffInfo.innerHTML = '<span style="color: var(--danger);">FFmpeg binaries not found. Click "Download & Install FFmpeg" or run One-Click Setup.</span>';
       }
     }
 
-    // 3. Whisper Models List
     const modelsListContainer = document.getElementById('whisper-models-list');
     if (modelsListContainer && tools.whisper && tools.whisper.models) {
       modelsListContainer.innerHTML = tools.whisper.models.map(m => `
         <div class="tool-model-item">
-          <div class="tool-model-info">
-            <div class="tool-model-title">
-              <span>${m.name}</span>
-              ${m.installed ? '<span class="score-badge" style="background: rgba(16, 185, 129, 0.15); color: var(--success); padding: 2px 6px; font-size: 10px;">Installed ✓</span>' : '<span style="font-size: 10px; color: var(--text-dim);">~' + m.size_mb + ' MB</span>'}
-            </div>
-            <div class="tool-model-desc">${m.description}</div>
+          <div class="tool-model-title">
+            <span>${m.name}</span>
+            ${m.installed ? '<span class="score-badge">Installed ✓</span>' : `<span style="font-size:10px; color:var(--text-dim);">~${m.size_mb} MB</span>`}
           </div>
-          <div>
-            <button class="btn btn-sm ${m.installed ? '' : 'btn-primary'} btn-dl-model" data-model="${m.id}" style="font-size: 11px;">
-              ${m.installed ? '↺ Re-download' : '⬇ Download'}
-            </button>
-          </div>
+          <div class="tool-model-desc">${m.description}</div>
+          <button class="btn btn-xs ${m.installed ? 'btn-outline' : 'btn-primary'} btn-dl-model" data-model="${m.id}">
+            ${m.installed ? '↺ Re-download' : '⬇ Download'}
+          </button>
         </div>
       `).join('');
 
@@ -1589,76 +1800,8 @@ async function refreshToolsStatus() {
       });
     }
 
-    // Update settings dropdown with installed model annotations
-    const settingModelSelect = document.getElementById('setting-whisper-model');
-    if (settingModelSelect && tools.whisper && tools.whisper.models) {
-      const currentVal = settingModelSelect.value;
-      Array.from(settingModelSelect.options).forEach(opt => {
-        const m = tools.whisper.models.find(x => x.id === opt.value);
-        if (m) {
-          opt.textContent = m.installed ? `${opt.value} (Installed ✓)` : `${opt.value} (~${m.size_mb} MB)`;
-        }
-      });
-      settingModelSelect.value = currentVal;
-    }
-
   } catch (err) {
     log('error', `Failed to load tools status: ${err.message}`);
-    showToast(`Failed to query tools status: ${err.message}`, 'error');
-  }
-}
-
-async function handleBrowseFFmpegDir() {
-  const dir = await window.api.selectDirectoryWithTitle('Select Folder for FFmpeg Binaries (ffmpeg.exe, ffprobe.exe)');
-  if (dir) {
-    try {
-      await window.api.setToolsPaths({ ffmpeg_dir: dir });
-      showToast(`FFmpeg directory updated to: ${dir}`, 'success');
-      await refreshToolsStatus();
-    } catch (err) {
-      showToast(`Error setting FFmpeg path: ${err.message}`, 'error');
-    }
-  }
-}
-
-async function handleResetFFmpegDir() {
-  try {
-    await window.api.setToolsPaths({ ffmpeg_dir: '' });
-    showToast('Reset FFmpeg to project default bin/ffmpeg', 'info');
-    await refreshToolsStatus();
-  } catch (err) {
-    showToast(`Error resetting path: ${err.message}`, 'error');
-  }
-}
-
-async function handleBrowseWhisperDir() {
-  const dir = await window.api.selectDirectoryWithTitle('Select Storage Folder for Whisper Models');
-  if (dir) {
-    try {
-      await window.api.setToolsPaths({ whisper_models_dir: dir });
-      showToast(`Whisper models storage updated to: ${dir}`, 'success');
-      await refreshToolsStatus();
-    } catch (err) {
-      showToast(`Error setting models storage: ${err.message}`, 'error');
-    }
-  }
-}
-
-async function handleResetWhisperDir() {
-  try {
-    await window.api.setToolsPaths({ whisper_models_dir: '' });
-    showToast('Reset Whisper models to standard Hugging Face hub cache', 'info');
-    await refreshToolsStatus();
-  } catch (err) {
-    showToast(`Error resetting models cache: ${err.message}`, 'error');
-  }
-}
-
-async function handleOpenFFmpegFolder() {
-  if (currentToolsData && currentToolsData.ffmpeg && currentToolsData.ffmpeg.directory) {
-    window.api.openFolder(currentToolsData.ffmpeg.directory);
-  } else {
-    showToast('FFmpeg directory not configured.', 'warning');
   }
 }
 
@@ -1677,7 +1820,12 @@ async function handleRunEasySetup() {
   if (progPct) progPct.textContent = '5%';
   if (progMsg) progMsg.textContent = `Starting One-Click Setup (Model: ${modelSize})...`;
 
-  showToast('Starting One-Click Easy Setup...', 'info');
+  updateBottomBar({
+    title: 'One-Click Easy Setup',
+    detail: `Installing FFmpeg and Whisper ${modelSize}...`,
+    percent: 10,
+    status: 'busy'
+  });
 
   try {
     await window.api.runEasySetup({ model_size: modelSize });
@@ -1693,18 +1841,24 @@ async function handleRunEasySetup() {
         if (progPct) progPct.textContent = `${pct}%`;
         if (progMsg) progMsg.textContent = st.message || 'Processing setup...';
 
+        updateBottomBar({
+          title: 'Easy Setup in Progress',
+          detail: st.message || 'Configuring tools...',
+          percent: pct,
+          status: 'busy'
+        });
+
         if (st.status === 'completed') {
           clearInterval(easySetupInterval);
           if (btn) btn.disabled = false;
           showToast('🎉 Easy Setup completed successfully! All tools are ready.', 'success', 6000);
+          updateBottomBar({ title: 'Ready', detail: 'All tools installed and verified', percent: 100, status: 'online' });
           await refreshToolsStatus();
-          setTimeout(() => {
-            if (progBox) progBox.style.display = 'none';
-          }, 3000);
         } else if (st.status === 'error') {
           clearInterval(easySetupInterval);
           if (btn) btn.disabled = false;
           showToast(`Easy Setup failed: ${st.error || st.message}`, 'error');
+          updateBottomBar({ title: 'Setup Failed', detail: st.error || st.message, status: 'error' });
         }
       } catch (e) {}
     }, 600);
@@ -1726,17 +1880,14 @@ async function handleInstallFFmpeg() {
   if (progBox) progBox.style.display = 'flex';
   if (progBar) progBar.style.width = '5%';
   if (progPct) progPct.textContent = '5%';
-  if (progMsg) progMsg.textContent = 'Starting FFmpeg installation...';
 
   try {
     await window.api.downloadFFmpeg({});
-
     if (ffmpegInstallInterval) clearInterval(ffmpegInstallInterval);
     ffmpegInstallInterval = setInterval(async () => {
       try {
         const st = await window.api.getDownloadFFmpegStatus();
         if (!st) return;
-
         const pct = Math.round(st.percent || 0);
         if (progBar) progBar.style.width = `${pct}%`;
         if (progPct) progPct.textContent = `${pct}%`;
@@ -1747,9 +1898,6 @@ async function handleInstallFFmpeg() {
           if (btn) btn.disabled = false;
           showToast('FFmpeg installed and verified successfully!', 'success');
           await refreshToolsStatus();
-          setTimeout(() => {
-            if (progBox) progBox.style.display = 'none';
-          }, 3000);
         } else if (st.status === 'error') {
           clearInterval(ffmpegInstallInterval);
           if (btn) btn.disabled = false;
@@ -1757,7 +1905,6 @@ async function handleInstallFFmpeg() {
         }
       } catch (e) {}
     }, 600);
-
   } catch (err) {
     if (btn) btn.disabled = false;
     showToast(`Error: ${err.message}`, 'error');
@@ -1779,13 +1926,11 @@ async function handleDownloadWhisperModel(modelId) {
 
   try {
     await window.api.downloadWhisperModel({ model_id: modelId });
-
     if (modelDownloadInterval) clearInterval(modelDownloadInterval);
     modelDownloadInterval = setInterval(async () => {
       try {
         const st = await window.api.getDownloadModelStatus();
         if (!st) return;
-
         const pct = Math.round(st.percent || 0);
         if (progBar) progBar.style.width = `${pct}%`;
         if (progPct) progPct.textContent = `${pct}%`;
@@ -1795,18 +1940,52 @@ async function handleDownloadWhisperModel(modelId) {
           clearInterval(modelDownloadInterval);
           showToast(`Model ${modelId} downloaded successfully!`, 'success', 5000);
           await refreshToolsStatus();
-          setTimeout(() => {
-            if (progBox) progBox.style.display = 'none';
-          }, 3000);
         } else if (st.status === 'error') {
           clearInterval(modelDownloadInterval);
           showToast(`Model download failed: ${st.error || st.message}`, 'error');
         }
       } catch (e) {}
     }, 600);
-
   } catch (err) {
     showToast(`Error starting model download: ${err.message}`, 'error');
+  }
+}
+
+async function handleBrowseFFmpegDir() {
+  const dir = await window.api.selectDirectoryWithTitle('Select Folder for FFmpeg Binaries (ffmpeg.exe, ffprobe.exe)');
+  if (dir) {
+    await window.api.setToolsPaths({ ffmpeg_dir: dir });
+    showToast(`FFmpeg directory updated to: ${dir}`, 'success');
+    await refreshToolsStatus();
+  }
+}
+
+async function handleResetFFmpegDir() {
+  await window.api.setToolsPaths({ ffmpeg_dir: '' });
+  showToast('Reset FFmpeg to project default bin/ffmpeg', 'info');
+  await refreshToolsStatus();
+}
+
+async function handleBrowseWhisperDir() {
+  const dir = await window.api.selectDirectoryWithTitle('Select Storage Folder for Whisper Models');
+  if (dir) {
+    await window.api.setToolsPaths({ whisper_models_dir: dir });
+    showToast(`Whisper models storage updated to: ${dir}`, 'success');
+    await refreshToolsStatus();
+  }
+}
+
+async function handleResetWhisperDir() {
+  await window.api.setToolsPaths({ whisper_models_dir: '' });
+  showToast('Reset Whisper models to standard cache', 'info');
+  await refreshToolsStatus();
+}
+
+async function handleOpenFFmpegFolder() {
+  if (currentToolsData && currentToolsData.ffmpeg && currentToolsData.ffmpeg.directory) {
+    window.api.openFolder(currentToolsData.ffmpeg.directory);
+  } else {
+    showToast('FFmpeg directory not configured.', 'warning');
   }
 }
 

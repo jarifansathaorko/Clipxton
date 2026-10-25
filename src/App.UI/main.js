@@ -117,7 +117,7 @@ function createWindow() {
     height: 860,
     minWidth: 1080,
     minHeight: 700,
-    backgroundColor: '#0b0f19',
+    backgroundColor: '#070a14',
     show: false,
     autoHideMenuBar: true,
     title: 'AI Clipper — Professional Viral Video Cutter',
