@@ -27,10 +27,15 @@ from models import (
 )
 from media_probe import find_binary, probe_media_file
 
-def detect_hardware_acceleration() -> Dict[str, Any]:
+_HW_ACCEL_CACHE: Optional[Dict[str, Any]] = None
+
+def detect_hardware_acceleration(force_refresh: bool = False) -> Dict[str, Any]:
     """
-    Probes ffmpeg for available hardware encoders: NVENC, QSV, AMF.
+    Probes ffmpeg for available hardware encoders: NVENC, QSV, AMF (cached).
     """
+    global _HW_ACCEL_CACHE
+    if _HW_ACCEL_CACHE is not None and not force_refresh:
+        return _HW_ACCEL_CACHE
     ffmpeg_bin = find_binary("ffmpeg")
     result = {
         "nvenc": False,
@@ -80,6 +85,7 @@ def detect_hardware_acceleration() -> Dict[str, Any]:
     except Exception:
         result["recommended_encoder"] = "libx264"
 
+    _HW_ACCEL_CACHE = result
     return result
 
 def ms_to_srt_time(ms: int) -> str:

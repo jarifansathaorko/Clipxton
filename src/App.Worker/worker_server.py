@@ -6,6 +6,7 @@ FFmpeg, Faster-Whisper, AI Adapters, and the SQLite Project Persistence layer.
 
 import os
 import sys
+import time
 import json
 import traceback
 from typing import Any, Dict, List, Optional
@@ -79,7 +80,7 @@ from tool_manager import (
 
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    allow_reuse_address = False
 
 class RequestBodyError(ValueError):
     """A malformed HTTP request body that should receive a 400 response."""
@@ -187,8 +188,9 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_json(templates)
 
         elif path == "/api/caption-presets":
-            path_presets = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "App.Core", "caption_presets.json"))
-            if os.path.exists(path_presets):
+            from ai_service import get_core_resource_path
+            path_presets = get_core_resource_path("caption_presets.json")
+            if path_presets and os.path.exists(path_presets):
                 with open(path_presets, "r", encoding="utf-8") as f:
                     self._send_json(json.load(f))
             else:
@@ -507,16 +509,26 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_error(str(e), 500, "ERR_SERVER_EXCEPTION")
 
 def run_server(port: int = 8765):
-    # Check if a healthy worker is already active on this port
-    import urllib.request
-    try:
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/health", headers={"User-Agent": "HealthCheck"})
-        with urllib.request.urlopen(req, timeout=1.0) as resp:
-            if resp.status == 200:
-                print(f"AI Clipper Background Worker is already active and healthy on http://127.0.0.1:{port}", flush=True)
-                return
-    except Exception:
-        pass
+    # Set up production logging to user-data logs directory if configured
+    user_data = os.environ.get("CLIPXTON_USER_DATA")
+    if user_data:
+        logs_dir = os.path.join(user_data, "logs")
+        try:
+            os.makedirs(logs_dir, exist_ok=True)
+            log_file = os.path.join(logs_dir, "worker.log")
+            sys.stdout = open(log_file, "a", encoding="utf-8", buffering=1)
+            sys.stderr = sys.stdout
+            print(f"\n--- Worker starting at {time.strftime('%Y-%m-%d %H:%M:%S')} ---", flush=True)
+        except Exception as log_err:
+            print(f"Failed to redirect worker log: {log_err}", file=sys.__stderr__)
+
+    # Fast non-blocking check if a worker is already listening on this port (<1ms)
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.02)
+        if s.connect_ex(("127.0.0.1", port)) == 0:
+            print(f"AI Clipper Background Worker is already active on http://127.0.0.1:{port}", flush=True)
+            return
 
     init_database()
     server_address = ("127.0.0.1", port)

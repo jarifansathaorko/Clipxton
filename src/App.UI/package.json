@@ -1,11 +1,18 @@
 {
-  "name": "ai-clipper",
+  "name": "clipxton",
+  "productName": "Clipxton",
   "version": "1.0.0",
-  "description": "AI-Powered Video Clipper Desktop Application",
+  "description": "AI-Powered Video Clipper & Subtitler Desktop Application",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js"
+    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_licensing.js && node ../../tests/unit/test_online_licensing.js",
+    "test:licensing": "node ../../tests/unit/test_licensing.js",
+    "test:online": "node ../../tests/unit/test_online_licensing.js",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win",
+    "dist:nsis": "electron-builder --win nsis",
+    "dist:portable": "electron-builder --win portable"
   },
   "keywords": [
     "ai",
@@ -13,11 +20,76 @@
     "shorts",
     "tiktok",
     "reels",
-    "subtitles"
+    "subtitles",
+    "clipxton"
   ],
   "author": "Antigravity Engineering",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^45.0.0"
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.clipxton.desktop",
+    "productName": "Clipxton",
+    "directories": {
+      "output": "../../dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer.js",
+      "styles.css",
+      "index.html",
+      "assets/**/*",
+      "licensing/**/*",
+      "!**/*.map",
+      "!**/test*",
+      "!**/screenshot*",
+      "!node_modules/*/{CHANGELOG.md,README.md,README,test,tests,obj,res}"
+    ],
+    "extraResources": [
+      {
+        "from": "../../bin/ffmpeg",
+        "to": "bin/ffmpeg",
+        "filter": [
+          "ffmpeg.exe",
+          "ffprobe.exe"
+        ]
+      },
+      {
+        "from": "../../build/worker",
+        "to": "worker"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/branding/clipxton.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Clipxton",
+      "uninstallDisplayName": "Clipxton AI Video Clipper",
+      "artifactName": "Clipxton-${version}-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Clipxton-${version}-Portable.exe"
+    }
   }
 }

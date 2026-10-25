@@ -83,6 +83,13 @@ const settingsElements = [
   'tab-content-storage',
   'tab-content-output',
   'tab-content-logs',
+  'tab-content-license',
+  'license-status-badge',
+  'btn-import-license-file',
+  'online-license-key-input',
+  'btn-activate-online-key',
+  'btn-validate-now',
+  'btn-deactivate-device',
   'btn-run-easy-setup',
   'btn-install-ffmpeg',
   'whisper-models-list'
@@ -91,6 +98,20 @@ settingsElements.forEach(se => {
   assert(html.includes(`id="${se}"`), `Missing settings/installation element: ${se}`);
 });
 console.log('✓ Settings tabs, Easy Setup, and Tools management verified');
+
+// 5b. Verify Offline Licensing Preload & Renderer Contracts
+const preloadPath = path.join(__dirname, 'preload.js');
+const preloadJs = fs.readFileSync(preloadPath, 'utf8');
+assert(preloadJs.includes('getLicenseStatus'), 'preload.js must expose getLicenseStatus');
+assert(preloadJs.includes('importLicense'), 'preload.js must expose importLicense');
+assert(preloadJs.includes('deactivateLicense'), 'preload.js must expose deactivateLicense');
+assert(preloadJs.includes('activateOnlineKey'), 'preload.js must expose activateOnlineKey');
+assert(preloadJs.includes('validateOnlineLicense'), 'preload.js must expose validateOnlineLicense');
+assert(preloadJs.includes('deactivateDevice'), 'preload.js must expose deactivateDevice');
+assert(js.includes('loadAndRenderLicense'), 'renderer.js must implement loadAndRenderLicense');
+assert(js.includes('handleActivateOnlineKey'), 'renderer.js must implement handleActivateOnlineKey');
+assert(html.includes('data-tab="tab-content-license"'), 'index.html must have tab button for tab-content-license');
+console.log('✓ Offline & Online hybrid licensing preload API bridge & renderer integration verified');
 
 // 6. Verify Modern Dark Navy Theme CSS variables
 const requiredCssVars = [
@@ -143,5 +164,16 @@ assert(css.includes('.empty-brand-icon'), 'styles.css must style .empty-brand-ic
 assert(html.includes('id="intel-arc-modal"'), 'index.html must include intel-arc-modal');
 assert(css.includes('.arc-modal-backdrop'), 'styles.css must style .arc-modal-backdrop');
 console.log('✓ Brand logo constraints & Intel Arc modal verified');
+
+// 10. Verify HTML DOM Tag Nesting & Layout Integrity
+const openDivs = (html.match(/<div(\s+[^>]*)?>/g) || []).length;
+const closeDivs = (html.match(/<\/div>/g) || []).length;
+assert.strictEqual(openDivs, closeDivs, `<div> tags must be balanced: found ${openDivs} open and ${closeDivs} close`);
+
+const mainContentIdx = html.indexOf('class="app-main-content"');
+const bottomBarIdx = html.indexOf('id="global-bottom-bar"');
+assert(mainContentIdx !== -1 && bottomBarIdx !== -1, 'Both app-main-content and global-bottom-bar must exist');
+assert(bottomBarIdx > mainContentIdx, 'global-bottom-bar must be defined inside app-main-content');
+console.log('✓ HTML DOM tag balance & layout nesting verified');
 
 console.log('All UI structure assertions passed successfully!');

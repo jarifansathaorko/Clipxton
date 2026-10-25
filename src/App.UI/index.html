@@ -67,8 +67,8 @@
       <!-- Sidebar Footer Info -->
       <div class="sidebar-footer">
         <div class="system-status-chip" id="chip-worker-status" title="Worker Server Status">
-          <span class="status-indicator-dot online"></span>
-          <span class="status-chip-text">Engine Ready</span>
+          <span class="status-indicator-dot connecting"></span>
+          <span class="status-chip-text">Connecting Engine...</span>
         </div>
       </div>
     </aside>
@@ -601,6 +601,7 @@
               <button class="settings-tab-btn" data-tab="tab-content-storage">Storage Paths</button>
               <button class="settings-tab-btn" data-tab="tab-content-output">Output & Subtitles</button>
               <button class="settings-tab-btn" data-tab="tab-content-logs">Diagnostics & Logs</button>
+              <button class="settings-tab-btn" data-tab="tab-content-license">License</button>
             </div>
 
             <!-- Tab Content 1: General -->
@@ -944,6 +945,118 @@
                   </div>
                 </div>
                 <div class="logs-console-box" id="logs-console">[System initialized. Ready.]</div>
+              </div>
+            </div>
+
+            <!-- Tab Content 8: License -->
+            <div class="settings-tab-content" id="tab-content-license">
+              <div class="settings-section-card">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                  <div>
+                    <h3>Clipxton Commercial Licensing</h3>
+                    <p style="color: var(--text-dim); font-size: 12px; margin-top: 4px;">
+                      Hybrid licensing system: Instant Cloudflare Workers + D1 online activation with a 7-day offline grace period, plus air-gapped Ed25519 offline file verification.
+                    </p>
+                  </div>
+                  <div id="license-status-badge-container">
+                    <span class="score-badge status-badge" id="license-status-badge">Checking...</span>
+                  </div>
+                </div>
+
+                <!-- Online Activation Section -->
+                <div class="online-activation-box" style="background: rgba(99, 102, 241, 0.08); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 14px;">
+                  <h4 style="font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 6px;">Activate with License Key</h4>
+                  <p style="color: var(--text-muted); font-size: 11px; margin-bottom: 12px;">
+                    Enter the license key received with your purchase (e.g. <span style="font-family: monospace; color: #38bdf8;">CLX-PRO-XXXX-XXXX-XXXX</span>). Validated online once, then protected by a 7-day offline grace period.
+                  </p>
+                  <div style="display: flex; gap: 8px;">
+                    <input type="text" id="online-license-key-input" class="form-control" placeholder="CLX-PRO-XXXX-XXXX-XXXX" style="flex: 1; font-family: monospace; font-size: 13px; text-transform: uppercase;">
+                    <button class="btn btn-primary btn-sm" id="btn-activate-online-key">⚡ Activate License Key</button>
+                  </div>
+                </div>
+
+                <!-- Offline Grace Period / Status Notice Banner -->
+                <div class="zero-cost-banner" id="license-status-banner" style="margin-top: 4px;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                  </svg>
+                  <span id="license-status-banner-text"><strong>Privacy-First Hybrid Licensing:</strong> License keys are validated online via our serverless Cloudflare D1 backend. Successful validation grants a 7-day offline grace period, ensuring full uninterrupted project access even without internet connectivity.</span>
+                </div>
+
+                <!-- License Information Grid -->
+                <div class="license-info-grid" id="license-info-card">
+                  <div class="license-info-field">
+                    <label>License Plan:</label>
+                    <strong id="license-display-plan">Clipxton Free Community</strong>
+                  </div>
+                  <div class="license-info-field">
+                    <label>Activation Mode:</label>
+                    <span id="license-display-type">Free Community Tier</span>
+                  </div>
+                  <div class="license-info-field">
+                    <label>Customer Name:</label>
+                    <span id="license-display-licensee">Unregistered User</span>
+                  </div>
+                  <div class="license-info-field">
+                    <label>License ID / Key Prefix:</label>
+                    <span id="license-display-id" class="monospace-text">—</span>
+                  </div>
+                  <div class="license-info-field">
+                    <label>Issue Date:</label>
+                    <span id="license-display-issued">—</span>
+                  </div>
+                  <div class="license-info-field">
+                    <label>Expiration Date:</label>
+                    <span id="license-display-expires">—</span>
+                  </div>
+                  <div class="license-info-field">
+                    <label>Device ID:</label>
+                    <span id="license-display-device-id" class="monospace-text">—</span>
+                  </div>
+                  <div class="license-info-field">
+                    <label>Last Online Check-in:</label>
+                    <span id="license-display-last-checkin">—</span>
+                  </div>
+                  <div class="license-info-field">
+                    <label>Offline Grace Period:</label>
+                    <span id="license-display-grace-period">—</span>
+                  </div>
+                  <div class="license-info-field">
+                    <label>Plan Remaining Time:</label>
+                    <span id="license-display-remaining">—</span>
+                  </div>
+                </div>
+
+                <!-- Permitted Features List -->
+                <div class="setting-item" style="margin-top: 6px;">
+                  <label>Permitted Capabilities & Unlocked Features:</label>
+                  <div class="license-features-tags" id="license-features-container">
+                    <!-- Dynamic feature chips rendered by renderer.js -->
+                  </div>
+                </div>
+
+                <!-- License Management Actions -->
+                <div class="license-actions-section" style="margin-top: 10px; border-top: 1px solid var(--border-subtle); padding-top: 14px;">
+                  <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;">License Management & Air-Gapped Offline Options</h4>
+                  
+                  <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <button class="btn btn-sm btn-outline" id="btn-validate-now" style="display: none;">🔄 Check Online Status</button>
+                    <button class="btn btn-sm btn-danger" id="btn-deactivate-device" style="display: none;">Deactivate This Device</button>
+                    <button class="btn btn-sm btn-outline" id="btn-import-license-file">📂 Import Offline Signed File (.clipx-license)</button>
+                    <button class="btn btn-sm btn-outline" id="btn-toggle-paste-license">📝 Paste Offline License Key</button>
+                    <button class="btn btn-sm btn-danger" id="btn-deactivate-license" style="display: none;">Deactivate Offline License</button>
+                  </div>
+
+                  <!-- Expandable Paste License Box -->
+                  <div id="license-paste-box" style="display: none; margin-top: 12px;">
+                    <textarea id="license-raw-input" class="textarea-custom" rows="4" placeholder='Paste your signed license JSON here: {"payload": {...}, "signature": "..."}' style="width: 100%; font-family: monospace; font-size: 11px;"></textarea>
+                    <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
+                      <button class="btn btn-xs btn-outline" id="btn-cancel-paste-license">Cancel</button>
+                      <button class="btn btn-xs btn-primary" id="btn-submit-pasted-license">Verify & Activate</button>
+                    </div>
+                  </div>
+                </div>
+
               </div>
             </div>
 
