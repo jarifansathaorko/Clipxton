@@ -40,6 +40,7 @@ from video_processor import (
     generate_srt_file,
     generate_ass_file
 )
+from media_probe import probe_media_file
 
 def test_clean_json_string():
     raw_markdown = "```json\n{\"clips\": []}\n```"
@@ -47,6 +48,26 @@ def test_clean_json_string():
 
     raw_text = "Here are the top clips:\n{\"clips\": [{\"id\": 1}]}\nHope you enjoy!"
     assert clean_json_string(raw_text) == "{\"clips\": [{\"id\": 1}]}"
+
+    # Test trailing comma stripping (common LLM hallucination)
+    raw_with_trailing_commas = '{"clips": [{"id": 1, "start_sec": 5.0, "end_sec": 15.0,},],}'
+    cleaned = clean_json_string(raw_with_trailing_commas)
+    parsed = json.loads(cleaned)
+    assert len(parsed["clips"]) == 1
+
+    # Test stripping JS-style comments
+    raw_with_comments = """
+    // Here is your JSON
+    {
+      // Top clips array
+      "clips": [
+        {"id": 1, "start_sec": 1.0, "end_sec": 15.0} // first clip
+      ]
+    }
+    """
+    cleaned_comments = clean_json_string(raw_with_comments)
+    parsed_comments = json.loads(cleaned_comments)
+    assert len(parsed_comments["clips"]) == 1
 
 def test_validate_and_normalize_ai_response():
     raw = """
@@ -97,6 +118,30 @@ def test_validate_and_normalize_ai_response():
     assert clips[1].title == "Second unique clip"
     assert clips[1].start_ms == 45000
     assert clips[1].end_ms == 80000
+
+    # Test alternative dictionary key ("highlights" instead of "clips")
+    alt_raw = '{"highlights": [{"title": "Alt Key Hook", "start_sec": 5.0, "end_sec": 20.0, "score": 0.88}]}'
+    alt_clips = validate_and_normalize_ai_response(alt_raw, 60000)
+    assert len(alt_clips) == 1
+    assert alt_clips[0].title == "Alt Key Hook"
+
+    # Test percentage scores (e.g. 95 -> 0.95) and alternative timestamp format [x, y]
+    pct_raw = '{"clips": [{"title": "Percentage Clip", "timestamps": [8.0, 24.0], "score": 95}]}'
+    pct_clips = validate_and_normalize_ai_response(pct_raw, 60000)
+    assert len(pct_clips) == 1
+    assert pct_clips[0].title == "Percentage Clip"
+    assert pct_clips[0].start_ms == 8000
+    assert pct_clips[0].end_ms == 24000
+    assert pct_clips[0].score == 0.95
+
+def test_probe_media_file_validation():
+    with pytest.raises(ValueError) as exc:
+        probe_media_file("")
+    assert "ERR_INP_MISSING" in str(exc.value)
+
+    with pytest.raises(ValueError) as exc:
+        probe_media_file(None)
+    assert "ERR_INP_MISSING" in str(exc.value)
 
 def test_manual_handoff_packet_generation():
     transcript = TranscriptData(
@@ -165,6 +210,12 @@ def test_project_persistence(tmp_path):
     assert len(loaded_manifest.clips) == 1
     assert loaded_manifest.clips[0].title == "Hook clip"
 
+    # Test list_projects with clip count
+    projects_list = list_projects(db_path=test_db)
+    assert len(projects_list) == 1
+    assert projects_list[0]["project_id"] == "proj_test_01"
+    assert projects_list[0]["clip_count"] == 1
+
 def test_hardware_acceleration():
     hw = detect_hardware_acceleration()
     assert "recommended_encoder" in hw
@@ -220,6 +271,30 @@ def test_subtitles_generation(tmp_path):
         assert "[Script Info]" in ass_content
         assert "[V4+ Styles]" in ass_content
         assert "Dialogue:" in ass_content
+
+    # Test custom subtitle override and boxed badge styling
+    clip_custom = NormalizedClip(
+        id="clip_custom",
+        original_start_ms=1000,
+        original_end_ms=10000,
+        start_ms=1000,
+        end_ms=10000,
+        title="Custom Sub Clip",
+        rationale="Custom sub",
+        custom_subtitle_text="Manually edited hook caption!"
+    )
+    custom_srt = str(tmp_path / "custom.srt")
+    generate_srt_file(clip_custom, transcript, custom_srt)
+    with open(custom_srt, "r", encoding="utf-8") as f:
+        assert "Manually edited hook caption!" in f.read()
+
+    settings.subtitle_style.preset = "boxed_badge"
+    custom_ass = str(tmp_path / "custom.ass")
+    generate_ass_file(clip_custom, transcript, settings.subtitle_style, custom_ass)
+    with open(custom_ass, "r", encoding="utf-8") as f:
+        custom_ass_content = f.read()
+        assert "Manually edited hook caption!" in custom_ass_content
+        assert ",3,4,2," in custom_ass_content  # BorderStyle 3 (box)
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

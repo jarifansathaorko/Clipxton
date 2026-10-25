@@ -9,6 +9,8 @@ import sys
 import sqlite3
 import json
 import time
+import re
+import tempfile
 from typing import List, Optional, Dict, Any, Tuple
 
 worker_dir = os.path.dirname(__file__)
@@ -36,9 +38,13 @@ def get_db_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     return conn
 
 def init_database(db_path: Optional[str] = None):
-    """Initializes tables for projects, transcripts, clips, and exports."""
+    """Initializes tables for projects, transcripts, clips, and exports with WAL mode and indices."""
     conn = get_db_connection(db_path)
     cur = conn.cursor()
+
+    cur.execute("PRAGMA journal_mode = WAL;")
+    cur.execute("PRAGMA synchronous = NORMAL;")
+    cur.execute("PRAGMA foreign_keys = ON;")
 
     cur.execute("""
     CREATE TABLE IF NOT EXISTS projects (
@@ -89,6 +95,10 @@ def init_database(db_path: Optional[str] = None):
     )
     """)
 
+    # Performance indices for scalability
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_clips_project_id ON clips(project_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_projects_last_modified ON projects(last_modified DESC);")
+
     conn.commit()
     conn.close()
 
@@ -101,6 +111,9 @@ def save_project(
     """
     Saves project to SQLite and optionally writes project.json / .clipx.
     """
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", manifest.project_id):
+        raise ValueError("ERR_PROJ_ID: project_id may contain only letters, numbers, dots, underscores, and hyphens.")
+
     init_database(db_path)
     conn = get_db_connection(db_path)
     cur = conn.cursor()
@@ -172,8 +185,20 @@ def save_project(
         proj_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects"))
         os.makedirs(proj_dir, exist_ok=True)
         manifest_file = os.path.join(proj_dir, f"{manifest.project_id}.clipx")
-        with open(manifest_file, "w", encoding="utf-8") as f:
-            f.write(manifest_str)
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=proj_dir,
+                prefix=f".{manifest.project_id}.", suffix=".tmp", delete=False
+            ) as f:
+                temp_path = f.name
+                f.write(manifest_str)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, manifest_file)
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                os.remove(temp_path)
         return manifest_file
 
     return manifest.project_id
@@ -221,11 +246,16 @@ def get_transcript_for_project(project_id: str, db_path: Optional[str] = None) -
     return None
 
 def list_projects(db_path: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Lists all stored projects with metadata."""
+    """Lists all stored projects with metadata and clip counts."""
     init_database(db_path)
     conn = get_db_connection(db_path)
     cur = conn.cursor()
-    cur.execute("SELECT project_id, name, source_video_path, last_modified FROM projects ORDER BY last_modified DESC")
+    cur.execute("""
+    SELECT p.project_id, p.name, p.source_video_path, p.last_modified,
+           (SELECT COUNT(*) FROM clips c WHERE c.project_id = p.project_id) AS clip_count
+    FROM projects p
+    ORDER BY p.last_modified DESC
+    """)
     rows = cur.fetchall()
     conn.close()
 
@@ -237,12 +267,13 @@ def list_projects(db_path: Optional[str] = None) -> List[Dict[str, Any]]:
             "name": r["name"],
             "source_video_path": r["source_video_path"],
             "last_modified": r["last_modified"],
-            "media_exists": video_exists
+            "media_exists": video_exists,
+            "clip_count": r["clip_count"]
         })
     return result
 
 def relink_media(project_id: str, new_path: str, db_path: Optional[str] = None) -> ProjectManifest:
-    """Updates media file path if moved."""
+    """Updates media file path if moved and re-clamps bounds if new media is shorter."""
     manifest, transcript = load_project(project_id, db_path)
     if not os.path.exists(new_path):
         raise FileNotFoundError(f"New media file does not exist at: {new_path}")
@@ -250,5 +281,14 @@ def relink_media(project_id: str, new_path: str, db_path: Optional[str] = None) 
     from media_probe import probe_media_file
     new_metadata = probe_media_file(new_path)
     manifest.source_media = new_metadata
+
+    # Re-clamp clip boundaries if new file has a different duration
+    max_ms = new_metadata.duration_ms
+    for c in manifest.clips:
+        if c.start_ms > max_ms:
+            c.start_ms = max(0, max_ms - 5000)
+        if c.end_ms > max_ms:
+            c.end_ms = max_ms
+
     save_project(manifest, transcript, save_manifest_file=True, db_path=db_path)
     return manifest

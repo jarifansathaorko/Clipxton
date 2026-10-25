@@ -26,10 +26,12 @@
     </div>
 
     <div class="header-actions">
+      <button class="btn btn-primary" id="btn-header-open-video" title="Open or Switch Video File">📁 Open Video</button>
       <button class="btn" id="btn-open-projects" title="Open or Manage Projects">📁 Projects</button>
       <button class="btn btn-accent" id="btn-ai-handoff" title="AI Clip Generator & Manual Handoff">🤖 AI Generator</button>
+      <button class="btn" id="btn-open-tools-setup" title="Tool Installation & Storage Manager (FFmpeg, Whisper)" style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: var(--primary); font-weight: 600;">⚡ Setup Tools</button>
       <button class="btn btn-icon" id="btn-open-settings" title="Settings">⚙️</button>
-      <button class="btn btn-icon" id="btn-open-deps" title="Hardware & Dependencies">📦</button>
+      <button class="btn btn-icon" id="btn-open-deps" title="Tools & Hardware Environment">📦</button>
       <button class="btn btn-icon" id="btn-open-logs" title="System Logs">📋</button>
     </div>
   </header>
@@ -56,7 +58,10 @@
             <button class="aspect-btn" data-ratio="16:9">💻 16:9 Landscape</button>
             <button class="aspect-btn" data-ratio="1:1">⬛ 1:1 Square</button>
           </div>
-          <div class="media-specs" id="video-specs-label">1920x1080 | 30fps | H.264</div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="media-specs" id="video-specs-label">1920x1080 | 30fps | H.264</div>
+            <button class="btn" id="btn-stage-reselect" title="Reselect or switch to a different video file" style="padding: 3px 8px; font-size: 11px;">🔄 Switch Video</button>
+          </div>
         </div>
 
         <!-- Video Viewport with Crop & Subtitle Overlays -->
@@ -89,7 +94,8 @@
             <button class="btn btn-icon" id="btn-step-fwd" title="Step Forward 1s">⏩</button>
             <div class="timecode-display" id="timecode-display">00:00.000 / 00:00.000</div>
           </div>
-          <div class="stage-extra-actions">
+          <div class="stage-extra-actions" style="display: flex; align-items: center; gap: 8px;">
+            <span id="transcribe-status-pill" style="display: none; font-size: 11px; color: var(--accent); background: rgba(56, 189, 248, 0.12); padding: 4px 8px; border-radius: 4px; border: 1px solid rgba(56, 189, 248, 0.25);"></span>
             <button class="btn" id="btn-retranscribe" title="Transcribe Audio">🎙️ Transcribe Audio</button>
           </div>
         </div>
@@ -219,7 +225,14 @@
           </div>
 
           <div>
-            <strong>Step 1: Copy Request Packet & Transcript</strong>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <strong>Step 1: Copy Request Packet & Transcript</strong>
+              <div id="packet-chunk-controls" style="display: none; align-items: center; gap: 6px;">
+                <span id="chunk-info-label" style="font-size: 11px; color: var(--primary);">Part 1 of 1</span>
+                <button class="btn" id="btn-prev-chunk" style="padding: 2px 6px; font-size: 10px;">◀ Prev</button>
+                <button class="btn" id="btn-next-chunk" style="padding: 2px 6px; font-size: 10px;">Next ▶</button>
+              </div>
+            </div>
             <div class="packet-preview-box" id="packet-preview-box">Request packet will be generated from transcript...</div>
             <div style="margin-top: 8px; display: flex; gap: 8px;">
               <button class="btn btn-primary" id="btn-copy-packet">📋 Copy Packet to Clipboard</button>
@@ -324,29 +337,164 @@
             <option value="tiny.en">tiny.en (Ultra Fast, Lowest Memory)</option>
             <option value="small.en">small.en (Higher Accuracy)</option>
             <option value="medium.en">medium.en (Maximum Accuracy, Slower)</option>
+            <option value="large-v3">large-v3 (Multilingual State-of-the-Art)</option>
+            <option value="base">base (Multilingual, 99+ Languages)</option>
           </select>
+          <div style="margin-top: 8px;">
+            <button class="btn btn-sm" id="btn-settings-open-tools" type="button" style="color: var(--primary); background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25);">⚡ Download Models & Configure Storage Paths →</button>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-primary btn-close-modal" data-target="modal-settings">Save & Close</button>
+        <button class="btn btn-primary" id="btn-save-settings">Save & Close</button>
       </div>
     </div>
   </div>
 
-  <!-- Hardware & Dependencies Modal -->
+  <!-- Tools Installation, Storage & Dependencies Modal -->
   <div class="modal-overlay" id="modal-deps">
-    <div class="modal-dialog" style="max-width: 580px;">
+    <div class="modal-dialog" style="max-width: 740px;">
       <div class="modal-header">
-        <h3>📦 Environment & Hardware Status</h3>
+        <h3>⚡ Tools Installation & Storage Manager</h3>
         <button class="btn btn-icon btn-close-modal" data-target="modal-deps">✕</button>
       </div>
       <div class="modal-body" id="deps-body">
-        <div style="display: flex; flex-direction: column; gap: 8px;" id="deps-details">
-          <p>Checking hardware and FFmpeg status...</p>
+
+        <!-- One-Click Easy Setup Card -->
+        <div class="tool-card" style="background: linear-gradient(135deg, rgba(56, 189, 248, 0.1), rgba(129, 140, 248, 0.1)); border-color: rgba(56, 189, 248, 0.35);">
+          <div class="tool-card-header">
+            <div class="tool-card-title" style="color: var(--primary); font-size: 14px;">
+              ⚡ One-Click Easy Setup & Auto-Install
+            </div>
+            <span style="font-size: 11px; background: rgba(56, 189, 248, 0.2); color: var(--primary); padding: 2px 8px; border-radius: var(--radius-full); font-weight: 600;">Recommended</span>
+          </div>
+          <p style="font-size: 12px; color: var(--text-muted); line-height: 1.4;">
+            Instantly checks, verifies, and installs FFmpeg plus your preferred Whisper speech recognition model. Everything you need to start clipping in one click.
+          </p>
+          <div style="display: flex; gap: 8px; align-items: center; margin-top: 4px;">
+            <select id="easy-setup-model-select" class="select-custom" style="flex: 1; font-size: 12px;">
+              <option value="base.en">Install base.en (Recommended — Fast & Balanced, ~142MB)</option>
+              <option value="medium.en">Install medium.en (High Studio Accuracy, ~1.5GB)</option>
+              <option value="small.en">Install small.en (Balanced Accuracy, ~466MB)</option>
+              <option value="tiny.en">Install tiny.en (Ultra-Lightweight, ~75MB)</option>
+              <option value="large-v3">Install large-v3 (Multilingual Flagship, ~3.1GB)</option>
+            </select>
+            <button class="btn btn-primary" id="btn-run-easy-setup">⚡ Run One-Click Setup</button>
+          </div>
+
+          <!-- Easy Setup Progress -->
+          <div class="tool-progress-box" id="easy-setup-progress-box" style="display: none; margin-top: 6px;">
+            <div class="tool-progress-header">
+              <span id="easy-setup-progress-msg">Initializing setup...</span>
+              <strong id="easy-setup-progress-pct">0%</strong>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="easy-setup-progress-bar" style="width: 0%;"></div>
+            </div>
+          </div>
         </div>
+
+        <!-- Selectable Storage Locations Card -->
+        <div class="tool-card">
+          <div class="tool-card-header">
+            <div class="tool-card-title">
+              📁 Selectable Storage Locations
+            </div>
+            <span style="font-size: 11px; color: var(--text-dim);">Custom storage paths for tools & AI models</span>
+          </div>
+
+          <!-- FFmpeg Path Row -->
+          <div class="storage-row">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 12px; font-weight: 600;">FFmpeg Binaries Directory:</span>
+              <div style="display: flex; gap: 6px;">
+                <button class="btn btn-sm" id="btn-browse-ffmpeg-dir">📂 Change Folder</button>
+                <button class="btn btn-sm" id="btn-reset-ffmpeg-dir" title="Reset to project default bin/ffmpeg">↺ Default</button>
+              </div>
+            </div>
+            <div class="storage-path-box">
+              <span class="storage-path-text" id="display-ffmpeg-dir">Checking...</span>
+            </div>
+          </div>
+
+          <!-- Whisper Models Path Row -->
+          <div class="storage-row">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 12px; font-weight: 600;">Whisper Models Cache Directory:</span>
+              <div style="display: flex; gap: 6px;">
+                <button class="btn btn-sm" id="btn-browse-whisper-dir">📂 Change Folder</button>
+                <button class="btn btn-sm" id="btn-reset-whisper-dir" title="Reset to standard Hugging Face hub cache">↺ Default Cache</button>
+              </div>
+            </div>
+            <div class="storage-path-box">
+              <span class="storage-path-text" id="display-whisper-dir">Checking...</span>
+            </div>
+            <span style="font-size: 10px; color: var(--text-dim); margin-top: 2px;">
+              💡 Select any local drive or fast NVMe SSD to store Whisper models without filling your system C: drive.
+            </span>
+          </div>
+        </div>
+
+        <!-- FFmpeg Status & Manual Installation Card -->
+        <div class="tool-card">
+          <div class="tool-card-header">
+            <div class="tool-card-title">
+              🛠️ FFmpeg Video Processing Engine
+            </div>
+            <div id="ffmpeg-badge-container">
+              <span class="score-badge" style="background: rgba(16, 185, 129, 0.15); color: var(--success);" id="ffmpeg-status-badge">Checking...</span>
+            </div>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted);" id="ffmpeg-info-text">
+            Detecting local FFmpeg installation and hardware encoders...
+          </div>
+
+          <div style="display: flex; gap: 8px; align-items: center; margin-top: 4px;">
+            <button class="btn btn-primary btn-sm" id="btn-install-ffmpeg">⬇ Download & Install FFmpeg</button>
+            <button class="btn btn-sm" id="btn-open-ffmpeg-folder">📂 Open FFmpeg Folder</button>
+          </div>
+
+          <!-- FFmpeg Progress -->
+          <div class="tool-progress-box" id="ffmpeg-progress-box" style="display: none; margin-top: 6px;">
+            <div class="tool-progress-header">
+              <span id="ffmpeg-progress-msg">Downloading FFmpeg...</span>
+              <strong id="ffmpeg-progress-pct">0%</strong>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="ffmpeg-progress-bar" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Faster-Whisper Models Card -->
+        <div class="tool-card">
+          <div class="tool-card-header">
+            <div class="tool-card-title">
+              🎙️ Faster-Whisper Speech Recognition Models
+            </div>
+            <span style="font-size: 11px; color: var(--text-dim);">Offline transcription with word timestamps</span>
+          </div>
+
+          <!-- Models List Table/Items -->
+          <div style="display: flex; flex-direction: column; gap: 6px;" id="whisper-models-list">
+            <p style="color: var(--text-dim); font-size: 12px;">Loading speech models catalog...</p>
+          </div>
+
+          <!-- Model Download Progress -->
+          <div class="tool-progress-box" id="model-progress-box" style="display: none; margin-top: 6px;">
+            <div class="tool-progress-header">
+              <span id="model-progress-msg">Downloading model...</span>
+              <strong id="model-progress-pct">0%</strong>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="model-progress-bar" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+
       </div>
       <div class="modal-footer">
-        <button class="btn" id="btn-refresh-deps">🔄 Refresh Status</button>
+        <button class="btn" id="btn-refresh-tools-status">🔄 Refresh Status</button>
         <button class="btn btn-primary btn-close-modal" data-target="modal-deps">Done</button>
       </div>
     </div>

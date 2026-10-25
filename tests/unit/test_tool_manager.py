@@ -1,0 +1,92 @@
+"""
+Unit tests for Tool Manager module (FFmpeg, Whisper models, and selectable storage).
+"""
+
+import os
+import sys
+import pytest
+
+core_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src", "App.Core"))
+worker_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src", "App.Worker"))
+if core_dir not in sys.path:
+    sys.path.insert(0, core_dir)
+if worker_dir not in sys.path:
+    sys.path.insert(0, worker_dir)
+
+from tool_manager import (
+    load_tool_config,
+    save_tool_config,
+    get_active_ffmpeg_dir,
+    get_active_whisper_models_dir,
+    check_ffmpeg_status,
+    check_whisper_model_status,
+    get_all_tools_status,
+    get_download_status,
+    WHISPER_MODELS_CATALOG
+)
+
+def test_models_catalog_integrity():
+    assert len(WHISPER_MODELS_CATALOG) >= 5
+    ids = [m["id"] for m in WHISPER_MODELS_CATALOG]
+    assert "base.en" in ids
+    assert "tiny.en" in ids
+    assert "medium.en" in ids
+    assert "large-v3" in ids
+
+def test_check_ffmpeg_status():
+    status = check_ffmpeg_status()
+    assert "installed" in status
+    assert "directory" in status
+    assert "ffmpeg_path" in status
+    assert "version" in status
+    assert status["installed"] is True
+    assert "ffmpeg" in status["version"].lower()
+
+def test_check_whisper_model_status():
+    # base.en is known to be cached in the dev environment
+    base_st = check_whisper_model_status("base.en")
+    assert base_st["id"] == "base.en"
+    assert "installed" in base_st
+    assert "size_mb" in base_st
+    assert base_st["size_mb"] > 0
+
+    # Non-existent or not-downloaded model check
+    fake_st = check_whisper_model_status("nonexistent_model_xyz")
+    assert fake_st["installed"] is False
+
+def test_get_all_tools_status():
+    all_status = get_all_tools_status()
+    assert "ffmpeg" in all_status
+    assert "whisper" in all_status
+    assert "models" in all_status["whisper"]
+    assert "storage_dir" in all_status["whisper"]
+    assert len(all_status["whisper"]["models"]) >= 5
+
+def test_save_and_load_tool_config(tmp_path):
+    orig_ffmpeg = get_active_ffmpeg_dir()
+    orig_wh = get_active_whisper_models_dir()
+
+    test_custom_dir = str(tmp_path / "custom_models")
+    save_tool_config(whisper_models_dir=test_custom_dir)
+
+    cfg = load_tool_config()
+    assert cfg["whisper_models_dir"] == test_custom_dir
+
+    active_wh = get_active_whisper_models_dir()
+    assert active_wh == test_custom_dir
+
+    # Reset
+    save_tool_config(ffmpeg_dir="", whisper_models_dir="")
+    reset_wh = get_active_whisper_models_dir()
+    assert reset_wh is None
+
+def test_download_status_initial_state():
+    st_wh = get_download_status("whisper")
+    assert st_wh["status"] in ["idle", "downloading", "completed", "error"]
+    assert "percent" in st_wh
+
+    st_ff = get_download_status("ffmpeg")
+    assert "status" in st_ff
+
+    st_easy = get_download_status("easy_setup")
+    assert "status" in st_easy

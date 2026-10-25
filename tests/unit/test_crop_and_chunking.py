@@ -1,0 +1,179 @@
+"""
+Unit tests for Crop Filter bounds math, Multi-Chunking pagination,
+and Binary-Search Subtitle edge cases.
+"""
+
+import os
+import sys
+import pytest
+
+core_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src", "App.Core"))
+worker_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src", "App.Worker"))
+if core_dir not in sys.path:
+    sys.path.insert(0, core_dir)
+if worker_dir not in sys.path:
+    sys.path.insert(0, worker_dir)
+
+from models import (
+    TranscriptData,
+    TranscriptSegment,
+    WordItem,
+    NormalizedClip,
+    ProjectSettings
+)
+from video_processor import (
+    compute_crop_filter,
+    generate_srt_file,
+    generate_ass_file
+)
+from ai_service import create_manual_handoff_packet
+
+def test_crop_filter_all_aspect_ratios_and_bounds():
+    resolutions = [
+        (1920, 1080),  # 16:9 Landscape
+        (2560, 1080),  # 21:9 Ultrawide
+        (3840, 1080),  # 32:9 Super Ultrawide
+        (1080, 1920),  # 9:16 Portrait
+        (1080, 2340),  # 9:19.5 Tall Smartphone
+        (1080, 1080),  # 1:1 Square
+        (1440, 1080),  # 4:3 SD
+        (1080, 1440),  # 3:4 Portrait
+        (1921, 1079),  # Odd dimensions
+    ]
+
+    aspect_targets = ["9:16", "1:1", "16:9", "4:5"]
+    resolution_presets = ["1080p", "720p", "source"]
+    pan_positions = [-0.2, 0.0, 0.25, 0.5, 0.75, 1.0, 1.3]  # includes out-of-range clamp tests
+
+    for w, h in resolutions:
+        for target in aspect_targets:
+            for preset in resolution_presets:
+                for pan in pan_positions:
+                    filter_str, tw, th = compute_crop_filter(w, h, target, pan, preset)
+                
+                # Verify format crop=w:h:x:y
+                crop_part = filter_str.split(",")[0].replace("crop=", "")
+                cw, ch, x, y = [int(v) for v in crop_part.split(":")]
+
+                # 1. Strictly even dimensions and offsets
+                assert cw % 2 == 0, f"Odd crop width {cw} for input {w}x{h}"
+                assert ch % 2 == 0, f"Odd crop height {ch} for input {w}x{h}"
+                assert x % 2 == 0, f"Odd offset x {x} for input {w}x{h}"
+                assert y % 2 == 0, f"Odd offset y {y} for input {w}x{h}"
+
+                # 2. Within bounds of source video (evenized)
+                even_w = (w // 2) * 2
+                even_h = (h // 2) * 2
+                assert x >= 0, f"Negative offset x: {x}"
+                assert y >= 0, f"Negative offset y: {y}"
+                assert x + cw <= even_w, f"Crop exceeds width: {x} + {cw} > {even_w}"
+                assert y + ch <= even_h, f"Crop exceeds height: {y} + {ch} > {even_h}"
+
+def test_long_transcript_multi_chunking():
+    # Construct a long transcript with > 30,000 characters
+    segments = []
+    for i in range(150):
+        start_ms = i * 10000
+        end_ms = start_ms + 8000
+        segments.append(TranscriptSegment(
+            id=i + 1,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            speaker=f"speaker_{i % 2}",
+            text=f"This is segment number {i + 1} with extensive discussion regarding viral storytelling and video hooks."
+        ))
+
+    transcript = TranscriptData(
+        language="en",
+        duration_ms=150 * 10000,
+        segments=segments
+    )
+
+    # Chunk 0 (Part 1)
+    res_part1 = create_manual_handoff_packet(
+        transcript=transcript,
+        genre="general",
+        clip_count=10,
+        chunk_index=0,
+        max_chunk_chars=10000
+    )
+    assert res_part1["total_chunks"] > 1
+    assert res_part1["current_chunk"] == 1
+    assert f"(Part 1 of {res_part1['total_chunks']})" in res_part1["packet_text"]
+    assert "segment number 1" in res_part1["packet_text"]
+
+    # Chunk 1 (Part 2)
+    res_part2 = create_manual_handoff_packet(
+        transcript=transcript,
+        genre="general",
+        clip_count=10,
+        chunk_index=1,
+        max_chunk_chars=10000
+    )
+    assert res_part2["current_chunk"] == 2
+    assert f"(Part 2 of {res_part2['total_chunks']})" in res_part2["packet_text"]
+
+def test_binary_search_subtitles_and_sanitization(tmp_path):
+    # Construct 100 segments
+    segments = []
+    for i in range(100):
+        start_ms = i * 2000
+        end_ms = start_ms + 1800
+        words = [
+            WordItem(word=f"word_{i}_a", start_ms=start_ms, end_ms=start_ms + 800),
+            WordItem(word=f"special{{word}}_{i}", start_ms=start_ms + 900, end_ms=end_ms)
+        ]
+        segments.append(TranscriptSegment(
+            id=i + 1,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            speaker="speaker_0",
+            text=f"word_{i}_a special{{word}}_{i}",
+            words=words
+        ))
+
+    transcript = TranscriptData(
+        language="en",
+        duration_ms=200000,
+        segments=segments
+    )
+
+    # Test clip in the middle: 45,000ms to 55,000ms
+    clip = NormalizedClip(
+        id="clip_mid",
+        original_start_ms=45000,
+        original_end_ms=55000,
+        start_ms=45000,
+        end_ms=55000,
+        title="Mid Clip",
+        rationale="Testing binary search and bracket escaping"
+    )
+
+    ass_path = str(tmp_path / "mid.ass")
+    generate_ass_file(clip, transcript, ProjectSettings().subtitle_style, ass_path)
+
+    assert os.path.exists(ass_path)
+    with open(ass_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+        # Segments around 45s should be included
+        assert "word_23_a" in content or "word_24_a" in content
+
+        # Segments far before 45s (e.g. segment 0-10) should NOT be in the file
+        assert "word_0_a" not in content
+        assert "word_5_a" not in content
+
+        # Segments far after 55s (e.g. segment 50+) should NOT be in the file
+        assert "word_50_a" not in content
+        assert "word_90_a" not in content
+
+        # Verify ASS bracket sanitization
+        assert "{" not in content.split("Dialogue:")[1].replace("{\\k", "")
+
+    srt_path = str(tmp_path / "mid.srt")
+    generate_srt_file(clip, transcript, srt_path)
+    assert os.path.exists(srt_path)
+    with open(srt_path, "r", encoding="utf-8") as f:
+        srt_content = f.read()
+        assert "word_0_a" not in srt_content
+        assert "word_90_a" not in srt_content

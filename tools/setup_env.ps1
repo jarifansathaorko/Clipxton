@@ -12,7 +12,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 # 2. Upgrade pip and install worker dependencies
 Write-Host "Installing Python ML & processing dependencies..."
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip
-& .\.venv\Scripts\pip.exe install faster-whisper requests pydantic pytest
+& .\.venv\Scripts\pip.exe install -r requirements.txt
 
 # 3. Download FFmpeg if needed
 if (-not (Test-Path "bin\ffmpeg\ffmpeg.exe")) {

@@ -1,0 +1,591 @@
+"""
+Tool Manager Module for AI Clipper.
+Handles discovery, configuration, downloading, and installation of external tools:
+- FFmpeg (Windows binaries and custom paths)
+- Faster-Whisper models (custom cache/storage directory, progress tracking, one-click setup)
+"""
+
+import os
+import sys
+import json
+import shutil
+import zipfile
+import urllib.request
+import urllib.error
+import threading
+import subprocess
+import time
+from typing import Optional, Dict, Any, List, Callable
+
+core_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "App.Core"))
+if core_dir not in sys.path:
+    sys.path.insert(0, core_dir)
+
+CONFIG_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "tool_config.json"))
+
+# Known model registry with approximate sizes and descriptions
+WHISPER_MODELS_CATALOG = [
+    {
+        "id": "tiny.en",
+        "name": "Tiny (English)",
+        "size_mb": 75,
+        "repo_id": "Systran/faster-whisper-tiny.en",
+        "description": "Ultra fast, minimal RAM (~500MB). Best for quick previews."
+    },
+    {
+        "id": "base.en",
+        "name": "Base (English)",
+        "size_mb": 142,
+        "repo_id": "Systran/faster-whisper-base.en",
+        "description": "Recommended default. Fast, accurate, low memory (~1GB)."
+    },
+    {
+        "id": "small.en",
+        "name": "Small (English)",
+        "size_mb": 466,
+        "repo_id": "Systran/faster-whisper-small.en",
+        "description": "High accuracy for podcasts and noisy audio (~2GB RAM)."
+    },
+    {
+        "id": "medium.en",
+        "name": "Medium (English)",
+        "size_mb": 1500,
+        "repo_id": "Systran/faster-whisper-medium.en",
+        "description": "Professional studio accuracy (~5GB RAM). Slower."
+    },
+    {
+        "id": "large-v3",
+        "name": "Large v3 (Multilingual)",
+        "size_mb": 3100,
+        "repo_id": "Systran/faster-whisper-large-v3",
+        "description": "State-of-the-art multilingual transcription (~10GB RAM)."
+    },
+    {
+        "id": "base",
+        "name": "Base (Multilingual)",
+        "size_mb": 145,
+        "repo_id": "Systran/faster-whisper-base",
+        "description": "Multilingual support for 99+ languages, low memory."
+    }
+]
+
+# Thread safety lock for active download tasks
+_tool_lock = threading.Lock()
+_active_downloads: Dict[str, Dict[str, Any]] = {
+    "whisper": {
+        "status": "idle",
+        "model_id": "",
+        "percent": 0.0,
+        "message": "Idle",
+        "error": None
+    },
+    "ffmpeg": {
+        "status": "idle",
+        "percent": 0.0,
+        "message": "Idle",
+        "error": None
+    },
+    "easy_setup": {
+        "status": "idle",
+        "percent": 0.0,
+        "message": "Idle",
+        "error": None
+    }
+}
+
+def load_tool_config() -> Dict[str, Any]:
+    """Reads persistent tool configuration from disk."""
+    default_config = {
+        "ffmpeg_dir": "",
+        "whisper_models_dir": ""
+    }
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return {**default_config, **data}
+        except Exception:
+            return default_config
+    return default_config
+
+def save_tool_config(ffmpeg_dir: Optional[str] = None, whisper_models_dir: Optional[str] = None) -> Dict[str, Any]:
+    """Saves updated tool paths to persistent config."""
+    cfg = load_tool_config()
+    if ffmpeg_dir is not None:
+        cfg["ffmpeg_dir"] = os.path.abspath(ffmpeg_dir) if ffmpeg_dir.strip() else ""
+    if whisper_models_dir is not None:
+        cfg["whisper_models_dir"] = os.path.abspath(whisper_models_dir) if whisper_models_dir.strip() else ""
+
+    try:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+    except Exception as e:
+        sys.stderr.write(f"[ToolManager] Failed to write tool config: {e}\n")
+    return cfg
+
+def get_active_ffmpeg_dir() -> str:
+    """Returns the effective active FFmpeg directory."""
+    cfg = load_tool_config()
+    if cfg.get("ffmpeg_dir") and os.path.isdir(cfg["ffmpeg_dir"]):
+        # Verify ffmpeg binary exists there
+        for candidate in ["ffmpeg.exe", "ffmpeg"]:
+            if os.path.exists(os.path.join(cfg["ffmpeg_dir"], candidate)):
+                return cfg["ffmpeg_dir"]
+
+    # Fallback to project bundled bin/ffmpeg
+    bundled = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg"))
+    if os.path.isdir(bundled) and os.path.exists(os.path.join(bundled, "ffmpeg.exe")):
+        return bundled
+
+    return ""
+
+def get_active_whisper_models_dir() -> Optional[str]:
+    """
+    Returns the custom Whisper models directory if configured and valid,
+    or None to use HuggingFace's standard cache (~/.cache/huggingface/hub).
+    """
+    cfg = load_tool_config()
+    custom_dir = cfg.get("whisper_models_dir", "").strip()
+    if custom_dir:
+        os.makedirs(custom_dir, exist_ok=True)
+        return os.path.abspath(custom_dir)
+    return None
+
+def check_ffmpeg_status(custom_dir: Optional[str] = None) -> Dict[str, Any]:
+    """Inspects FFmpeg availability, version, and binaries."""
+    search_dir = custom_dir or get_active_ffmpeg_dir()
+    ffmpeg_exe = None
+    ffprobe_exe = None
+
+    if search_dir and os.path.isdir(search_dir):
+        for name in ["ffmpeg.exe", "ffmpeg"]:
+            p = os.path.join(search_dir, name)
+            if os.path.exists(p):
+                ffmpeg_exe = p
+                break
+        for name in ["ffprobe.exe", "ffprobe"]:
+            p = os.path.join(search_dir, name)
+            if os.path.exists(p):
+                ffprobe_exe = p
+                break
+
+    # If still not found, check system PATH
+    if not ffmpeg_exe:
+        ffmpeg_exe = shutil.which("ffmpeg")
+    if not ffprobe_exe:
+        ffprobe_exe = shutil.which("ffprobe")
+
+    installed = bool(ffmpeg_exe and os.path.exists(ffmpeg_exe))
+    version_str = "Unknown"
+
+    if installed:
+        try:
+            startupinfo = None
+            if os.name == 'nt':
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            res = subprocess.run(
+                [ffmpeg_exe, "-version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=3,
+                startupinfo=startupinfo
+            )
+            first_line = res.stdout.splitlines()[0] if res.stdout else ""
+            version_str = first_line.strip() or "Installed"
+        except Exception as e:
+            version_str = f"Error querying version: {e}"
+
+    return {
+        "installed": installed,
+        "directory": os.path.dirname(ffmpeg_exe) if ffmpeg_exe else (search_dir or ""),
+        "ffmpeg_path": ffmpeg_exe or "",
+        "ffprobe_path": ffprobe_exe or "",
+        "ffprobe_available": bool(ffprobe_exe and os.path.exists(ffprobe_exe)),
+        "version": version_str
+    }
+
+def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Checks if a given faster-whisper model is downloaded in either
+    the custom storage_dir or the default HuggingFace hub cache.
+    """
+    import huggingface_hub
+    target_storage = storage_dir or get_active_whisper_models_dir()
+
+    # Find catalog item
+    item = next((m for m in WHISPER_MODELS_CATALOG if m["id"] == model_id), None)
+    repo_id = item["repo_id"] if item else f"Systran/faster-whisper-{model_id}"
+
+    allow_patterns = [
+        "config.json",
+        "preprocessor_config.json",
+        "model.bin",
+        "tokenizer.json",
+        "vocabulary.*",
+    ]
+
+    installed = False
+    local_path = ""
+
+    # Check target storage or default cache
+    try:
+        kwargs: Dict[str, Any] = {
+            "local_files_only": True,
+            "allow_patterns": allow_patterns
+        }
+        if target_storage:
+            kwargs["cache_dir"] = target_storage
+
+        snapshot_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
+        if snapshot_path and os.path.exists(snapshot_path):
+            installed = True
+            local_path = snapshot_path
+    except Exception:
+        installed = False
+
+    # Also check if it's stored directly as a folder (e.g. if extracted manually)
+    if not installed and target_storage:
+        direct_folder = os.path.join(target_storage, model_id)
+        if os.path.isdir(direct_folder) and os.path.exists(os.path.join(direct_folder, "model.bin")):
+            installed = True
+            local_path = direct_folder
+
+    return {
+        "id": model_id,
+        "name": item["name"] if item else model_id,
+        "size_mb": item["size_mb"] if item else 0,
+        "description": item["description"] if item else "",
+        "repo_id": repo_id,
+        "installed": installed,
+        "path": local_path
+    }
+
+def get_all_tools_status() -> Dict[str, Any]:
+    """Aggregates status of FFmpeg and all registered Whisper models."""
+    ffmpeg_info = check_ffmpeg_status()
+    active_models_dir = get_active_whisper_models_dir()
+
+    # Determine default HF cache path for display
+    default_hf_dir = os.path.expanduser(os.path.join("~", ".cache", "huggingface", "hub"))
+    display_storage_dir = active_models_dir if active_models_dir else os.path.abspath(default_hf_dir)
+
+    models_status = []
+    for m in WHISPER_MODELS_CATALOG:
+        models_status.append(check_whisper_model_status(m["id"], active_models_dir))
+
+    return {
+        "ffmpeg": ffmpeg_info,
+        "whisper": {
+            "storage_dir": display_storage_dir,
+            "is_custom_storage": bool(active_models_dir),
+            "models": models_status
+        }
+    }
+
+def download_whisper_model(
+    model_id: str,
+    storage_dir: Optional[str] = None,
+    progress_callback: Optional[Callable[[float, str], None]] = None
+) -> str:
+    """
+    Downloads a faster-whisper model from Hugging Face with progress callbacks.
+    Saves to storage_dir or active whisper_models_dir.
+    """
+    import huggingface_hub
+    target_storage = storage_dir or get_active_whisper_models_dir()
+    if target_storage:
+        os.makedirs(target_storage, exist_ok=True)
+
+    item = next((m for m in WHISPER_MODELS_CATALOG if m["id"] == model_id), None)
+    repo_id = item["repo_id"] if item else f"Systran/faster-whisper-{model_id}"
+    total_est_mb = item["size_mb"] if item else 150
+
+    allow_patterns = [
+        "config.json",
+        "preprocessor_config.json",
+        "model.bin",
+        "tokenizer.json",
+        "vocabulary.*",
+    ]
+
+    with _tool_lock:
+        _active_downloads["whisper"] = {
+            "status": "downloading",
+            "model_id": model_id,
+            "percent": 5.0,
+            "message": f"Connecting to Hugging Face repository ({repo_id})...",
+            "error": None
+        }
+
+    if progress_callback:
+        progress_callback(5.0, f"Connecting to Hugging Face ({model_id})...")
+
+    # Custom TQDM tracker to bridge huggingface_hub progress into our UI
+    import tqdm
+
+    class ProgressTqdm(tqdm.tqdm):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+
+        def update(self, n=1):
+            super().update(n)
+            if self.total and self.total > 0:
+                pct = min(98.0, max(5.0, (self.n / self.total) * 98.0))
+                mb_curr = self.n / (1024 * 1024)
+                mb_tot = self.total / (1024 * 1024)
+                msg = f"Downloading {model_id}: {mb_curr:.1f} MB / {mb_tot:.1f} MB ({pct:.1f}%)"
+            else:
+                pct = 50.0
+                msg = f"Downloading model files for {model_id}..."
+
+            with _tool_lock:
+                _active_downloads["whisper"]["percent"] = round(pct, 1)
+                _active_downloads["whisper"]["message"] = msg
+
+            if progress_callback:
+                progress_callback(pct, msg)
+
+    try:
+        kwargs: Dict[str, Any] = {
+            "allow_patterns": allow_patterns,
+            "tqdm_class": ProgressTqdm
+        }
+        if target_storage:
+            kwargs["cache_dir"] = target_storage
+
+        model_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
+
+        with _tool_lock:
+            _active_downloads["whisper"] = {
+                "status": "completed",
+                "model_id": model_id,
+                "percent": 100.0,
+                "message": f"Model {model_id} downloaded successfully!",
+                "path": model_path,
+                "error": None
+            }
+
+        if progress_callback:
+            progress_callback(100.0, f"Model {model_id} downloaded successfully.")
+
+        return model_path
+
+    except Exception as e:
+        with _tool_lock:
+            _active_downloads["whisper"] = {
+                "status": "error",
+                "model_id": model_id,
+                "percent": 0.0,
+                "message": f"Download failed: {str(e)}",
+                "error": str(e)
+            }
+        if progress_callback:
+            progress_callback(0.0, f"Download failed: {str(e)}")
+        raise
+
+def download_and_install_ffmpeg(
+    target_dir: str,
+    progress_callback: Optional[Callable[[float, str], None]] = None
+) -> str:
+    """
+    Installs FFmpeg into the user's selected target_dir.
+    If local bundled bin/ffmpeg exists, syncs binaries immediately.
+    Otherwise downloads the official Windows release build from CDN.
+    """
+    target_dir = os.path.abspath(target_dir)
+    os.makedirs(target_dir, exist_ok=True)
+
+    with _tool_lock:
+        _active_downloads["ffmpeg"] = {
+            "status": "installing",
+            "percent": 5.0,
+            "message": f"Preparing FFmpeg installation in {target_dir}...",
+            "error": None
+        }
+
+    # 1. First check if bundled bin/ffmpeg has valid binaries to copy (sub-second installation!)
+    bundled_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg"))
+    bundled_ffmpeg = os.path.join(bundled_dir, "ffmpeg.exe")
+    bundled_ffprobe = os.path.join(bundled_dir, "ffprobe.exe")
+
+    if os.path.exists(bundled_ffmpeg) and os.path.exists(bundled_ffprobe):
+        try:
+            if progress_callback:
+                progress_callback(30.0, "Synchronizing verified FFmpeg binaries...")
+
+            for item in ["ffmpeg.exe", "ffprobe.exe", "ffplay.exe"]:
+                src = os.path.join(bundled_dir, item)
+                dst = os.path.join(target_dir, item)
+                if os.path.exists(src):
+                    shutil.copy2(src, dst)
+
+            save_tool_config(ffmpeg_dir=target_dir)
+
+            with _tool_lock:
+                _active_downloads["ffmpeg"] = {
+                    "status": "completed",
+                    "percent": 100.0,
+                    "message": "FFmpeg installed and verified successfully!",
+                    "target_dir": target_dir,
+                    "error": None
+                }
+            if progress_callback:
+                progress_callback(100.0, "FFmpeg ready.")
+            return target_dir
+        except Exception as e:
+            sys.stderr.write(f"[ToolManager] Local copy failed ({e}), falling back to network download.\n")
+
+    # 2. Network download fallback: download official build zip
+    url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+    zip_dest = os.path.join(target_dir, "ffmpeg_download.zip")
+
+    def report_hook(block_num, block_size, total_size):
+        if total_size > 0:
+            downloaded = block_num * block_size
+            pct = min(85.0, (downloaded / total_size) * 85.0)
+            mb_curr = downloaded / (1024 * 1024)
+            mb_tot = total_size / (1024 * 1024)
+            msg = f"Downloading FFmpeg: {mb_curr:.1f} MB / {mb_tot:.1f} MB ({pct:.1f}%)"
+            with _tool_lock:
+                _active_downloads["ffmpeg"]["percent"] = round(pct, 1)
+                _active_downloads["ffmpeg"]["message"] = msg
+            if progress_callback:
+                progress_callback(pct, msg)
+
+    try:
+        urllib.request.urlretrieve(url, zip_dest, reporthook=report_hook)
+
+        with _tool_lock:
+            _active_downloads["ffmpeg"]["percent"] = 88.0
+            _active_downloads["ffmpeg"]["message"] = "Extracting FFmpeg binaries..."
+        if progress_callback:
+            progress_callback(88.0, "Extracting binaries...")
+
+        with zipfile.ZipFile(zip_dest, "r") as zf:
+            for member in zf.namelist():
+                filename = os.path.basename(member)
+                if filename in ["ffmpeg.exe", "ffprobe.exe", "ffplay.exe"]:
+                    source = zf.open(member)
+                    target_file = os.path.join(target_dir, filename)
+                    with open(target_file, "wb") as f_out:
+                        shutil.copyfileobj(source, f_out)
+
+        if os.path.exists(zip_dest):
+            os.remove(zip_dest)
+
+        save_tool_config(ffmpeg_dir=target_dir)
+
+        with _tool_lock:
+            _active_downloads["ffmpeg"] = {
+                "status": "completed",
+                "percent": 100.0,
+                "message": "FFmpeg downloaded and installed successfully!",
+                "target_dir": target_dir,
+                "error": None
+            }
+        if progress_callback:
+            progress_callback(100.0, "FFmpeg installed successfully.")
+        return target_dir
+
+    except Exception as e:
+        with _tool_lock:
+            _active_downloads["ffmpeg"] = {
+                "status": "error",
+                "percent": 0.0,
+                "message": f"FFmpeg download failed: {str(e)}",
+                "error": str(e)
+            }
+        if progress_callback:
+            progress_callback(0.0, f"FFmpeg install error: {str(e)}")
+        raise
+
+def run_easy_setup(
+    model_size: str = "base.en",
+    ffmpeg_dir: Optional[str] = None,
+    whisper_models_dir: Optional[str] = None,
+    progress_callback: Optional[Callable[[float, str], None]] = None
+) -> Dict[str, Any]:
+    """
+    One-Click Easy Setup button logic:
+    1. Sets and verifies custom storage paths if provided.
+    2. Ensures FFmpeg is installed and accessible.
+    3. Ensures the requested Whisper model is downloaded and ready.
+    """
+    with _tool_lock:
+        _active_downloads["easy_setup"] = {
+            "status": "running",
+            "percent": 5.0,
+            "message": "Initializing Easy Setup...",
+            "error": None
+        }
+
+    # Save paths if provided
+    save_tool_config(ffmpeg_dir=ffmpeg_dir, whisper_models_dir=whisper_models_dir)
+
+    try:
+        # Step 1: Check / Setup FFmpeg (0% - 45%)
+        if progress_callback:
+            progress_callback(10.0, "Checking FFmpeg installation...")
+
+        ffmpeg_info = check_ffmpeg_status()
+        if not ffmpeg_info["installed"]:
+            target_ff_dir = ffmpeg_dir or os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg"))
+            if progress_callback:
+                progress_callback(20.0, f"Installing FFmpeg to {target_ff_dir}...")
+            download_and_install_ffmpeg(target_ff_dir, progress_callback=lambda p, m: progress_callback(10.0 + p * 0.35, m) if progress_callback else None)
+            ffmpeg_info = check_ffmpeg_status()
+
+        if not ffmpeg_info["installed"]:
+            raise RuntimeError("FFmpeg could not be configured.")
+
+        # Step 2: Check / Setup Whisper model (45% - 95%)
+        if progress_callback:
+            progress_callback(50.0, f"Checking Whisper model '{model_size}'...")
+
+        model_info = check_whisper_model_status(model_size)
+        if not model_info["installed"]:
+            if progress_callback:
+                progress_callback(55.0, f"Downloading Whisper model '{model_size}'...")
+            download_whisper_model(
+                model_size,
+                storage_dir=whisper_models_dir,
+                progress_callback=lambda p, m: progress_callback(50.0 + p * 0.45, m) if progress_callback else None
+            )
+            model_info = check_whisper_model_status(model_size)
+
+        with _tool_lock:
+            _active_downloads["easy_setup"] = {
+                "status": "completed",
+                "percent": 100.0,
+                "message": "All required tools (FFmpeg & Whisper) are installed and ready!",
+                "error": None
+            }
+
+        if progress_callback:
+            progress_callback(100.0, "Easy Setup completed successfully!")
+
+        return {
+            "success": True,
+            "ffmpeg": ffmpeg_info,
+            "model": model_info,
+            "message": "Setup complete! Ready for video clipping and transcription."
+        }
+
+    except Exception as e:
+        with _tool_lock:
+            _active_downloads["easy_setup"] = {
+                "status": "error",
+                "percent": 0.0,
+                "message": f"Easy setup failed: {str(e)}",
+                "error": str(e)
+            }
+        if progress_callback:
+            progress_callback(0.0, f"Setup error: {str(e)}")
+        raise
+
+def get_download_status(task_name: str) -> Dict[str, Any]:
+    """Retrieves current status for a given task (whisper, ffmpeg, easy_setup)."""
+    with _tool_lock:
+        return dict(_active_downloads.get(task_name, {"status": "idle", "percent": 0.0, "message": "Idle"}))

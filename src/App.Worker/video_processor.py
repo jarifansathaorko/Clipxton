@@ -84,7 +84,7 @@ def detect_hardware_acceleration() -> Dict[str, Any]:
 
 def ms_to_srt_time(ms: int) -> str:
     """Converts milliseconds to SRT timecode: HH:MM:SS,mmm"""
-    total_sec = ms / 1000.0
+    total_sec = max(0, ms) / 1000.0
     h = int(total_sec // 3600)
     m = int((total_sec % 3600) // 60)
     s = int(total_sec % 60)
@@ -93,7 +93,7 @@ def ms_to_srt_time(ms: int) -> str:
 
 def ms_to_ass_time(ms: int) -> str:
     """Converts milliseconds to ASS timecode: H:MM:SS.cc"""
-    total_sec = ms / 1000.0
+    total_sec = max(0, ms) / 1000.0
     h = int(total_sec // 3600)
     m = int((total_sec % 3600) // 60)
     s = int(total_sec % 60)
@@ -117,33 +117,60 @@ def generate_srt_file(
 ) -> str:
     """
     Generates a synchronized SRT subtitle file with timestamps relative to clip start.
+    Uses binary search for O(log N) entry point into segments.
     """
     clip_start_ms = clip.start_ms
     clip_end_ms = clip.end_ms
     clip_duration_ms = clip_end_ms - clip_start_ms
 
+    # If user provided a custom subtitle override, respect it
+    if clip.custom_subtitle_text and clip.custom_subtitle_text.strip():
+        clean_text = clip.custom_subtitle_text.strip()
+        lines = [
+            "1",
+            f"{ms_to_srt_time(0)} --> {ms_to_srt_time(clip_duration_ms)}",
+            clean_text,
+            ""
+        ]
+        with open(output_srt_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        return output_srt_path
+
     lines = []
     idx = 1
+    segments = transcript.segments
 
-    for seg in transcript.segments:
-        if seg.end_ms <= clip_start_ms or seg.start_ms >= clip_end_ms:
-            continue
+    if segments:
+        import bisect
+        pos = bisect.bisect_left(segments, clip_start_ms, key=lambda s: s.start_ms)
+        start_idx = max(0, pos - 1)
+        while start_idx > 0 and segments[start_idx].end_ms > clip_start_ms:
+            start_idx -= 1
 
-        rel_start = max(0, seg.start_ms - clip_start_ms)
-        rel_end = min(clip_duration_ms, seg.end_ms - clip_start_ms)
+        for i in range(start_idx, len(segments)):
+            seg = segments[i]
+            if seg.start_ms >= clip_end_ms:
+                # Chronologically sorted: break immediately, O(log N + K) complexity
+                break
 
-        if rel_end <= rel_start:
-            continue
+            if seg.end_ms <= clip_start_ms:
+                continue
 
-        text = seg.text.strip()
-        if not text:
-            continue
+            rel_start = max(0, seg.start_ms - clip_start_ms)
+            rel_end = min(clip_duration_ms, seg.end_ms - clip_start_ms)
 
-        lines.append(str(idx))
-        lines.append(f"{ms_to_srt_time(rel_start)} --> {ms_to_srt_time(rel_end)}")
-        lines.append(text)
-        lines.append("")
-        idx += 1
+            if rel_end <= rel_start:
+                continue
+
+            text = seg.text.strip()
+            if not text:
+                continue
+
+            lines.append(str(idx))
+            lines.append(f"{ms_to_srt_time(rel_start)} --> {ms_to_srt_time(rel_end)}")
+            lines.append(text)
+            lines.append("")
+            idx += 1
 
     with open(output_srt_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
@@ -161,6 +188,7 @@ def generate_ass_file(
     """
     Generates an Advanced SubStation Alpha (.ass) subtitle file with
     custom styling, safe margins, and optional word-by-word karaoke highlighting.
+    Uses binary search for O(log N) entry point into segments.
     """
     clip_start_ms = clip.start_ms
     clip_end_ms = clip.end_ms
@@ -181,6 +209,9 @@ def generate_ass_file(
         alignment = "8"
         margin_v = 100
 
+    border_style = "3" if style_cfg.preset == "boxed_badge" else "1"
+    back_colour = "&H80000000&" if style_cfg.preset == "boxed_badge" else "&H80000000&"
+
     header = f"""[Script Info]
 Title: AI Clipper Subtitles
 ScriptType: v4.00+
@@ -192,7 +223,7 @@ PlayResY: {target_height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{style_cfg.font_family},{font_size},{pri_color},{sec_color},{outline_color},&H80000000&,-1,0,0,0,100,100,0,0,1,{style_cfg.stroke_width},2,{alignment},30,30,{margin_v},1
+Style: Default,{style_cfg.font_family},{font_size},{pri_color},{sec_color},{outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{style_cfg.stroke_width},2,{alignment},30,30,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -200,31 +231,62 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     events = []
 
-    for seg in transcript.segments:
-        if seg.end_ms <= clip_start_ms or seg.start_ms >= clip_end_ms:
-            continue
+    # If user provided a custom subtitle override, respect it directly
+    if clip.custom_subtitle_text and clip.custom_subtitle_text.strip():
+        clean_text = clip.custom_subtitle_text.strip().replace("{", "(").replace("}", ")").replace("\\", "/")
+        start_str = ms_to_ass_time(0)
+        end_str = ms_to_ass_time(clip_duration_ms)
+        events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{clean_text}")
+        content = header + "\n".join(events) + "\n"
+        with open(output_ass_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return output_ass_path
 
-        rel_start = max(0, seg.start_ms - clip_start_ms)
-        rel_end = min(clip_duration_ms, seg.end_ms - clip_start_ms)
+    segments = transcript.segments
 
-        if rel_end <= rel_start:
-            continue
+    if segments:
+        import bisect
+        pos = bisect.bisect_left(segments, clip_start_ms, key=lambda s: s.start_ms)
+        start_idx = max(0, pos - 1)
+        while start_idx > 0 and segments[start_idx].end_ms > clip_start_ms:
+            start_idx -= 1
 
-        start_str = ms_to_ass_time(rel_start)
-        end_str = ms_to_ass_time(rel_end)
+        for i in range(start_idx, len(segments)):
+            seg = segments[i]
+            if seg.start_ms >= clip_end_ms:
+                # Chronologically sorted: break immediately, O(log N + K) complexity
+                break
 
-        if style_cfg.karaoke_effect and seg.words:
-            dialogue_parts = []
-            for w in seg.words:
-                w_start = max(0, w.start_ms - clip_start_ms)
-                w_end = min(clip_duration_ms, w.end_ms - clip_start_ms)
-                w_dur_cs = max(1, int((w_end - w_start) / 10))
-                dialogue_parts.append(f"{{\\k{w_dur_cs}}}{w.word}")
-            formatted_text = " ".join(dialogue_parts)
-        else:
-            formatted_text = seg.text.strip()
+            if seg.end_ms <= clip_start_ms:
+                continue
 
-        events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{formatted_text}")
+            rel_start = max(0, seg.start_ms - clip_start_ms)
+            rel_end = min(clip_duration_ms, seg.end_ms - clip_start_ms)
+
+            if rel_end <= rel_start:
+                continue
+
+            start_str = ms_to_ass_time(rel_start)
+            end_str = ms_to_ass_time(rel_end)
+
+            if style_cfg.karaoke_effect and seg.words:
+                dialogue_parts = []
+                for w in seg.words:
+                    # Skip words completely outside the clip boundaries
+                    if w.end_ms <= clip_start_ms or w.start_ms >= clip_end_ms:
+                        continue
+                    w_start = max(0, w.start_ms - clip_start_ms)
+                    w_end = min(clip_duration_ms, w.end_ms - clip_start_ms)
+                    w_dur_cs = max(1, int((w_end - w_start) / 10))
+                    # Sanitize special ASS formatting characters
+                    clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
+                    dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
+                formatted_text = " ".join(dialogue_parts)
+            else:
+                formatted_text = seg.text.strip().replace("{", "(").replace("}", ")").replace("\\", "/")
+
+            if formatted_text:
+                events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{formatted_text}")
 
     content = header + "\n".join(events) + "\n"
     with open(output_ass_path, "w", encoding="utf-8") as f:
@@ -232,12 +294,153 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     return output_ass_path
 
-def sanitize_path_for_ffmpeg(path: str) -> str:
-    """Escapes backslashes and colons for FFmpeg filter arguments."""
-    abs_path = os.path.abspath(path)
-    res = abs_path.replace("\\", "/")
-    res = res.replace(":", "\\:")
-    return res
+def compute_crop_filter(
+    src_w: int,
+    src_h: int,
+    target_aspect: str,
+    crop_x_percent: float,
+    resolution_preset: str
+) -> tuple[str, int, int]:
+    """
+    Computes mathematically robust crop & scale filter chains for ANY source aspect ratio.
+    Ensures dimensions and offsets are strictly even numbers and clamped to source bounds.
+    """
+    # Clamp crop percentage strictly between 0.0 and 1.0
+    crop_x_percent = max(0.0, min(1.0, float(crop_x_percent)))
+
+    # Force even input dimensions
+    src_w = (src_w // 2) * 2
+    src_h = (src_h // 2) * 2
+
+    if target_aspect == "9:16":
+        if resolution_preset == "1080p":
+            target_w, target_h = 1080, 1920
+        elif resolution_preset == "720p":
+            target_w, target_h = 720, 1280
+        else:
+            target_h = (src_h // 2) * 2
+            target_w = int(target_h * 9.0 / 16.0)
+            target_w = (target_w // 2) * 2
+        aspect_ratio_num = 9.0 / 16.0
+
+        ideal_crop_w = src_h * aspect_ratio_num
+        if ideal_crop_w <= src_w:
+            # Standard: source is wider than 9:16 (e.g. 16:9 landscape)
+            crop_w = int(ideal_crop_w)
+            crop_w = (crop_w // 2) * 2
+            crop_h = src_h
+            max_offset = max(0, src_w - crop_w)
+            offset_x = int(max_offset * crop_x_percent)
+            offset_x = min(max_offset, (offset_x // 2) * 2)
+            offset_x = max(0, offset_x)
+            offset_y = 0
+        else:
+            # Source is narrower than 9:16 (e.g. 9:19.5 smartphone video)
+            crop_w = src_w
+            crop_h = int(src_w / aspect_ratio_num)
+            crop_h = min(src_h, (crop_h // 2) * 2)
+            offset_x = 0
+            offset_y = max(0, (src_h - crop_h) // 2)
+            offset_y = (offset_y // 2) * 2
+
+        filter_str = f"crop={crop_w}:{crop_h}:{offset_x}:{offset_y},scale={target_w}:{target_h},setsar=1"
+        return filter_str, target_w, target_h
+
+    elif target_aspect == "1:1":
+        if resolution_preset == "1080p":
+            target_w, target_h = 1080, 1080
+        elif resolution_preset == "720p":
+            target_w, target_h = 720, 720
+        else:
+            side = min(src_w, src_h)
+            target_w = (side // 2) * 2
+            target_h = target_w
+
+        side = min(src_w, src_h)
+        side = (side // 2) * 2
+
+        if src_w >= src_h:
+            max_offset = max(0, src_w - side)
+            offset_x = int(max_offset * crop_x_percent)
+            offset_x = min(max_offset, (offset_x // 2) * 2)
+            offset_x = max(0, offset_x)
+            offset_y = 0
+        else:
+            offset_x = 0
+            offset_y = max(0, (src_h - side) // 2)
+            offset_y = (offset_y // 2) * 2
+
+        filter_str = f"crop={side}:{side}:{offset_x}:{offset_y},scale={target_w}:{target_h},setsar=1"
+        return filter_str, target_w, target_h
+
+    elif target_aspect == "4:5":
+        if resolution_preset == "1080p":
+            target_w, target_h = 1080, 1350
+        elif resolution_preset == "720p":
+            target_w, target_h = 720, 900
+        else:
+            target_h = (src_h // 2) * 2
+            target_w = int(target_h * 4.0 / 5.0)
+            target_w = (target_w // 2) * 2
+
+        aspect_ratio_num = 4.0 / 5.0
+        ideal_crop_w = src_h * aspect_ratio_num
+        if ideal_crop_w <= src_w:
+            crop_w = int(ideal_crop_w)
+            crop_w = (crop_w // 2) * 2
+            crop_h = src_h
+            max_offset = max(0, src_w - crop_w)
+            offset_x = int(max_offset * crop_x_percent)
+            offset_x = min(max_offset, (offset_x // 2) * 2)
+            offset_x = max(0, offset_x)
+            offset_y = 0
+        else:
+            crop_w = src_w
+            crop_h = int(src_w / aspect_ratio_num)
+            crop_h = min(src_h, (crop_h // 2) * 2)
+            offset_x = 0
+            offset_y = max(0, (src_h - crop_h) // 2)
+            offset_y = (offset_y // 2) * 2
+
+        filter_str = f"crop={crop_w}:{crop_h}:{offset_x}:{offset_y},scale={target_w}:{target_h},setsar=1"
+        return filter_str, target_w, target_h
+
+    else:
+        # 16:9 Landscape
+        if resolution_preset == "1080p":
+            target_w, target_h = 1920, 1080
+        elif resolution_preset == "720p":
+            target_w, target_h = 1280, 720
+        else:
+            target_w = (src_w // 2) * 2
+            target_h = int(target_w * 9.0 / 16.0)
+            target_h = (target_h // 2) * 2
+
+        aspect_ratio_num = 16.0 / 9.0
+
+        ideal_crop_h = src_w / aspect_ratio_num
+        if ideal_crop_h <= src_h:
+            # Source is taller than 16:9 (e.g. 4:3 or 1:1)
+            crop_w = src_w
+            crop_h = int(ideal_crop_h)
+            crop_h = (crop_h // 2) * 2
+            offset_x = 0
+            offset_y = max(0, (src_h - crop_h) // 2)
+            offset_y = (offset_y // 2) * 2
+            filter_str = f"crop={crop_w}:{crop_h}:{offset_x}:{offset_y},scale={target_w}:{target_h},setsar=1"
+        else:
+            # Source is wider than 16:9 (e.g. 21:9 ultrawide)
+            crop_w = int(src_h * aspect_ratio_num)
+            crop_w = (crop_w // 2) * 2
+            crop_h = src_h
+            max_offset = max(0, src_w - crop_w)
+            offset_x = int(max_offset * crop_x_percent)
+            offset_x = min(max_offset, (offset_x // 2) * 2)
+            offset_x = max(0, offset_x)
+            offset_y = 0
+            filter_str = f"crop={crop_w}:{crop_h}:{offset_x}:{offset_y},scale={target_w}:{target_h},setsar=1"
+
+        return filter_str, target_w, target_h
 
 def export_clip(
     source_media: MediaMetadata,
@@ -256,8 +459,18 @@ def export_clip(
     title_slug = re.sub(r"[^\w\s-]", "", clip.title).strip().replace(" ", "_")[:35]
     if not title_slug:
         title_slug = "clip"
-    output_filename = f"{clip.id}_{title_slug}.mp4"
+    # Clip IDs originate in editable project files and must never become paths or
+    # FFmpeg filter syntax. Keep a readable, filesystem-safe identifier.
+    clip_id_slug = re.sub(r"[^A-Za-z0-9_-]", "_", str(clip.id)).strip("_")[:80] or "clip"
+    output_filename = f"{clip_id_slug}_{title_slug}.mp4"
     output_path = os.path.join(output_dir, output_filename)
+
+    # Preserve previous exports instead of silently replacing them.
+    suffix = 2
+    while os.path.exists(output_path):
+        output_filename = f"{clip_id_slug}_{title_slug}_{suffix}.mp4"
+        output_path = os.path.join(output_dir, output_filename)
+        suffix += 1
 
     start_sec = clip.start_ms / 1000.0
     end_sec = clip.end_ms / 1000.0
@@ -288,54 +501,25 @@ def export_clip(
     elif encoder == "h264_amf":
         encoder_args = ["-quality", "balanced", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24"]
 
-    src_w = source_media.width
-    src_h = source_media.height
-    aspect_ratio = settings.aspect_ratio
     crop_x_percent = clip.crop_x_percent if clip.crop_x_percent is not None else settings.crop_x_percent
+    base_filter, target_w, target_h = compute_crop_filter(
+        source_media.width,
+        source_media.height,
+        settings.aspect_ratio,
+        crop_x_percent,
+        settings.resolution
+    )
 
-    filter_chains = []
-    target_w = 1080
-    target_h = 1920
-
-    if aspect_ratio == "9:16":
-        crop_w = int(src_h * 9.0 / 16.0)
-        crop_w = (crop_w // 2) * 2
-        crop_h = (src_h // 2) * 2
-        max_offset = max(0, src_w - crop_w)
-        offset_x = int(max_offset * crop_x_percent)
-        offset_x = (offset_x // 2) * 2
-
-        filter_chains.append(f"crop={crop_w}:{crop_h}:{offset_x}:0")
-        target_w = 1080 if settings.resolution == "1080p" else 720
-        target_h = 1920 if settings.resolution == "1080p" else 1280
-        filter_chains.append(f"scale={target_w}:{target_h}")
-
-    elif aspect_ratio == "1:1":
-        side = min(src_w, src_h)
-        side = (side // 2) * 2
-        max_offset = max(0, src_w - side)
-        offset_x = int(max_offset * crop_x_percent)
-        offset_x = (offset_x // 2) * 2
-
-        filter_chains.append(f"crop={side}:{side}:{offset_x}:0")
-        target_w = 1080 if settings.resolution == "1080p" else 720
-        target_h = target_w
-        filter_chains.append(f"scale={target_w}:{target_h}")
-
-    else:
-        target_w = 1920 if settings.resolution == "1080p" else 1280
-        target_h = 1080 if settings.resolution == "1080p" else 720
-        filter_chains.append(f"scale={target_w}:{target_h}")
-
+    filter_chains = [base_filter]
     ass_filename = None
-    srt_path = None
 
     if settings.subtitle_style.export_srt:
-        srt_path = os.path.join(output_dir, f"{clip.id}_{title_slug}.srt")
+        output_stem = os.path.splitext(output_filename)[0]
+        srt_path = os.path.join(output_dir, f"{output_stem}.srt")
         generate_srt_file(clip, transcript, srt_path)
 
     if settings.subtitle_style.burn_in:
-        ass_filename = f"{clip.id}_temp.ass"
+        ass_filename = f"{clip_id_slug}_temp.ass"
         ass_path = os.path.join(output_dir, ass_filename)
         generate_ass_file(clip, transcript, settings.subtitle_style, ass_path, target_w, target_h)
         filter_chains.append(f"subtitles={ass_filename}")
@@ -358,6 +542,7 @@ def export_clip(
     cmd.extend([
         "-c:a", "aac",
         "-b:a", "192k",
+        "-ac", "2",
         "-ar", "48000",
         "-movflags", "+faststart",
         output_filename
@@ -368,20 +553,21 @@ def export_clip(
         startupinfo = subprocess.STARTUPINFO()
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 
-    proc = subprocess.run(
-        cmd,
-        cwd=output_dir,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        startupinfo=startupinfo,
-        check=False
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=output_dir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            startupinfo=startupinfo,
+            check=False
+        )
 
-    if proc.returncode != 0:
-        if encoder != "libx264":
+        # Fallback to CPU if hardware encoder fails
+        if proc.returncode != 0 and encoder != "libx264":
             if progress_callback:
                 progress_callback(30.0, f"{encoder} failed, falling back to CPU encoder (libx264)...")
             cmd_fallback = [
@@ -396,6 +582,7 @@ def export_clip(
                 "-crf", "22",
                 "-c:a", "aac",
                 "-b:a", "192k",
+                "-ac", "2",
                 "-ar", "48000",
                 "-movflags", "+faststart",
                 output_filename
@@ -411,15 +598,15 @@ def export_clip(
                 startupinfo=startupinfo,
                 check=False
             )
-
-    # Clean up temporary subtitle file AFTER all encode attempts
-    if ass_filename:
-        temp_ass_path = os.path.join(output_dir, ass_filename)
-        if os.path.exists(temp_ass_path):
-            try:
-                os.remove(temp_ass_path)
-            except OSError:
-                pass
+    finally:
+        # Guarantee cleanup of temporary subtitle file in all exit paths
+        if ass_filename:
+            temp_ass_path = os.path.join(output_dir, ass_filename)
+            if os.path.exists(temp_ass_path):
+                try:
+                    os.remove(temp_ass_path)
+                except OSError:
+                    pass
 
     if proc.returncode != 0 or not os.path.exists(output_path):
         err_msg = proc.stderr.strip() or "Unknown FFmpeg export error"

@@ -4,7 +4,8 @@
   "description": "AI-Powered Video Clipper Desktop Application",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node -c main.js && node -c preload.js && node -c renderer.js"
   },
   "keywords": [
     "ai",
@@ -17,6 +18,6 @@
   "author": "Antigravity Engineering",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^40.8.0"
+    "electron": "^45.0.0"
   }
 }

@@ -13,11 +13,7 @@ if not exist "bin\ffmpeg\ffmpeg.exe" (
     powershell -ExecutionPolicy Bypass -File .\tools\download_ffmpeg.ps1
 )
 
-REM Start background worker
-echo Launching AI Clipper Python Worker...
-start /B "" ".\.venv\Scripts\python.exe" "src\App.Worker\worker_server.py" 8765
-
-REM Launch Electron Desktop UI
+REM Launch Electron Desktop UI (Worker is auto-managed)
 echo Launching AI Clipper Desktop UI...
 cd src\App.UI
-npm start
+call npm start

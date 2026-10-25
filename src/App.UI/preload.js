@@ -1,9 +1,22 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  // Safe path extraction for drag-and-drop in modern Chromium/Electron
+  getPathForFile: (file) => {
+    try {
+      if (webUtils && typeof webUtils.getPathForFile === 'function') {
+        return webUtils.getPathForFile(file);
+      }
+    } catch (err) {
+      console.warn('webUtils.getPathForFile error:', err);
+    }
+    return file ? (file.path || '') : '';
+  },
+
   // Native dialogs
   openVideoFile: () => ipcRenderer.invoke('dialog:openVideo'),
   selectOutputDirectory: () => ipcRenderer.invoke('dialog:selectDirectory'),
+  selectDirectoryWithTitle: (title) => ipcRenderer.invoke('dialog:selectDirectoryWithTitle', title),
   openFolder: (dirPath) => ipcRenderer.invoke('app:openFolder', dirPath),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
 
@@ -11,6 +24,15 @@ contextBridge.exposeInMainWorld('api', {
   getWorkerHealth: () => ipcRenderer.invoke('worker:health'),
   probeMedia: (filePath) => ipcRenderer.invoke('worker:probe', filePath),
   transcribeMedia: (options) => ipcRenderer.invoke('worker:transcribe', options),
+  getTranscriptionStatus: () => ipcRenderer.invoke('worker:transcribeStatus'),
+  getToolsStatus: () => ipcRenderer.invoke('worker:toolsStatus'),
+  setToolsPaths: (paths) => ipcRenderer.invoke('worker:toolsSetPaths', paths),
+  downloadWhisperModel: (opts) => ipcRenderer.invoke('worker:downloadModel', opts),
+  getDownloadModelStatus: () => ipcRenderer.invoke('worker:downloadModelStatus'),
+  downloadFFmpeg: (opts) => ipcRenderer.invoke('worker:downloadFFmpeg', opts),
+  getDownloadFFmpegStatus: () => ipcRenderer.invoke('worker:downloadFFmpegStatus'),
+  runEasySetup: (opts) => ipcRenderer.invoke('worker:easySetup', opts),
+  getEasySetupStatus: () => ipcRenderer.invoke('worker:easySetupStatus'),
   getManualHandoffPacket: (options) => ipcRenderer.invoke('worker:manualPacket', options),
   validateAIResponse: (options) => ipcRenderer.invoke('worker:validateAI', options),
   generateWithAPI: (options) => ipcRenderer.invoke('worker:generateAPI', options),
@@ -18,7 +40,10 @@ contextBridge.exposeInMainWorld('api', {
   saveProject: (manifest, transcript) => ipcRenderer.invoke('worker:saveProject', { manifest, transcript }),
   loadProject: (projectId) => ipcRenderer.invoke('worker:loadProject', projectId),
   listProjects: () => ipcRenderer.invoke('worker:listProjects'),
-  relinkMedia: (projectId, newPath) => ipcRenderer.invoke('worker:relinkMedia', { projectId, newPath }),
+  relinkMedia: (projectId, newPath) => ipcRenderer.invoke('worker:relinkMedia', {
+    project_id: projectId,
+    new_media_path: newPath
+  }),
   getCaptionPresets: () => ipcRenderer.invoke('worker:captionPresets'),
   getPromptTemplates: () => ipcRenderer.invoke('worker:promptTemplates')
 });
