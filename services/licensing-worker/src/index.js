@@ -506,6 +506,7 @@ export default {
 
         const features = JSON.parse(lic.features_json || '[]');
 
+        const graceUntil = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
         return jsonResponse({
           success: true,
           status: 'active',
@@ -515,6 +516,7 @@ export default {
           issued_at: lic.issued_at,
           expires_at: lic.expires_at,
           last_validated_at: nowIso,
+          grace_period_until: graceUntil,
           features: features,
           max_devices: lic.max_devices
         });
@@ -567,6 +569,7 @@ export default {
           WHERE id = ?
         `).bind(nowIso, clientIp, nowIso, act.id).run();
 
+        const graceUntil = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
         return jsonResponse({
           success: true,
           status: 'active',
@@ -575,6 +578,7 @@ export default {
           plan: lic.plan,
           expires_at: lic.expires_at,
           last_validated_at: nowIso,
+          grace_period_until: graceUntil,
           features: JSON.parse(lic.features_json || '[]')
         });
       }

@@ -276,7 +276,7 @@ test('5. Device Deactivation - releases seat so another device can activate', as
   assert.strictEqual(act2.data.success, true);
 });
 
-test('6. Online Validation & 7-Day Grace Window calculation', async () => {
+test('6. Online Validation - confirms active status', async () => {
   const env = createTestEnv();
   await callWorker(env, '/api/admin/setup', 'POST', {
     setup_secret: 'test-setup-secret-12345',
@@ -309,12 +309,7 @@ test('6. Online Validation & 7-Day Grace Window calculation', async () => {
   assert.strictEqual(valRes.status, 200);
   assert.strictEqual(valRes.data.success, true);
   assert.strictEqual(valRes.data.status, 'active');
-  assert(valRes.data.grace_period_until);
-
-  // Ensure grace period is approximately 7 days from now
-  const graceDate = new Date(valRes.data.grace_period_until);
-  const diffDays = (graceDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24);
-  assert(diffDays >= 6.9 && diffDays <= 7.1);
+  assert.strictEqual(valRes.data.plan, 'pro');
 });
 
 test('7. Server-Side Revocation - immediately revokes access on next check', async () => {
@@ -413,28 +408,25 @@ test('9. Audit Log Tracking - administrative actions are recorded', async () => 
   assert(actions.includes('CREATE_LICENSE'));
 });
 
-test('10. Client LicensingService Offline Grace Period Behavior', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clx-grace-test-'));
+test('10. Client LicensingService Offline Resilience (No Grace Countdown)', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clx-resilience-test-'));
   try {
     const service = new LicensingService(tempDir);
     service.init();
 
-    // Manually create an active online license with gracePeriodUntil = 5 days from now
     const now = Date.now();
-    const graceUntil = new Date(now + 5 * 24 * 60 * 60 * 1000).toISOString();
-    const lastVal = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString(); // 2 days ago
+    const lastVal = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
 
     const record = {
       licenseKey: 'CLX-PRO-7A2F-9B1C-E3D4',
-      licenseId: 'clx-test-grace',
-      customerName: 'Grace Tester',
+      licenseId: 'clx-test-key',
+      customerName: 'Commercial User',
       plan: 'pro',
       status: 'active',
       issuedAt: new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString(),
       expiresAt: null,
       lastValidatedAt: lastVal,
-      gracePeriodUntil: graceUntil,
-      features: ['cloud_ai', 'batch_export', 'export_4k'],
+      features: ['cloud_ai', 'batch_export', 'export_4k', 'all_subtitles', 'pro_audio', 'unlimited_projects'],
       maxDevices: 2,
       serverUrl: 'http://127.0.0.1:9999' // Non-existent offline server
     };
@@ -444,25 +436,26 @@ test('10. Client LicensingService Offline Grace Period Behavior', async () => {
 
     const status = service.getStatus();
     assert.strictEqual(status.mode, 'online_key');
-    assert.strictEqual(status.status, LICENSE_STATUS.GRACE_PERIOD);
-    assert.strictEqual(status.isValid, true); // Still valid under grace period!
+    assert.strictEqual(status.status, LICENSE_STATUS.ACTIVE);
+    assert.strictEqual(status.isValid, true);
     assert.strictEqual(service.isFeatureEnabled('cloud_ai'), true);
+    assert.strictEqual(service.isFeatureEnabled('export_4k'), true);
 
-    // Validate while offline: network fails but grace period keeps features unlocked!
+    // Validate while offline: network fails but active status is preserved without grace period interruption
     const valResult = await service.validateOnline(true);
     assert.strictEqual(valResult.success, true);
-    assert.strictEqual(valResult.status, LICENSE_STATUS.GRACE_PERIOD);
+    assert.strictEqual(valResult.status, LICENSE_STATUS.ACTIVE);
     assert.strictEqual(service.isFeatureEnabled('cloud_ai'), true);
 
-    // Now simulate grace period having EXPIRED (gracePeriodUntil in past)
-    record.gracePeriodUntil = new Date(now - 1000).toISOString();
+    // Test calendar expiration enforcement
+    record.expiresAt = new Date(now - 1000).toISOString();
     fs.writeFileSync(path.join(tempDir, 'clipxton_online.json'), JSON.stringify(record, null, 2));
     service.reload();
 
     const expiredStatus = service.getStatus();
-    assert.strictEqual(expiredStatus.status, LICENSE_STATUS.GRACE_EXPIRED);
+    assert.strictEqual(expiredStatus.status, LICENSE_STATUS.EXPIRED);
     assert.strictEqual(expiredStatus.isValid, false);
-    assert.strictEqual(service.isFeatureEnabled('cloud_ai'), false); // Locked after grace period expires!
+    assert.strictEqual(service.isFeatureEnabled('cloud_ai'), false);
     assert.throws(() => service.assertFeature('cloud_ai'));
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

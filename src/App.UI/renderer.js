@@ -446,6 +446,57 @@ function setupEventListeners() {
     btnDeactivateDevice.addEventListener('click', handleDeactivateDevice);
   }
 
+  // Startup Activation Screen Event Listeners
+  const formStartupLicense = document.getElementById('form-startup-license');
+  if (formStartupLicense) {
+    formStartupLicense.addEventListener('submit', handleStartupActivate);
+  }
+
+  const btnStartupImportFile = document.getElementById('btn-startup-import-file');
+  if (btnStartupImportFile) {
+    btnStartupImportFile.addEventListener('click', (e) => {
+      e.preventDefault();
+      handleStartupImportFile();
+    });
+  }
+
+  const btnStartupPasteToggle = document.getElementById('btn-startup-paste-toggle');
+  const startupPasteBox = document.getElementById('startup-paste-box');
+  if (btnStartupPasteToggle && startupPasteBox) {
+    btnStartupPasteToggle.addEventListener('click', (e) => {
+      e.preventDefault();
+      startupPasteBox.style.display = startupPasteBox.style.display === 'none' ? 'block' : 'none';
+    });
+  }
+
+  const btnCancelStartupPaste = document.getElementById('btn-cancel-startup-paste');
+  if (btnCancelStartupPaste && startupPasteBox) {
+    btnCancelStartupPaste.addEventListener('click', (e) => {
+      e.preventDefault();
+      startupPasteBox.style.display = 'none';
+      const input = document.getElementById('startup-raw-license-input');
+      if (input) input.value = '';
+    });
+  }
+
+  const btnSubmitStartupPaste = document.getElementById('btn-submit-startup-paste');
+  if (btnSubmitStartupPaste) {
+    btnSubmitStartupPaste.addEventListener('click', (e) => {
+      e.preventDefault();
+      handleStartupSubmitPaste();
+    });
+  }
+
+  const btnStartupQuit = document.getElementById('btn-startup-quit');
+  if (btnStartupQuit) {
+    btnStartupQuit.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (window.api && window.api.quitApp) {
+        window.api.quitApp();
+      }
+    });
+  }
+
 
   // Video browse & dropzone
   const btnBrowse = document.getElementById('btn-browse-video');
@@ -2246,6 +2297,145 @@ async function handleOpenFFmpegFolder() {
   }
 }
 
+// ==================== STARTUP LICENSE ACTIVATION SCREEN ====================
+function showStartupLicenseScreen(alertMessage = null, alertType = 'danger') {
+  const overlay = document.getElementById('startup-license-overlay');
+  if (!overlay) return;
+  overlay.style.display = 'flex';
+
+  const alertBox = document.getElementById('startup-license-alert');
+  if (alertBox) {
+    if (alertMessage) {
+      alertBox.textContent = alertMessage;
+      alertBox.className = 'startup-alert-box ' + alertType;
+      alertBox.style.display = 'block';
+    } else {
+      alertBox.style.display = 'none';
+    }
+  }
+
+  const devSpan = document.getElementById('startup-device-info');
+  if (devSpan && state.license && state.license.deviceId) {
+    devSpan.textContent = 'Device ID: ' + state.license.deviceId.substring(0, 16) + '...';
+  }
+}
+
+function hideStartupLicenseScreen() {
+  const overlay = document.getElementById('startup-license-overlay');
+  if (overlay) {
+    overlay.style.display = 'none';
+  }
+}
+
+async function handleStartupActivate(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById('startup-key-input');
+  const btn = document.getElementById('btn-startup-activate');
+  const alertBox = document.getElementById('startup-license-alert');
+
+  if (!input || !input.value.trim()) {
+    if (alertBox) {
+      alertBox.textContent = 'Please enter a valid Clipxton commercial license key.';
+      alertBox.className = 'startup-alert-box danger';
+      alertBox.style.display = 'block';
+    }
+    return;
+  }
+
+  const key = input.value.trim();
+  const originalBtnText = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span>Activating Key...</span>';
+  }
+  if (alertBox) alertBox.style.display = 'none';
+
+  try {
+    const res = await window.api.activateOnlineKey(key);
+    if (res && res.success) {
+      showToast('License key activated successfully! All features unlocked. 🎉', 'success', 5000);
+      hideStartupLicenseScreen();
+      await loadAndRenderLicense();
+    } else {
+      const err = res ? (res.error || 'Server rejected key') : 'Server communication failed';
+      if (alertBox) {
+        alertBox.textContent = 'Activation Failed: ' + err;
+        alertBox.className = 'startup-alert-box danger';
+        alertBox.style.display = 'block';
+      }
+    }
+  } catch (err) {
+    if (alertBox) {
+      alertBox.textContent = 'Activation Error: ' + err.message;
+      alertBox.className = 'startup-alert-box danger';
+      alertBox.style.display = 'block';
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalBtnText;
+    }
+  }
+}
+
+async function handleStartupImportFile() {
+  const alertBox = document.getElementById('startup-license-alert');
+  try {
+    const res = await window.api.importLicenseFile();
+    if (!res) return;
+    if (res.success) {
+      showToast('Offline license verified! All features unlocked. 🎉', 'success', 5000);
+      hideStartupLicenseScreen();
+      await loadAndRenderLicense();
+    } else {
+      if (alertBox) {
+        alertBox.textContent = 'Offline License Error: ' + (res.error || 'Invalid signature or payload');
+        alertBox.className = 'startup-alert-box danger';
+        alertBox.style.display = 'block';
+      }
+    }
+  } catch (err) {
+    if (alertBox) {
+      alertBox.textContent = 'Import Failed: ' + err.message;
+      alertBox.className = 'startup-alert-box danger';
+      alertBox.style.display = 'block';
+    }
+  }
+}
+
+async function handleStartupSubmitPaste() {
+  const input = document.getElementById('startup-raw-license-input');
+  const alertBox = document.getElementById('startup-license-alert');
+  if (!input || !input.value.trim()) {
+    if (alertBox) {
+      alertBox.textContent = 'Please paste your offline license JSON first.';
+      alertBox.className = 'startup-alert-box danger';
+      alertBox.style.display = 'block';
+    }
+    return;
+  }
+  try {
+    const res = await window.api.importLicense(input.value.trim());
+    if (res.success) {
+      showToast('Offline license activated! All features unlocked. 🎉', 'success', 5000);
+      hideStartupLicenseScreen();
+      await loadAndRenderLicense();
+    } else {
+      if (alertBox) {
+        alertBox.textContent = 'Invalid Offline License: ' + (res.error || 'Signature check failed');
+        alertBox.className = 'startup-alert-box danger';
+        alertBox.style.display = 'block';
+      }
+    }
+  } catch (err) {
+    if (alertBox) {
+      alertBox.textContent = 'Activation Failed: ' + err.message;
+      alertBox.className = 'startup-alert-box danger';
+      alertBox.style.display = 'block';
+    }
+  }
+}
+
 // ==================== HYBRID ONLINE + OFFLINE LICENSING CONTROLLER ====================
 async function loadAndRenderLicense() {
   try {
@@ -2272,15 +2462,9 @@ async function loadAndRenderLicense() {
 
     if (badge) {
       if (license.mode === 'online_key') {
-        if (license.status === 'active') {
+        if (license.status === 'active' && license.isValid) {
           badge.textContent = 'ACTIVE (ONLINE)';
           badge.className = 'score-badge status-badge active';
-        } else if (license.status === 'grace_period') {
-          badge.textContent = 'GRACE PERIOD (' + (license.gracePeriodRemainingDays !== null ? license.gracePeriodRemainingDays : 7) + 'd left)';
-          badge.className = 'score-badge status-badge grace_period';
-        } else if (license.status === 'grace_expired') {
-          badge.textContent = 'GRACE EXPIRED';
-          badge.className = 'score-badge status-badge grace_expired';
         } else if (license.status === 'revoked') {
           badge.textContent = 'REVOKED';
           badge.className = 'score-badge status-badge revoked';
@@ -2288,7 +2472,7 @@ async function loadAndRenderLicense() {
           badge.textContent = 'EXPIRED';
           badge.className = 'score-badge status-badge expired';
         } else {
-          badge.textContent = license.status.toUpperCase();
+          badge.textContent = (license.status || 'UNLICENSED').toUpperCase();
           badge.className = 'score-badge status-badge unlicensed';
         }
       } else if (license.mode === 'offline_file') {
@@ -2300,7 +2484,7 @@ async function loadAndRenderLicense() {
           badge.className = 'score-badge status-badge ' + (license.status || 'invalid');
         }
       } else {
-        badge.textContent = 'FREE COMMUNITY';
+        badge.textContent = 'UNLICENSED';
         badge.className = 'score-badge status-badge unlicensed';
       }
     }
@@ -2332,16 +2516,6 @@ async function loadAndRenderLicense() {
       }
     }
 
-    if (displayGracePeriod) {
-      if (license.mode === 'online_key') {
-        const days = license.gracePeriodRemainingDays !== null ? license.gracePeriodRemainingDays : 7;
-        const untilStr = license.gracePeriodUntil ? new Date(license.gracePeriodUntil).toLocaleDateString() : '';
-        displayGracePeriod.textContent = days + ' day(s) (' + untilStr + ')';
-      } else {
-        displayGracePeriod.textContent = 'N/A (Offline)';
-      }
-    }
-
     if (displayRemaining) {
       if (license.isValid) {
         displayRemaining.textContent = license.daysRemaining !== null ? license.daysRemaining + ' day(s)' : 'Permanent';
@@ -2352,19 +2526,30 @@ async function loadAndRenderLicense() {
 
     // Banner message
     if (bannerText) {
-      if (license.status === 'grace_period') {
-        bannerText.innerHTML = '<strong>Offline Grace Period Active:</strong> Temporary network disconnection detected. Your full license features remain 100% unlocked for another ' + (license.gracePeriodRemainingDays || 7) + ' day(s). Normal project saving, trimming, and exports are completely uninterrupted.';
-      } else if (license.status === 'grace_expired') {
-        bannerText.innerHTML = '<strong>Offline Grace Period Expired:</strong> Unable to connect to the licensing server for over 7 days. Please check your internet connection and click "Check Online Status" to restore full access.';
-      } else if (license.status === 'revoked') {
+      if (license.status === 'revoked') {
         bannerText.innerHTML = '<strong>License Revoked:</strong> This license key was revoked by the software administrator.';
-      } else if (license.mode === 'online_key') {
-        bannerText.innerHTML = '<strong>Online License Active:</strong> Device seat registered. Connected to server with 7-day offline grace period protection.';
-      } else if (license.mode === 'offline_file') {
-        bannerText.innerHTML = '<strong>Air-Gapped Offline License:</strong> Cryptographically verified using embedded Ed25519 public key. No internet connection required.';
+      } else if (license.status === 'expired') {
+        bannerText.innerHTML = '<strong>License Expired:</strong> Your commercial license has expired. Please enter a renewed key to continue.';
+      } else if (license.mode === 'online_key' && license.isValid) {
+        bannerText.innerHTML = '<strong>Online License Active:</strong> Device seat registered. All features unlocked.';
+      } else if (license.mode === 'offline_file' && license.isValid) {
+        bannerText.innerHTML = '<strong>Air-Gapped Offline License:</strong> Cryptographically verified using embedded Ed25519 public key. All features unlocked.';
       } else {
-        bannerText.innerHTML = '<strong>Privacy-First Hybrid Licensing:</strong> License keys are validated online via our serverless Cloudflare D1 backend. Successful validation grants a 7-day offline grace period, ensuring full uninterrupted project access even without internet connectivity.';
+        bannerText.innerHTML = '<strong>Unlicensed:</strong> Please enter a commercial license key to unlock all features.';
       }
+    }
+
+    // Startup Gate Synchronization
+    if (license.isValid) {
+      hideStartupLicenseScreen();
+    } else {
+      let startupMsg = null;
+      if (license.status === 'revoked') {
+        startupMsg = 'Your license key was revoked by the software administrator. Please activate with a valid license.';
+      } else if (license.status === 'expired') {
+        startupMsg = 'Your commercial license has expired. Please enter a renewed key to continue.';
+      }
+      showStartupLicenseScreen(startupMsg, 'danger');
     }
 
     // Button visibility
@@ -2426,11 +2611,7 @@ async function handleValidateOnline() {
   try {
     const res = await window.api.validateOnlineLicense(true);
     if (res && res.success) {
-      if (res.status === 'grace_period') {
-        showToast('Offline grace period active (' + (res.license?.gracePeriodRemainingDays || 7) + ' days remaining)', 'warning', 6000);
-      } else {
-        showToast('Online license validated successfully! ✓', 'success', 4000);
-      }
+      showToast('Online license validated successfully! ✓', 'success', 4000);
     } else {
       showToast('Validation issue: ' + (res ? (res.error || res.status) : 'Unknown'), 'error', 6000);
     }
@@ -2447,8 +2628,9 @@ async function handleDeactivateDevice() {
   try {
     const res = await window.api.deactivateDevice();
     if (res && res.success) {
-      showToast('Device deactivated successfully. Reverted to Free plan.', 'info', 5000);
+      showToast('Device deactivated successfully.', 'info', 5000);
       await loadAndRenderLicense();
+      showStartupLicenseScreen('Device deactivated. Please enter a license key to unlock the application.', 'info');
     } else {
       showToast('Deactivation failed: ' + (res ? res.error : 'Server error'), 'error');
     }
@@ -2502,8 +2684,9 @@ async function handleDeactivateLicense() {
   try {
     const res = await window.api.deactivateLicense();
     if (res.success) {
-      showToast('Offline license deactivated. Reverted to Free plan.', 'info');
+      showToast('Offline license deactivated.', 'info');
       await loadAndRenderLicense();
+      showStartupLicenseScreen('Offline license deactivated. Please enter a license key to unlock the application.', 'info');
     }
   } catch (err) {
     showToast('Failed to deactivate license: ' + err.message, 'error');
