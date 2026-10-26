@@ -2792,8 +2792,13 @@ function renderActiveSubtitles(curMs) {
     _subCacheActiveWordIndex = activeWordIndex;
     _subCacheCustomText = null;
 
+    const presetSelect = document.getElementById('preset-select');
+    const presetKey = presetSelect ? presetSelect.value : 'tiktok_pop';
+    const presetObj = (state.presets && state.presets[presetKey]) ? state.presets[presetKey] : {};
+    const isKaraoke = (presetObj.karaoke_effect !== false);
+
     const htmlWords = targetChunk.map((w) => {
-      const isActive = (w.origIndex === activeWordIndex);
+      const isActive = isKaraoke && (w.origIndex === activeWordIndex);
       return `<span class="${isActive ? 'subtitle-word-active' : 'subtitle-word-inactive'}">${w.word}</span>`;
     });
     subtitleText.innerHTML = htmlWords.join(' ');
@@ -2833,12 +2838,14 @@ function applySubtitlePresetStyle() {
   const preset = (state.presets && state.presets[presetKey]) ? state.presets[presetKey] : {
     font_family: 'Arial, sans-serif',
     font_size: 28,
+    font_weight: 'bold',
     primary_color: '#FFFFFF',
     highlight_color: '#FFE600',
     stroke_color: '#000000',
     stroke_width: 4,
     position: 'bottom',
-    margin_bottom: 80
+    margin_bottom: 80,
+    karaoke_effect: true
   };
 
   const sizeSelect = document.getElementById('subtitle-size-select');
@@ -2848,15 +2855,46 @@ function applySubtitlePresetStyle() {
                      state.currentProject?.settings?.subtitle_style?.font_size ||
                      preset.font_size || 28;
 
+  const fontFamily = preset.font_family || 'Arial, sans-serif';
+  const fontWeight = preset.font_weight || '800';
+  const isBoxed = (presetKey === 'boxed_badge');
+  const isMrBeast = (presetKey === 'mrbeast_bold');
+  const textTransform = isMrBeast ? 'uppercase' : 'none';
+  const strokeWidth = (isBoxed || preset.stroke_width === 0) ? 0 : (preset.stroke_width ?? 3);
+
   document.documentElement.style.setProperty('--sub-font-size', `${chosenSize}px`);
+  document.documentElement.style.setProperty('--sub-font-family', fontFamily);
+  document.documentElement.style.setProperty('--sub-font-weight', fontWeight);
+  document.documentElement.style.setProperty('--sub-text-transform', textTransform);
+  document.documentElement.style.setProperty('--sub-active-color', preset.highlight_color || '#FFE600');
+  document.documentElement.style.setProperty('--sub-primary-color', preset.primary_color || '#FFFFFF');
+  document.documentElement.style.setProperty('--sub-stroke-color', preset.stroke_color || '#000000');
+  document.documentElement.style.setProperty('--sub-stroke-width', `${strokeWidth}px`);
 
   if (subtitleText) {
     subtitleText.style.fontSize = `${chosenSize}px`;
+    subtitleText.style.fontFamily = fontFamily;
+    subtitleText.style.fontWeight = fontWeight;
+    subtitleText.style.textTransform = textTransform;
   }
 
   if (subtitleOverlay) {
-    subtitleOverlay.style.fontFamily = preset.font_family || 'Arial, sans-serif';
+    subtitleOverlay.style.fontFamily = fontFamily;
     subtitleOverlay.style.fontSize = `${chosenSize}px`;
+
+    if (isBoxed) {
+      subtitleOverlay.style.background = preset.background_box || 'rgba(0, 0, 0, 0.78)';
+      subtitleOverlay.style.borderRadius = '8px';
+      subtitleOverlay.style.padding = '8px 18px';
+      subtitleOverlay.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.6)';
+      subtitleOverlay.classList.add('is-boxed-badge');
+    } else {
+      subtitleOverlay.style.background = 'transparent';
+      subtitleOverlay.style.borderRadius = 'var(--radius-sm)';
+      subtitleOverlay.style.padding = '4px 10px';
+      subtitleOverlay.style.boxShadow = 'none';
+      subtitleOverlay.classList.remove('is-boxed-badge');
+    }
 
     const activeClip = getActiveClip();
     const customX = activeClip?.subtitle_pos_x_percent ?? state.currentProject?.settings?.subtitle_style?.pos_x_percent;
@@ -2879,10 +2917,15 @@ function applySubtitlePresetStyle() {
     }
   }
 
-  document.documentElement.style.setProperty('--sub-active-color', preset.highlight_color || '#FFE600');
-  document.documentElement.style.setProperty('--sub-primary-color', preset.primary_color || '#FFFFFF');
-  document.documentElement.style.setProperty('--sub-stroke-color', preset.stroke_color || '#000000');
-  document.documentElement.style.setProperty('--sub-stroke-width', `${preset.stroke_width ?? 4}px`);
+  // Clear frame cache and re-render current frame immediately!
+  _subCacheSegId = null;
+  _subCacheChunkIdx = -1;
+  _subCacheActiveWordIndex = -1;
+  _subCacheCustomText = null;
+
+  if (videoPlayer) {
+    renderActiveSubtitles(videoPlayer.currentTime * 1000);
+  }
 }
 
 function getActiveCropMode() {

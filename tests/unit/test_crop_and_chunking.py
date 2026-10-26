@@ -216,7 +216,8 @@ def test_subtitle_presets_and_sizing_in_ass(tmp_path):
     generate_ass_file(clip, transcript, style_huge, ass_path_huge)
     with open(ass_path_huge, "r", encoding="utf-8") as f:
         content_huge = f.read()
-        assert ",42," in content_huge, "Expected font size 42 in Style line"
+        expected_huge = str(int(round(42 * (1920 / 380.0))))
+        assert f",{expected_huge}," in content_huge, "Expected font size scaled to video height in Style line"
 
     # 2. Test small font size (18px)
     style_small = SubtitleConfig(preset="clean_minimal", font_size=18, burn_in=True)
@@ -224,7 +225,8 @@ def test_subtitle_presets_and_sizing_in_ass(tmp_path):
     generate_ass_file(clip, transcript, style_small, ass_path_small)
     with open(ass_path_small, "r", encoding="utf-8") as f:
         content_small = f.read()
-        assert ",18," in content_small, "Expected font size 18 in Style line"
+        expected_small = str(int(round(18 * (1920 / 380.0))))
+        assert f",{expected_small}," in content_small, "Expected font size scaled to video height in Style line"
 
     # 3. Test neon_cyber preset styling resolution
     style_neon = SubtitleConfig(preset="neon_cyber", burn_in=True)

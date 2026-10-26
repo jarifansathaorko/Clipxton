@@ -361,7 +361,8 @@ def test_ass_font_family_clean_and_karaoke_colors(tmp_path):
     style_line = [line for line in content.splitlines() if line.startswith("Style: Default")][0]
     fields = style_line.split(",")
     assert fields[1] == "Georgia", f"Font name should be single Georgia, got {fields[1]}"
-    assert fields[2] == "42", f"Font size should be 42, got {fields[2]}"
+    expected_fs = str(int(round(42 * (1920 / 380.0))))
+    assert fields[2] == expected_fs, f"Font size should be scaled to video resolution ({expected_fs}), got {fields[2]}"
     assert fields[11] == "100", f"ScaleX should be 100, got {fields[11]}"
     assert fields[12] == "100", f"ScaleY should be 100, got {fields[12]}"
 
