@@ -205,7 +205,7 @@ brandAssets.forEach(asset => {
 console.log('✓ All 6 Clipxton brand assets are verified present in assets/branding/');
 
 assert(html.includes('assets/branding/clipxton_logo_transparent.png'), 'index.html must reference clipxton_logo_transparent.png');
-assert(html.includes('<title>Clipxton — AI Video Clipper & Subtitler</title>'), 'index.html must have Clipxton title');
+assert(html.includes('<title>Clipxton</title>'), 'index.html must have Clipxton title');
 const mainJs = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
 assert(mainJs.includes('Clipxton'), 'main.js window title must be Clipxton');
 assert(mainJs.includes('clipxton.ico'), 'main.js must reference clipxton.ico for window icon');
