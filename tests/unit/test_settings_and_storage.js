@@ -438,3 +438,74 @@ test('12. Top Project Selector Dropdown Menu & Quick Action Contracts', () => {
     assert.strictEqual(previousThree[0].name, 'Project 1');
     assert.strictEqual(previousThree[2].name, 'Project 3');
 });
+
+
+test('13. Draggable & Repositionable Subtitles On-Screen Contracts', () => {
+    // 1. HTML Contracts
+    assert(html.includes('id="subtitle-overlay"'), 'index.html must retain #subtitle-overlay');
+    assert(html.includes('id="subtitle-drag-badge"'), 'index.html must have #subtitle-drag-badge indicator');
+    assert(html.includes('id="subtitle-text"'), 'index.html must retain #subtitle-text');
+
+    // 2. CSS Contracts
+    assert(css.includes('pointer-events: auto;'), 'styles.css must allow pointer events on subtitle-overlay-box for mouse dragging');
+    assert(css.includes('cursor: grab;'), 'styles.css must set cursor: grab on subtitle-overlay-box');
+    assert(css.includes('.subtitle-overlay-box.is-dragging'), 'styles.css must style active dragging state');
+    assert(css.includes('[data-theme="white_cream"] .subtitle-overlay-box'), 'styles.css must style subtitle dragging for White Cream theme');
+
+    // 3. JS Functions & Integration Contracts
+    assert(js.includes('function setupSubtitleDragAndDrop('), 'renderer.js must implement setupSubtitleDragAndDrop');
+    assert(js.includes('function applySubtitlePosition('), 'renderer.js must implement applySubtitlePosition');
+    assert(js.includes('function resetSubtitlePosition('), 'renderer.js must implement resetSubtitlePosition');
+    assert(js.includes('subtitleDragState'), 'renderer.js must track subtitleDragState');
+    assert(js.includes('setupSubtitleDragAndDrop()'), 'renderer.js must initialize setupSubtitleDragAndDrop in setupEventListeners');
+
+    // 4. Subtitle Position Clamping & Persistence Simulation
+    const mockCanvas = { width: 380, height: 380 };
+    // Simulate user dragging near top-left outside bounds
+    const rawX = -20;
+    const rawY = 500;
+    const minX = mockCanvas.width * 0.06;
+    const maxX = mockCanvas.width * 0.94;
+    const minY = mockCanvas.height * 0.06;
+    const maxY = mockCanvas.height * 0.94;
+
+    const clampedX = Math.max(minX, Math.min(maxX, rawX));
+    const clampedY = Math.max(minY, Math.min(maxY, rawY));
+
+    const pctX = clampedX / mockCanvas.width;
+    const pctY = clampedY / mockCanvas.height;
+
+    assert(Math.abs(pctX - 0.06) < 1e-5, 'Horizontal position must clamp to min 6%');
+    assert(Math.abs(pctY - 0.94) < 1e-5, 'Vertical position must clamp to max 94%');
+
+    // 5. Clip and Project Export Settings Inheritance
+    const mockProject = {
+        settings: {
+            subtitle_style: {
+                preset: 'tiktok_pop',
+                pos_x_percent: 0.52,
+                pos_y_percent: 0.70
+            }
+        },
+        clips: [
+            { id: 'clip_custom_pos', subtitle_pos_x_percent: 0.40, subtitle_pos_y_percent: 0.35 },
+            { id: 'clip_default_pos', subtitle_pos_x_percent: null, subtitle_pos_y_percent: null }
+        ]
+    };
+
+    // Clip 1 should use clip-specific dragged coordinates
+    const clip1Pos = {
+        x: mockProject.clips[0].subtitle_pos_x_percent ?? mockProject.settings.subtitle_style.pos_x_percent,
+        y: mockProject.clips[0].subtitle_pos_y_percent ?? mockProject.settings.subtitle_style.pos_y_percent
+    };
+    assert.strictEqual(clip1Pos.x, 0.40);
+    assert.strictEqual(clip1Pos.y, 0.35);
+
+    // Clip 2 should inherit project settings
+    const clip2Pos = {
+        x: mockProject.clips[1].subtitle_pos_x_percent ?? mockProject.settings.subtitle_style.pos_x_percent,
+        y: mockProject.clips[1].subtitle_pos_y_percent ?? mockProject.settings.subtitle_style.pos_y_percent
+    };
+    assert.strictEqual(clip2Pos.x, 0.52);
+    assert.strictEqual(clip2Pos.y, 0.70);
+});

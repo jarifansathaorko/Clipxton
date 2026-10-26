@@ -296,5 +296,24 @@ def test_subtitles_generation(tmp_path):
         assert "Manually edited hook caption!" in custom_ass_content
         assert ",3,4,2," in custom_ass_content  # BorderStyle 3 (box)
 
+    # Test custom dragged 2D subtitle positioning
+    clip_dragged = NormalizedClip(
+        id="clip_dragged",
+        original_start_ms=0,
+        original_end_ms=5000,
+        start_ms=0,
+        end_ms=5000,
+        title="Dragged Clip",
+        rationale="Test",
+        subtitle_pos_x_percent=0.40,
+        subtitle_pos_y_percent=0.65
+    )
+    dragged_ass = str(tmp_path / "dragged.ass")
+    generate_ass_file(clip_dragged, transcript, settings.subtitle_style, dragged_ass, target_width=1080, target_height=1920)
+    with open(dragged_ass, "r", encoding="utf-8") as f:
+        dragged_ass_content = f.read()
+        # 0.40 * 1080 = 432, 0.65 * 1920 = 1248
+        assert r"\an5\pos(432,1248)" in dragged_ass_content
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

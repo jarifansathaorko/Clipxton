@@ -241,6 +241,22 @@ def generate_ass_file(
     border_style = "3" if style_cfg.preset == "boxed_badge" else "1"
     back_colour = "&H80000000&" if style_cfg.preset == "boxed_badge" else "&H80000000&"
 
+    # Support draggable custom 2D subtitle positioning
+    eff_pos_x = getattr(clip, "subtitle_pos_x_percent", None)
+    if eff_pos_x is None:
+        eff_pos_x = getattr(style_cfg, "pos_x_percent", None)
+
+    eff_pos_y = getattr(clip, "subtitle_pos_y_percent", None)
+    if eff_pos_y is None:
+        eff_pos_y = getattr(style_cfg, "pos_y_percent", None)
+
+    use_exact_pos = (eff_pos_x is not None and eff_pos_y is not None)
+    pos_tag = ""
+    if use_exact_pos:
+        target_x = int(target_width * max(0.05, min(0.95, float(eff_pos_x))))
+        target_y = int(target_height * max(0.05, min(0.95, float(eff_pos_y))))
+        pos_tag = f"\\an5\\pos({target_x},{target_y})"
+
     header = f"""[Script Info]
 Title: AI Clipper Subtitles
 ScriptType: v4.00+
@@ -263,6 +279,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # If user provided a custom subtitle override, respect it directly
     if clip.custom_subtitle_text and clip.custom_subtitle_text.strip():
         clean_text = clip.custom_subtitle_text.strip().replace("{", "(").replace("}", ")").replace("\\", "/")
+        if use_exact_pos:
+            clean_text = f"{{{pos_tag}}}{clean_text}"
         start_str = ms_to_ass_time(0)
         end_str = ms_to_ass_time(clip_duration_ms)
         events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{clean_text}")
@@ -315,6 +333,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 formatted_text = seg.text.strip().replace("{", "(").replace("}", ")").replace("\\", "/")
 
             if formatted_text:
+                if use_exact_pos:
+                    formatted_text = f"{{{pos_tag}}}{formatted_text}"
                 events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{formatted_text}")
 
     content = header + "\n".join(events) + "\n"

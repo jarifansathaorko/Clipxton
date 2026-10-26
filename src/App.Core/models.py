@@ -64,6 +64,8 @@ class NormalizedClip(BaseModel):
     crop_x_percent: Optional[float] = 0.5 # 0.0=left, 0.5=center, 1.0=right
     crop_mode: Optional[str] = None # "crop" (fill/pan) or "fit" (letterbox). None inherits ProjectSettings
     custom_subtitle_text: Optional[str] = None
+    subtitle_pos_x_percent: Optional[float] = None # 0.0 to 1.0 (horizontal center)
+    subtitle_pos_y_percent: Optional[float] = None # 0.0 to 1.0 (vertical center)
 
 class MediaMetadata(BaseModel):
     file_path: str
@@ -92,6 +94,8 @@ class SubtitleConfig(BaseModel):
     position: str = "bottom"
     margin_bottom: int = 80
     karaoke_effect: bool = True
+    pos_x_percent: Optional[float] = None # 0.0 to 1.0 (horizontal center)
+    pos_y_percent: Optional[float] = None # 0.0 to 1.0 (vertical center)
 
 class ProjectSettings(BaseModel):
     aspect_ratio: str = "9:16"  # "9:16", "16:9", "1:1"
