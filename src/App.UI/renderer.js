@@ -1054,29 +1054,92 @@ function setupEventListeners() {
   // Aspect ratio switchers
   document.querySelectorAll('.aspect-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
-      document.querySelectorAll('.aspect-btn').forEach(b => b.classList.remove('active'));
-      e.target.classList.add('active');
-      const ratio = e.target.getAttribute('data-ratio');
+      const b = e.target.closest('.aspect-btn');
+      if (!b) return;
+      document.querySelectorAll('.aspect-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      const ratio = b.getAttribute('data-ratio');
       if (state.currentProject) {
         state.currentProject.settings.aspect_ratio = ratio;
+        const activeClip = getActiveClip();
+        if (activeClip) activeClip.aspect_ratio = ratio;
       }
       updateCropOverlay();
+      debouncedSaveProject();
     });
   });
 
-  // Crop slider
-  cropSlider.addEventListener('input', (e) => {
-    const val = parseInt(e.target.value, 10) / 100.0;
-    cropValLabel.textContent = `${Math.round(val * 100)}% (${val === 0.5 ? 'Center' : (val < 0.5 ? 'Left' : 'Right')})`;
-    if (state.currentProject) {
-      state.currentProject.settings.crop_x_percent = val;
-      const activeClip = getActiveClip();
-      if (activeClip) {
-        activeClip.crop_x_percent = val;
-      }
-    }
-    updateCropOverlay();
+  // Framing Mode Buttons (Crop vs Fit to Screen)
+  const btnModeCrop = document.getElementById('btn-mode-crop');
+  if (btnModeCrop) {
+    btnModeCrop.addEventListener('click', () => setActiveCropMode('crop'));
+  }
+  const btnModeFit = document.getElementById('btn-mode-fit');
+  if (btnModeFit) {
+    btnModeFit.addEventListener('click', () => setActiveCropMode('fit'));
+  }
+
+  // Draggable Crop Box Overlay
+  let isDraggingCrop = false;
+  let dragStartX = 0;
+  let dragStartPercent = 0.5;
+
+  if (cropOverlay) {
+    cropOverlay.addEventListener('mousedown', (e) => {
+      if (getActiveCropMode() !== 'crop') return;
+      e.preventDefault();
+      e.stopPropagation();
+      isDraggingCrop = true;
+      dragStartX = e.clientX;
+      dragStartPercent = (state.currentProject ? state.currentProject.settings.crop_x_percent : 0.5) || 0.5;
+      cropOverlay.classList.add('dragging');
+    });
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDraggingCrop) return;
+    const viewport = document.getElementById('video-viewport');
+    if (!viewport) return;
+
+    const vpWidth = viewport.clientWidth;
+    const vpHeight = viewport.clientHeight;
+    const ratio = state.currentProject ? state.currentProject.settings.aspect_ratio : '9:16';
+    let targetCropWidth = vpHeight * (9.0 / 16.0);
+    if (ratio === '1:1') targetCropWidth = vpHeight;
+
+    const maxLeft = Math.max(1, vpWidth - targetCropWidth);
+    const deltaX = e.clientX - dragStartX;
+    const deltaPercent = deltaX / maxLeft;
+
+    let newPercent = Math.max(0.0, Math.min(1.0, dragStartPercent + deltaPercent));
+    setCropPercent(newPercent);
   });
+
+  window.addEventListener('mouseup', () => {
+    if (isDraggingCrop) {
+      isDraggingCrop = false;
+      if (cropOverlay) cropOverlay.classList.remove('dragging');
+      debouncedSaveProject();
+    }
+  });
+
+  // Crop slider
+  if (cropSlider) {
+    cropSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) / 100.0;
+      setCropPercent(val);
+      debouncedSaveProject();
+    });
+  }
+
+  // Reset 50% Crop button
+  const btnCropCenter = document.getElementById('btn-crop-center');
+  if (btnCropCenter) {
+    btnCropCenter.addEventListener('click', () => {
+      setCropPercent(0.5);
+      debouncedSaveProject();
+    });
+  }
 
   // AI Provider Configuration & Dynamic Web AI Launcher
   const AI_PROVIDERS = {
@@ -1461,6 +1524,7 @@ async function loadVideoFile(filePath) {
     switchView('view-generator');
     setGeneratorStep(1);
 
+    updateSourceAspectRatioLabel();
     updateCropOverlay();
     applySubtitlePresetStyle();
     resetTranscriptBoxToPrompt();
@@ -2018,7 +2082,11 @@ function selectClip(clipId) {
 
   if (clip.crop_x_percent !== undefined) {
     cropSlider.value = Math.round(clip.crop_x_percent * 100);
-    cropValLabel.textContent = `${Math.round(clip.crop_x_percent * 100)}%`;
+    cropValLabel.textContent = `${Math.round(clip.crop_x_percent * 100)}% (${clip.crop_x_percent === 0.5 ? 'Center' : (clip.crop_x_percent < 0.5 ? 'Left' : 'Right')})`;
+  }
+  if (clip.crop_mode) {
+    setActiveCropMode(clip.crop_mode);
+  } else {
     updateCropOverlay();
   }
 }
@@ -2244,14 +2312,114 @@ function applySubtitlePresetStyle() {
   document.documentElement.style.setProperty('--sub-stroke-width', `${preset.stroke_width ?? 4}px`);
 }
 
+function getActiveCropMode() {
+  const activeClip = getActiveClip();
+  if (activeClip && activeClip.crop_mode) return activeClip.crop_mode;
+  if (state.currentProject && state.currentProject.settings && state.currentProject.settings.crop_mode) {
+    return state.currentProject.settings.crop_mode;
+  }
+  return 'crop'; // default: crop & pan
+}
+
+function setActiveCropMode(mode) {
+  const chosen = (mode === 'fit') ? 'fit' : 'crop';
+  if (state.currentProject && state.currentProject.settings) {
+    state.currentProject.settings.crop_mode = chosen;
+    const activeClip = getActiveClip();
+    if (activeClip) activeClip.crop_mode = chosen;
+  }
+
+  // Update button active states
+  const btnCrop = document.getElementById('btn-mode-crop');
+  const btnFit = document.getElementById('btn-mode-fit');
+  if (btnCrop) btnCrop.classList.toggle('active', chosen === 'crop');
+  if (btnFit) btnFit.classList.toggle('active', chosen === 'fit');
+
+  updateCropOverlay();
+  debouncedSaveProject();
+}
+
+function setCropPercent(val) {
+  const clamped = Math.max(0.0, Math.min(1.0, parseFloat(val) || 0.0));
+  if (state.currentProject && state.currentProject.settings) {
+    state.currentProject.settings.crop_x_percent = clamped;
+    const activeClip = getActiveClip();
+    if (activeClip) activeClip.crop_x_percent = clamped;
+  }
+  if (cropSlider) cropSlider.value = Math.round(clamped * 100);
+  if (cropValLabel) {
+    cropValLabel.textContent = `${Math.round(clamped * 100)}% (${clamped === 0.5 ? 'Center' : (clamped < 0.5 ? 'Left' : 'Right')})`;
+  }
+  updateCropOverlay();
+}
+
+function updateSourceAspectRatioLabel() {
+  const btnSource = document.getElementById('btn-aspect-source');
+  if (!btnSource || !state.currentProject || !state.currentProject.source_media) return;
+  const w = state.currentProject.source_media.width;
+  const h = state.currentProject.source_media.height;
+  if (!w || !h) return;
+
+  const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
+  const d = gcd(w, h);
+  const aspectText = `${Math.round(w / d)}:${Math.round(h / d)}`;
+  if (aspectText === '16:9' || aspectText === '9:16' || aspectText === '1:1' || aspectText === '4:3') {
+    btnSource.textContent = `🎞 Actual (${aspectText})`;
+  } else {
+    btnSource.textContent = `🎞 Actual (${(w / h).toFixed(2)}:1)`;
+  }
+}
+
 function updateCropOverlay() {
-  const ratio = state.currentProject ? state.currentProject.settings.aspect_ratio : '9:16';
   const viewport = document.getElementById('video-viewport');
   const overlay = cropOverlay;
   const badge = document.getElementById('crop-badge');
+  const fitBadge = document.getElementById('fit-mode-badge');
+  const sliderInner = document.getElementById('crop-slider-inner');
+  const fitInfoInner = document.getElementById('fit-info-inner');
   if (!viewport || !overlay) return;
 
-  if (ratio === '16:9') {
+  const ratio = state.currentProject ? state.currentProject.settings.aspect_ratio : '9:16';
+  const cropMode = getActiveCropMode();
+
+  // Reset viewport classes
+  viewport.classList.remove('mode-crop', 'mode-fit', 'ratio-9-16', 'ratio-16-9', 'ratio-1-1', 'ratio-source');
+  viewport.classList.add(`mode-${cropMode}`);
+
+  const ratioClass = (ratio || '9:16').replace(':', '-');
+  viewport.classList.add(`ratio-${ratioClass}`);
+
+  // Sync framing button states
+  const btnCrop = document.getElementById('btn-mode-crop');
+  const btnFit = document.getElementById('btn-mode-fit');
+  if (btnCrop) btnCrop.classList.toggle('active', cropMode === 'crop');
+  if (btnFit) btnFit.classList.toggle('active', cropMode === 'fit');
+
+  // Sync aspect ratio buttons
+  document.querySelectorAll('.aspect-btn').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-ratio') === ratio);
+  });
+
+  // FIT TO SCREEN MODE (Image 2 style letterboxing)
+  if (cropMode === 'fit') {
+    overlay.style.display = 'none';
+    if (sliderInner) sliderInner.style.display = 'none';
+    if (fitInfoInner) fitInfoInner.style.display = 'flex';
+
+    if (fitBadge) {
+      fitBadge.style.display = 'flex';
+      const labelText = (ratio === '9:16') ? '📱 9:16' : ((ratio === '1:1') ? '⬛ 1:1' : ((ratio === '16:9') ? '💻 16:9' : '🎞 Actual'));
+      fitBadge.innerHTML = `<span>${labelText}</span>`;
+    }
+    return;
+  }
+
+  // CROP & PAN MODE (Image 1 style)
+  if (fitBadge) fitBadge.style.display = 'none';
+  if (sliderInner) sliderInner.style.display = 'flex';
+  if (fitInfoInner) fitInfoInner.style.display = 'none';
+
+  if (ratio === '16:9' || ratio === 'source') {
     overlay.style.display = 'none';
     return;
   }
@@ -2264,6 +2432,9 @@ function updateCropOverlay() {
   if (ratio === '1:1') {
     targetCropWidth = vpHeight;
     badge.textContent = '1:1 SQUARE';
+  } else if (ratio === '4:5') {
+    targetCropWidth = vpHeight * (4.0 / 5.0);
+    badge.textContent = '4:5 PORTRAIT';
   } else {
     badge.textContent = '9:16 VERTICAL';
   }
@@ -2322,6 +2493,10 @@ function getEffectiveExportSettings() {
     karaoke_effect: presetObj.karaoke_effect ?? s.subtitle_style?.karaoke_effect ?? true
   };
 
+  s.crop_mode = getActiveCropMode();
+  s.aspect_ratio = state.currentProject.settings.aspect_ratio || '9:16';
+  s.crop_x_percent = (state.currentProject.settings.crop_x_percent !== undefined) ? state.currentProject.settings.crop_x_percent : 0.5;
+  state.currentProject.settings.crop_mode = s.crop_mode;
   state.currentProject.settings.subtitle_style = Object.assign({}, s.subtitle_style);
   return s;
 }

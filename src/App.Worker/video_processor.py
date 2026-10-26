@@ -328,11 +328,13 @@ def compute_crop_filter(
     src_h: int,
     target_aspect: str,
     crop_x_percent: float,
-    resolution_preset: str
+    resolution_preset: str,
+    crop_mode: str = "crop"
 ) -> tuple[str, int, int]:
     """
     Computes mathematically robust crop & scale filter chains for ANY source aspect ratio.
     Ensures dimensions and offsets are strictly even numbers and clamped to source bounds.
+    Supports both 'crop' (fill & pan/scan) and 'fit' (fit to screen with letterbox/pillarbox).
     """
     # Clamp crop percentage strictly between 0.0 and 1.0
     crop_x_percent = max(0.0, min(1.0, float(crop_x_percent)))
@@ -340,6 +342,56 @@ def compute_crop_filter(
     # Force even input dimensions
     src_w = (src_w // 2) * 2
     src_h = (src_h // 2) * 2
+
+    # FIT TO SCREEN (Letterbox / Pillarbox) MODE
+    if crop_mode == "fit":
+        if target_aspect == "9:16":
+            if resolution_preset == "1080p":
+                target_w, target_h = 1080, 1920
+            elif resolution_preset == "720p":
+                target_w, target_h = 720, 1280
+            else:
+                target_h = (src_h // 2) * 2
+                target_w = int(target_h * 9.0 / 16.0)
+                target_w = (target_w // 2) * 2
+        elif target_aspect == "1:1":
+            if resolution_preset == "1080p":
+                target_w, target_h = 1080, 1080
+            elif resolution_preset == "720p":
+                target_w, target_h = 720, 720
+            else:
+                side = min(src_w, src_h)
+                target_w = target_h = (side // 2) * 2
+        elif target_aspect == "4:5":
+            if resolution_preset == "1080p":
+                target_w, target_h = 1080, 1350
+            elif resolution_preset == "720p":
+                target_w, target_h = 720, 900
+            else:
+                target_h = (src_h // 2) * 2
+                target_w = int(target_h * 4.0 / 5.0)
+                target_w = (target_w // 2) * 2
+        elif target_aspect == "source":
+            target_w, target_h = src_w, src_h
+        else: # 16:9 Landscape
+            if resolution_preset == "1080p":
+                target_w, target_h = 1920, 1080
+            elif resolution_preset == "720p":
+                target_w, target_h = 1280, 720
+            else:
+                target_w = (src_w // 2) * 2
+                target_h = int(target_w * 9.0 / 16.0)
+                target_h = (target_h // 2) * 2
+
+        target_w = (target_w // 2) * 2
+        target_h = (target_h // 2) * 2
+
+        filter_str = (
+            f"scale=w={target_w}:h={target_h}:force_original_aspect_ratio=decrease,"
+            f"pad=w={target_w}:h={target_h}:x='(ow-iw)/2':y='(oh-ih)/2':color=black,"
+            f"setsar=1"
+        )
+        return filter_str, target_w, target_h
 
     if target_aspect == "9:16":
         if resolution_preset == "1080p":
@@ -531,12 +583,14 @@ def export_clip(
         encoder_args = ["-quality", "balanced", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24"]
 
     crop_x_percent = clip.crop_x_percent if clip.crop_x_percent is not None else settings.crop_x_percent
+    crop_mode = getattr(clip, "crop_mode", None) or getattr(settings, "crop_mode", "crop")
     base_filter, target_w, target_h = compute_crop_filter(
         source_media.width,
         source_media.height,
         settings.aspect_ratio,
         crop_x_percent,
-        settings.resolution
+        settings.resolution,
+        crop_mode=crop_mode
     )
 
     filter_chains = [base_filter]

@@ -413,36 +413,77 @@
               
               <!-- Video Stage -->
               <div class="video-stage-container" id="video-stage">
-                <!-- Aspect Ratio Switcher -->
-                <div class="stage-top-bar">
-                  <div class="aspect-switcher">
-                    <button class="aspect-btn active" data-ratio="9:16">📱 9:16 Vertical</button>
-                    <button class="aspect-btn" data-ratio="16:9">💻 16:9 Landscape</button>
-                    <button class="aspect-btn" data-ratio="1:1">⬛ 1:1 Square</button>
+                <!-- Aspect Ratio & Framing Controls Top Bar -->
+                <div class="stage-top-bar" id="stage-top-bar">
+                  <div class="stage-top-left-controls">
+                    <!-- Ratio selector: target canvas aspect ratio or actual video ratio -->
+                    <div class="aspect-switcher" id="aspect-switcher">
+                      <span class="stage-bar-label">Ratio:</span>
+                      <button class="aspect-btn active" data-ratio="9:16" title="9:16 Vertical (Shorts, Reels, TikTok)">📱 9:16</button>
+                      <button class="aspect-btn" data-ratio="16:9" title="16:9 Landscape (YouTube, Desktop)">💻 16:9</button>
+                      <button class="aspect-btn" data-ratio="1:1" title="1:1 Square (Instagram Feed)">⬛ 1:1</button>
+                      <button class="aspect-btn" data-ratio="source" id="btn-aspect-source" title="Actual Source Video Aspect Ratio">🎞 Actual</button>
+                    </div>
+
+                    <!-- Framing Mode: Crop & Pan vs Fit to Screen -->
+                    <div class="framing-switcher" id="framing-switcher">
+                      <button class="framing-btn active" id="btn-mode-crop" data-mode="crop" title="Crop & Drag: Zoom to fill canvas, drag crop box to reposition">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"></path>
+                          <path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"></path>
+                        </svg>
+                        <span>Crop</span>
+                      </button>
+                      <button class="framing-btn" id="btn-mode-fit" data-mode="fit" title="Fit to Screen: Fit entire video horizontally without cutting edges (letterbox)">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <polyline points="4 14 10 14 10 20"></polyline>
+                          <polyline points="20 10 14 10 14 4"></polyline>
+                          <line x1="14" y1="10" x2="21" y2="3"></line>
+                          <line x1="3" y1="21" x2="10" y2="14"></line>
+                        </svg>
+                        <span>Fit to Screen</span>
+                      </button>
+                    </div>
                   </div>
+
                   <div class="media-specs-chip" id="video-specs-label">1920x1080 | 30fps | H.264</div>
                 </div>
 
                 <!-- Video Viewport with Overlays -->
-                <div class="video-viewport" id="video-viewport">
-                  <video id="preview-player" preload="metadata"></video>
-                  
-                  <!-- Visual Crop Guide Overlay -->
-                  <div class="viewport-crop-overlay" id="crop-overlay" style="display: none;">
-                    <div class="crop-badge" id="crop-badge">9:16 CROP</div>
-                  </div>
+                <div class="video-viewport mode-crop ratio-9-16" id="video-viewport">
+                  <div class="viewport-canvas" id="viewport-canvas">
+                    <video id="preview-player" preload="metadata"></video>
+                    
+                    <!-- Visual Draggable Crop Guide Overlay -->
+                    <div class="viewport-crop-overlay" id="crop-overlay" style="display: none;">
+                      <div class="crop-badge" id="crop-badge">9:16 CROP</div>
+                      <div class="crop-drag-hint" id="crop-drag-hint">⇄ Drag to crop/pan</div>
+                    </div>
 
-                  <!-- Real-Time Subtitle Karaoke Overlay -->
-                  <div class="subtitle-overlay-box" id="subtitle-overlay" style="bottom: 12%;">
-                    <span id="subtitle-text">Subtitles will appear here</span>
+                    <!-- Fit Mode Badge (as in sample Image 2) -->
+                    <div class="fit-mode-badge" id="fit-mode-badge" style="display: none;">
+                      <span>📱 9:16</span>
+                    </div>
+
+                    <!-- Real-Time Subtitle Karaoke Overlay -->
+                    <div class="subtitle-overlay-box" id="subtitle-overlay" style="bottom: 12%;">
+                      <span id="subtitle-text">Subtitles will appear here</span>
+                    </div>
                   </div>
                 </div>
 
-                <!-- Crop Position Slider -->
+                <!-- Crop Position Slider & Info Bar -->
                 <div class="crop-control-bar" id="crop-control-bar">
-                  <span class="crop-bar-label">Crop Pan Position:</span>
-                  <input type="range" id="crop-x-slider" min="0" max="100" value="50" step="1">
-                  <span id="crop-x-val" class="crop-bar-val">Center (50%)</span>
+                  <div class="crop-slider-inner" id="crop-slider-inner" style="display: flex; align-items: center; gap: 12px; width: 100%;">
+                    <span class="crop-bar-label">Crop Pan:</span>
+                    <input type="range" id="crop-x-slider" min="0" max="100" value="50" step="1">
+                    <span id="crop-x-val" class="crop-bar-val">Center (50%)</span>
+                    <button class="btn btn-xs btn-outline" id="btn-crop-center" title="Reset crop pan to center">Reset 50%</button>
+                  </div>
+                  <div class="fit-info-inner" id="fit-info-inner" style="display: none; align-items: center; gap: 8px; width: 100%; color: var(--text-muted); font-size: 11px;">
+                    <span class="badge-subtle">Fit to Screen Active</span>
+                    <span>Entire video fitted horizontally with letterbox padding (no edges cropped).</span>
+                  </div>
                 </div>
 
                 <!-- Playback Controls Deck -->

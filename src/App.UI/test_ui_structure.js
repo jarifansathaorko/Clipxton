@@ -243,4 +243,29 @@ assert(mainContentIdx !== -1 && bottomBarIdx !== -1, 'Both app-main-content and 
 assert(bottomBarIdx > mainContentIdx, 'global-bottom-bar must be defined inside app-main-content');
 console.log('✓ HTML DOM tag balance & layout nesting verified');
 
+
+// 11. Verify Top Bar Controls: Aspect Ratio Switcher, Draggable Crop, & Fit to Screen Letterbox
+const topBarElements = [
+  'stage-top-bar',
+  'btn-aspect-source',
+  'btn-mode-crop',
+  'btn-mode-fit',
+  'viewport-canvas',
+  'crop-overlay',
+  'crop-drag-hint',
+  'fit-mode-badge',
+  'btn-crop-center'
+];
+topBarElements.forEach(id => {
+  assert(html.includes(`id="${id}"`), `Missing stage top bar / crop framing element: ${id}`);
+});
+assert(css.includes('.stage-top-bar'), 'styles.css must style .stage-top-bar');
+assert(css.includes('.video-viewport.mode-fit'), 'styles.css must style .video-viewport.mode-fit');
+assert(css.includes('.viewport-crop-overlay.dragging'), 'styles.css must style .viewport-crop-overlay.dragging');
+assert(js.includes('function setActiveCropMode('), 'renderer.js must implement setActiveCropMode');
+assert(js.includes('function getActiveCropMode('), 'renderer.js must implement getActiveCropMode');
+assert(js.includes('function setCropPercent('), 'renderer.js must implement setCropPercent');
+assert(js.includes('function updateSourceAspectRatioLabel('), 'renderer.js must implement updateSourceAspectRatioLabel');
+console.log('✓ Stage top bar aspect ratio selector, draggable crop guide, and fit-to-screen mode verified');
+
 console.log('All UI structure assertions passed successfully!');

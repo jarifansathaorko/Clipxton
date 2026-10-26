@@ -199,3 +199,41 @@ test('8. Dynamic Web AI Provider Launcher Contracts (ChatGPT, Claude, Gemini)', 
     assert.strictEqual(AI_PROVIDERS[selected].url, 'https://chatgpt.com');
     assert.strictEqual(AI_PROVIDERS[selected].buttonText, 'Open ChatGPT ↗');
 });
+
+
+test('9. Aspect Ratio Selector, Draggable Crop & Pan, and Fit to Screen Contracts', () => {
+    // 1. Ratio switcher controls in stage top bar
+    assert(html.includes('id="btn-aspect-source"'), 'Missing #btn-aspect-source in index.html');
+    assert(html.includes('data-ratio="9:16"'), 'Missing 9:16 aspect ratio button in stage top bar');
+    assert(html.includes('data-ratio="16:9"'), 'Missing 16:9 aspect ratio button in stage top bar');
+    assert(html.includes('data-ratio="1:1"'), 'Missing 1:1 aspect ratio button in stage top bar');
+
+    // 2. Framing mode controls (Crop vs Fit to Screen)
+    assert(html.includes('id="btn-mode-crop"'), 'Missing #btn-mode-crop in index.html');
+    assert(html.includes('id="btn-mode-fit"'), 'Missing #btn-mode-fit in index.html');
+    assert(html.includes('id="crop-drag-hint"'), 'Missing #crop-drag-hint in index.html');
+    assert(html.includes('id="fit-mode-badge"'), 'Missing #fit-mode-badge in index.html');
+    assert(html.includes('id="viewport-canvas"'), 'Missing #viewport-canvas container in index.html');
+
+    // 3. CSS styling rules for crop vs fit to screen letterboxing
+    assert(css.includes('.video-viewport.mode-fit'), 'styles.css must style .video-viewport.mode-fit');
+    assert(css.includes('.viewport-crop-overlay.dragging'), 'styles.css must style active dragging state');
+    assert(css.includes('.stage-top-bar'), 'styles.css must style .stage-top-bar');
+
+    // 4. Renderer JS implementation contracts
+    assert(js.includes('function setActiveCropMode('), 'renderer.js must implement setActiveCropMode');
+    assert(js.includes('function getActiveCropMode('), 'renderer.js must implement getActiveCropMode');
+    assert(js.includes('function setCropPercent('), 'renderer.js must implement setCropPercent');
+    assert(js.includes('function updateSourceAspectRatioLabel('), 'renderer.js must implement updateSourceAspectRatioLabel');
+
+    // 5. Letterboxing calculation simulation
+    // A 16:9 source (1920x1080) in a 9:16 canvas (1080x1920) should fit horizontally and letterbox top/bottom
+    const srcW = 1920, srcH = 1080;
+    const targetW = 1080, targetH = 1920;
+    const scale = Math.min(targetW / srcW, targetH / srcH);
+    const fittedW = srcW * scale;
+    const fittedH = srcH * scale;
+    const padY = (targetH - fittedH) / 2;
+    assert.strictEqual(fittedW, 1080, 'Full width must fit inside 1080 canvas');
+    assert(padY > 0, 'Top and bottom must have letterbox padding in 9:16 fit mode');
+});

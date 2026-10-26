@@ -274,3 +274,59 @@ def test_custom_style_in_handoff_packet():
     assert "CUSTOM STYLE & EDITORIAL FOCUS:" in res["packet_text"]
     assert "Focus specifically on: Fast-paced punchy hooks with witty dry humor" in res["packet_text"]
     assert "Prioritize highlights, topics, tone, and pacing aligning with this focus." in res["packet_text"]
+
+
+def test_compute_crop_filter_fit_to_screen():
+    # 1. 16:9 source (1920x1080) to 9:16 target in 'fit' mode -> letterboxed horizontally
+    filter_916, tw_916, th_916 = compute_crop_filter(
+        src_w=1920,
+        src_h=1080,
+        target_aspect="9:16",
+        crop_x_percent=0.5,
+        resolution_preset="1080p",
+        crop_mode="fit"
+    )
+    assert tw_916 == 1080
+    assert th_916 == 1920
+    assert "force_original_aspect_ratio=decrease" in filter_916
+    assert "pad=w=1080:h=1920" in filter_916
+    assert "color=black" in filter_916
+
+    # 2. 16:9 source (1920x1080) to 1:1 target in 'fit' mode
+    filter_11, tw_11, th_11 = compute_crop_filter(
+        src_w=1920,
+        src_h=1080,
+        target_aspect="1:1",
+        crop_x_percent=0.5,
+        resolution_preset="1080p",
+        crop_mode="fit"
+    )
+    assert tw_11 == 1080
+    assert th_11 == 1080
+    assert "pad=w=1080:h=1080" in filter_11
+
+    # 3. 9:16 source (1080x1920) to 16:9 target in 'fit' mode -> pillarboxed vertically
+    filter_169, tw_169, th_169 = compute_crop_filter(
+        src_w=1080,
+        src_h=1920,
+        target_aspect="16:9",
+        crop_x_percent=0.5,
+        resolution_preset="1080p",
+        crop_mode="fit"
+    )
+    assert tw_169 == 1920
+    assert th_169 == 1080
+    assert "pad=w=1920:h=1080" in filter_169
+
+    # 4. Standard 'crop' mode remains backward-compatible with crop= filter
+    filter_crop, tw_crop, th_crop = compute_crop_filter(
+        src_w=1920,
+        src_h=1080,
+        target_aspect="9:16",
+        crop_x_percent=0.5,
+        resolution_preset="1080p",
+        crop_mode="crop"
+    )
+    assert tw_crop == 1080
+    assert th_crop == 1920
+    assert "crop=" in filter_crop

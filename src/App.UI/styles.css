@@ -1297,27 +1297,72 @@ input:checked + .slider:before {
   justify-content: space-between;
 }
 
-.aspect-switcher {
+.stage-top-bar {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
 }
 
-.aspect-btn {
-  background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-color);
+.stage-top-left-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.stage-bar-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.aspect-switcher,
+.framing-switcher {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-surface);
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+}
+
+.aspect-btn,
+.framing-btn {
+  background: transparent;
+  border: 1px solid transparent;
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 600;
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  border-radius: var(--radius-xs);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   transition: var(--transition);
 }
 
-.aspect-btn.active {
+.aspect-btn:hover,
+.framing-btn:hover {
+  color: var(--text-main);
+  background: var(--bg-surface-elevated);
+}
+
+.aspect-btn.active,
+.framing-btn.active {
   background: linear-gradient(135deg, #4f46e5, #7c3aed);
   border-color: rgba(129, 140, 248, 0.4);
   color: #ffffff;
+  box-shadow: 0 2px 6px rgba(124, 58, 237, 0.35);
 }
 
 .media-specs-chip {
@@ -1338,33 +1383,114 @@ input:checked + .slider:before {
   border: 1px solid var(--border-color);
 }
 
-.video-viewport video {
+.viewport-canvas {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: width 0.2s ease, max-width 0.2s ease, border-radius 0.2s ease;
+}
+
+.viewport-canvas video {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
+/* In Fit Mode: Phone-like / canvas framing (as in Image 2) */
+.video-viewport.mode-fit .viewport-canvas {
+  background: #000000;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18), 0 8px 32px rgba(0, 0, 0, 0.85);
+}
+
+.video-viewport.mode-fit.ratio-9-16 .viewport-canvas {
+  height: 100%;
+  width: calc(380px * (9 / 16));
+  max-width: 100%;
+}
+
+.video-viewport.mode-fit.ratio-1-1 .viewport-canvas {
+  height: 100%;
+  width: 380px;
+  max-width: 100%;
+}
+
+.video-viewport.mode-fit.ratio-16-9 .viewport-canvas,
+.video-viewport.mode-fit.ratio-source .viewport-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.fit-mode-badge {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.95);
+  color: #111827;
+  padding: 3px 12px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  z-index: 15;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+/* Draggable Crop Overlay */
 .viewport-crop-overlay {
   position: absolute;
   top: 0;
   bottom: 0;
-  border: 2px dashed rgba(56, 189, 248, 0.8);
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6);
-  pointer-events: none;
+  border: 2px dashed rgba(56, 189, 248, 0.9);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.65);
+  cursor: grab;
+  pointer-events: auto;
   display: flex;
-  align-items: flex-start;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   padding: 8px;
+  user-select: none;
+  touch-action: none;
+  z-index: 8;
+  transition: border-color 0.15s ease;
+}
+
+.viewport-crop-overlay:hover {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.68), inset 0 0 12px rgba(56, 189, 248, 0.2);
+}
+
+.viewport-crop-overlay.dragging {
+  cursor: grabbing !important;
+  border-color: #06b6d4;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72), inset 0 0 20px rgba(6, 182, 212, 0.3);
 }
 
 .crop-badge {
-  background: rgba(56, 189, 248, 0.9);
+  background: rgba(56, 189, 248, 0.95);
   color: #000000;
   font-size: 9px;
   font-weight: 800;
   padding: 2px 6px;
   border-radius: 3px;
   letter-spacing: 0.5px;
+  pointer-events: none;
+}
+
+.crop-drag-hint {
+  background: rgba(0, 0, 0, 0.75);
+  color: #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  letter-spacing: 0.3px;
+  pointer-events: none;
 }
 
 .subtitle-overlay-box {
