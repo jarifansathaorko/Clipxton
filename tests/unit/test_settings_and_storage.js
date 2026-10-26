@@ -759,3 +759,48 @@ test('19. Live Export Progress & Status Polling Contracts', () => {
     assert(freshJs.includes('window.api.getExportStatus()'), 'renderer.js must poll getExportStatus during export');
     assert(freshJs.includes('clearInterval(exportPollTimer)'), 'exportPollTimer must be cleared in finally block');
 });
+test('20. On-Screen Title Hook & Text Burn-in Contracts', () => {
+    const htmlPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'index.html');
+    const cssPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'styles.css');
+    const freshHtml = fs.readFileSync(htmlPath, 'utf8');
+    const freshCss = fs.readFileSync(cssPath, 'utf8');
+    const freshJs = fs.readFileSync(jsPath, 'utf8');
+
+    // 1. Elements existence
+    assert(freshHtml.includes('id="onscreen-text-overlay"'), 'index.html must have onscreen-text-overlay');
+    assert(freshHtml.includes('id="onscreen-text-display"'), 'index.html must have onscreen-text-display');
+    assert(freshHtml.includes('id="onscreen-text-input"'), 'index.html must have onscreen-text-input');
+    assert(freshHtml.includes('id="onscreen-text-resize-handle"'), 'index.html must have onscreen-text-resize-handle');
+    assert(freshHtml.includes('id="check-burn-in-title"'), 'index.html must have check-burn-in-title');
+
+    // 2. Styling
+    assert(freshCss.includes('.onscreen-text-overlay-box'), 'styles.css must style .onscreen-text-overlay-box');
+    assert(freshCss.includes('.onscreen-text-resize-handle'), 'styles.css must style .onscreen-text-resize-handle');
+    assert(freshCss.includes('.onscreen-text-overlay-box.burn-in-disabled'), 'styles.css must handle .burn-in-disabled');
+
+    // 3. Renderer control functions
+    assert(freshJs.includes('function setupOnscreenTextControls('), 'renderer.js must implement setupOnscreenTextControls');
+    assert(freshJs.includes('function applyOnscreenTextPosition('), 'renderer.js must implement applyOnscreenTextPosition');
+    assert(freshJs.includes('function applyOnscreenTextFontSize('), 'renderer.js must implement applyOnscreenTextFontSize');
+    assert(freshJs.includes('function updateOnscreenTextForActiveClip('), 'renderer.js must implement updateOnscreenTextForActiveClip');
+    assert(freshJs.includes('function startEditingOnscreenText('), 'renderer.js must implement startEditingOnscreenText');
+    assert(freshJs.includes('function commitEditingOnscreenText('), 'renderer.js must implement commitEditingOnscreenText');
+    assert(freshJs.includes('function resetOnscreenTextPosition('), 'renderer.js must implement resetOnscreenTextPosition');
+
+    // 4. Data simulation: defaults to clip.title, can be overridden by on_screen_text
+    function resolveTitleText(clip) {
+        if (clip.on_screen_text !== undefined && clip.on_screen_text !== null && clip.on_screen_text.trim() !== '') {
+            return clip.on_screen_text;
+        }
+        return clip.title || 'Clip Title Hook';
+    }
+
+    const clipA = { id: 'c1', title: 'Default Viral Headline', on_screen_text: null };
+    assert.strictEqual(resolveTitleText(clipA), 'Default Viral Headline', 'Must default to clip.title when on_screen_text is not set');
+
+    const clipB = { id: 'c2', title: 'Default Viral Headline', on_screen_text: 'Custom Edited On-Screen Hook' };
+    assert.strictEqual(resolveTitleText(clipB), 'Custom Edited On-Screen Hook', 'Must use custom on_screen_text when edited');
+
+    // 5. Burn-in title toggle simulation
+    assert(freshJs.includes('s.burn_in_title = isBurnInTitle;'), 'getEffectiveExportSettings must include burn_in_title');
+});

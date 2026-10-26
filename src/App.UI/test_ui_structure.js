@@ -303,4 +303,29 @@ assert(!html.includes('id="tab-format-list"'), 'Non-functional List View button 
 assert(!html.includes('List View</button>'), 'List View button text must be removed from Column 3');
 console.log('✓ Video selection prompt modal and deck criteria contracts verified');
 
+// 13. Verify On-Screen Title Hook & Text Burn-in Contracts
+const onscreenTextElements = [
+  'onscreen-text-overlay',
+  'onscreen-text-drag-badge',
+  'btn-edit-onscreen-text',
+  'onscreen-text-display',
+  'onscreen-text-input',
+  'onscreen-text-resize-handle',
+  'check-burn-in-title',
+  'settings-check-burn-in-title'
+];
+onscreenTextElements.forEach(id => {
+  assert(html.includes(`id="${id}"`), `Missing on-screen title hook element: ${id}`);
+});
+assert(css.includes('.onscreen-text-overlay-box'), 'styles.css must style .onscreen-text-overlay-box');
+assert(css.includes('.onscreen-text-resize-handle'), 'styles.css must style .onscreen-text-resize-handle');
+assert(css.includes('.onscreen-text-drag-badge'), 'styles.css must style .onscreen-text-drag-badge');
+assert(js.includes('function setupOnscreenTextControls('), 'renderer.js must implement setupOnscreenTextControls');
+assert(js.includes('function applyOnscreenTextPosition('), 'renderer.js must implement applyOnscreenTextPosition');
+assert(js.includes('function applyOnscreenTextFontSize('), 'renderer.js must implement applyOnscreenTextFontSize');
+assert(js.includes('function updateOnscreenTextForActiveClip('), 'renderer.js must implement updateOnscreenTextForActiveClip');
+assert(js.includes('function startEditingOnscreenText('), 'renderer.js must implement startEditingOnscreenText');
+assert(js.includes('function commitEditingOnscreenText('), 'renderer.js must implement commitEditingOnscreenText');
+console.log('✓ On-Screen Title Hook, movable/resizable overlay, and burn-in contracts verified');
+
 console.log('All UI structure assertions passed successfully!');

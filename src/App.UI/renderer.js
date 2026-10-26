@@ -470,6 +470,7 @@ function getSettingsFormData() {
     subtitle_preset: subtitlePresetEl ? subtitlePresetEl.value : 'tiktok_pop',
     subtitle_size: subtitleSizeEl ? subtitleSizeEl.value : '28',
     burn_in: burnInEl ? burnInEl.checked : true,
+    burn_in_title: document.getElementById('settings-check-burn-in-title') ? document.getElementById('settings-check-burn-in-title').checked : true,
     export_srt: exportSrtEl ? exportSrtEl.checked : true,
     ffmpeg_dir: ffmpegDirEl ? ffmpegDirEl.textContent.trim() : '',
     whisper_dir: whisperDirEl ? whisperDirEl.textContent.trim() : '',
@@ -540,6 +541,8 @@ function discardSettingsChanges() {
     if (document.getElementById('subtitle-size-select')) document.getElementById('subtitle-size-select').value = saved.subtitle_size;
     if (document.getElementById('settings-check-burn-in')) document.getElementById('settings-check-burn-in').checked = saved.burn_in;
     if (document.getElementById('check-burn-in')) document.getElementById('check-burn-in').checked = saved.burn_in;
+    if (document.getElementById('settings-check-burn-in-title')) document.getElementById('settings-check-burn-in-title').checked = (saved.burn_in_title !== false);
+    if (document.getElementById('check-burn-in-title')) document.getElementById('check-burn-in-title').checked = (saved.burn_in_title !== false);
     if (document.getElementById('settings-check-export-srt')) document.getElementById('settings-check-export-srt').checked = saved.export_srt;
     if (document.getElementById('check-export-srt')) document.getElementById('check-export-srt').checked = saved.export_srt;
 
@@ -731,6 +734,8 @@ function resetAllPreferences() {
     if (document.getElementById('subtitle-size-select')) document.getElementById('subtitle-size-select').value = '28';
     if (document.getElementById('settings-check-burn-in')) document.getElementById('settings-check-burn-in').checked = true;
     if (document.getElementById('check-burn-in')) document.getElementById('check-burn-in').checked = true;
+    if (document.getElementById('settings-check-burn-in-title')) document.getElementById('settings-check-burn-in-title').checked = true;
+    if (document.getElementById('check-burn-in-title')) document.getElementById('check-burn-in-title').checked = true;
     if (document.getElementById('settings-check-export-srt')) document.getElementById('settings-check-export-srt').checked = true;
     if (document.getElementById('check-export-srt')) document.getElementById('check-export-srt').checked = true;
     if (document.getElementById('export-path-label')) document.getElementById('export-path-label').textContent = 'exports/';
@@ -930,6 +935,7 @@ function setupEventListeners() {
   }
   setupProjectSelectorDropdown();
   setupSubtitleDragAndDrop();
+  setupOnscreenTextControls();
 
   if (btnGlobalCancel) {
     btnGlobalCancel.addEventListener('click', async () => {
@@ -1236,7 +1242,7 @@ function setupEventListeners() {
   const vpCanvas = document.getElementById('viewport-canvas');
   if (vpCanvas) {
     vpCanvas.addEventListener('click', (e) => {
-      if (e.target.closest('#subtitle-overlay') || e.target.closest('#crop-overlay') || e.target.closest('button') || e.target.closest('input')) {
+      if (e.target.closest('#subtitle-overlay') || e.target.closest('#onscreen-text-overlay') || e.target.closest('#crop-overlay') || e.target.closest('button') || e.target.closest('input')) {
         return;
       }
       togglePlayPause();
@@ -1362,7 +1368,7 @@ function setupEventListeners() {
     if (getActiveCropMode() !== 'crop') return;
     if (e.button !== 0) return;
     // Don't initiate crop drag if clicking subtitle overlay or buttons/inputs
-    if (e.target.closest('#subtitle-overlay') || e.target.closest('button') || e.target.closest('input')) return;
+    if (e.target.closest('#subtitle-overlay') || e.target.closest('#onscreen-text-overlay') || e.target.closest('button') || e.target.closest('input')) return;
 
     const viewport = document.getElementById('video-viewport');
     if (!viewport) return;
@@ -1628,6 +1634,27 @@ function setupEventListeners() {
     }
     applySubtitlePresetStyle();
     checkSettingsDirty();
+  }
+
+  const checkBurnInTitle = document.getElementById('check-burn-in-title');
+  const settingsCheckBurnInTitle = document.getElementById('settings-check-burn-in-title');
+
+  function handleBurnInTitleChange(val) {
+    if (checkBurnInTitle) checkBurnInTitle.checked = val;
+    if (settingsCheckBurnInTitle) settingsCheckBurnInTitle.checked = val;
+    if (state.currentProject && state.currentProject.settings) {
+      state.currentProject.settings.burn_in_title = val;
+      debouncedSaveProject();
+    }
+    updateOnscreenTextForActiveClip();
+    checkSettingsDirty();
+  }
+
+  if (checkBurnInTitle) {
+    checkBurnInTitle.addEventListener('change', (e) => handleBurnInTitleChange(e.target.checked));
+  }
+  if (settingsCheckBurnInTitle) {
+    settingsCheckBurnInTitle.addEventListener('change', (e) => handleBurnInTitleChange(e.target.checked));
   }
 
   function handleBurnInChange(val) {
@@ -2634,7 +2661,19 @@ function renderClipsDeck() {
     const titleInput = card.querySelector('.clip-title-input');
     titleInput.addEventListener('change', (e) => {
       clip.title = e.target.value;
+      if (clip.id === state.activeClipId && (!clip.on_screen_text || clip.on_screen_text === clip.title)) {
+        updateOnscreenTextForActiveClip();
+      }
       debouncedSaveProject();
+    });
+    titleInput.addEventListener('input', (e) => {
+      clip.title = e.target.value;
+      if (clip.id === state.activeClipId && (!clip.on_screen_text || clip.on_screen_text === clip.title)) {
+        const display = document.getElementById('onscreen-text-display');
+        if (display && !onscreenTextDragState.isEditing) {
+          display.textContent = clip.title || 'Clip Title Hook';
+        }
+      }
     });
 
     const subInput = card.querySelector('.clip-sub-input');
@@ -2754,6 +2793,9 @@ function selectClip(clipId) {
       clip.subtitle_pos_y_percent !== undefined && clip.subtitle_pos_y_percent !== null) {
     applySubtitlePosition(clip.subtitle_pos_x_percent, clip.subtitle_pos_y_percent);
   }
+
+  // Restore clip's on-screen title text, position, and size
+  updateOnscreenTextForActiveClip();
 
   // Force synchronous UI synchronization for transport timecode, playhead, and subtitle preview
   handleVideoTimeUpdate();
@@ -3417,6 +3459,14 @@ function getEffectiveExportSettings() {
   const deckBurnIn = document.getElementById('check-burn-in');
   const settingsBurnIn = document.getElementById('settings-check-burn-in');
   const isBurnIn = deckBurnIn ? deckBurnIn.checked : (settingsBurnIn ? settingsBurnIn.checked : (s.subtitle_style?.burn_in ?? true));
+
+  const deckBurnInTitle = document.getElementById('check-burn-in-title');
+  const settingsBurnInTitle = document.getElementById('settings-check-burn-in-title');
+  const isBurnInTitle = deckBurnInTitle ? deckBurnInTitle.checked : (settingsBurnInTitle ? settingsBurnInTitle.checked : (s.burn_in_title ?? true));
+  s.burn_in_title = isBurnInTitle;
+  if (state.currentProject && state.currentProject.settings) {
+    state.currentProject.settings.burn_in_title = isBurnInTitle;
+  }
 
   const deckSrt = document.getElementById('check-export-srt');
   const settingsSrt = document.getElementById('settings-check-export-srt');
@@ -5258,4 +5308,325 @@ function resetSubtitlePosition() {
   }
   debouncedSaveProject();
   showToast('Subtitle position reset to default', 'info', 1500);
+}
+
+
+// ==================== ON-SCREEN TITLE HOOK CONTROLS ====================
+let onscreenTextDragState = {
+  isDragging: false,
+  isResizing: false,
+  isEditing: false,
+  offsetX: 0,
+  offsetY: 0,
+  startFontSize: 24,
+  startMouseX: 0,
+  startMouseY: 0
+};
+
+function applyOnscreenTextPosition(pctX, pctY) {
+  const overlay = document.getElementById('onscreen-text-overlay');
+  if (!overlay) return;
+
+  const x = Math.max(0.05, Math.min(0.95, pctX));
+  const y = Math.max(0.05, Math.min(0.95, pctY));
+
+  overlay.style.left = `${(x * 100).toFixed(2)}%`;
+  overlay.style.top = `${(y * 100).toFixed(2)}%`;
+  overlay.style.bottom = 'auto';
+  overlay.style.right = 'auto';
+  overlay.style.transform = 'translate(-50%, -50%)';
+}
+
+function applyOnscreenTextFontSize(sizePx) {
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const display = document.getElementById('onscreen-text-display');
+  const input = document.getElementById('onscreen-text-input');
+  if (!overlay) return;
+
+  const validSize = Math.max(14, Math.min(54, sizePx));
+  overlay.style.setProperty('--title-font-size', `${validSize}px`);
+  if (display) display.style.fontSize = `${validSize}px`;
+  if (input) input.style.fontSize = `${validSize}px`;
+}
+
+function updateOnscreenTextForActiveClip() {
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const display = document.getElementById('onscreen-text-display');
+  const input = document.getElementById('onscreen-text-input');
+  if (!overlay || !display) return;
+
+  const clip = getActiveClip();
+  if (!clip) {
+    overlay.style.display = 'none';
+    return;
+  }
+
+  // Check burn-in title toggle
+  const checkBurnTitle = document.getElementById('check-burn-in-title');
+  const isBurnInTitle = checkBurnTitle ? checkBurnTitle.checked : (state.currentProject?.settings?.burn_in_title !== false);
+  const isEnabled = (clip.on_screen_text_enabled !== false) && isBurnInTitle;
+
+  if (isEnabled) {
+    overlay.classList.remove('burn-in-disabled');
+    overlay.style.display = 'inline-flex';
+  } else {
+    overlay.classList.add('burn-in-disabled');
+    overlay.style.display = 'none';
+    return;
+  }
+
+  // Text content: default to clip.title if on_screen_text not set
+  const titleText = (clip.on_screen_text !== undefined && clip.on_screen_text !== null && clip.on_screen_text.trim() !== '')
+    ? clip.on_screen_text
+    : (clip.title || 'Clip Title Hook');
+
+  display.textContent = titleText;
+  if (input) input.value = titleText;
+
+  // Position
+  const posX = (clip.on_screen_text_pos_x_percent !== undefined && clip.on_screen_text_pos_x_percent !== null)
+    ? clip.on_screen_text_pos_x_percent
+    : 0.5;
+  const posY = (clip.on_screen_text_pos_y_percent !== undefined && clip.on_screen_text_pos_y_percent !== null)
+    ? clip.on_screen_text_pos_y_percent
+    : 0.18;
+  applyOnscreenTextPosition(posX, posY);
+
+  // Font size
+  const fontSize = (clip.on_screen_text_font_size !== undefined && clip.on_screen_text_font_size !== null)
+    ? clip.on_screen_text_font_size
+    : 24;
+  applyOnscreenTextFontSize(fontSize);
+}
+
+function startEditingOnscreenText() {
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const display = document.getElementById('onscreen-text-display');
+  const input = document.getElementById('onscreen-text-input');
+  if (!overlay || !input || !display) return;
+
+  onscreenTextDragState.isEditing = true;
+  overlay.classList.add('is-editing');
+  display.style.display = 'none';
+  input.style.display = 'block';
+
+  const clip = getActiveClip();
+  const currentText = (clip && clip.on_screen_text !== undefined && clip.on_screen_text !== null)
+    ? clip.on_screen_text
+    : (clip ? clip.title : display.textContent);
+
+  input.value = currentText || '';
+  input.focus();
+  input.select();
+}
+
+function commitEditingOnscreenText() {
+  if (!onscreenTextDragState.isEditing) return;
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const display = document.getElementById('onscreen-text-display');
+  const input = document.getElementById('onscreen-text-input');
+  if (!overlay || !input || !display) return;
+
+  onscreenTextDragState.isEditing = false;
+  overlay.classList.remove('is-editing');
+
+  const newText = input.value.trim();
+  display.textContent = newText || (getActiveClip()?.title || 'Clip Title Hook');
+  input.style.display = 'none';
+  display.style.display = 'block';
+
+  const clip = getActiveClip();
+  if (clip) {
+    clip.on_screen_text = newText;
+    debouncedSaveProject();
+  }
+}
+
+function cancelEditingOnscreenText() {
+  if (!onscreenTextDragState.isEditing) return;
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const display = document.getElementById('onscreen-text-display');
+  const input = document.getElementById('onscreen-text-input');
+  if (!overlay || !input || !display) return;
+
+  onscreenTextDragState.isEditing = false;
+  overlay.classList.remove('is-editing');
+  input.style.display = 'none';
+  display.style.display = 'block';
+}
+
+function resetOnscreenTextPosition() {
+  const clip = getActiveClip();
+  if (clip) {
+    clip.on_screen_text_pos_x_percent = 0.5;
+    clip.on_screen_text_pos_y_percent = 0.18;
+    clip.on_screen_text_font_size = 24;
+    debouncedSaveProject();
+  }
+  applyOnscreenTextPosition(0.5, 0.18);
+  applyOnscreenTextFontSize(24);
+  showToast('Title hook reset to default position (top) and size', 'info', 1500);
+}
+
+function setupOnscreenTextControls() {
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const canvas = document.getElementById('viewport-canvas');
+  const display = document.getElementById('onscreen-text-display');
+  const input = document.getElementById('onscreen-text-input');
+  const btnEdit = document.getElementById('btn-edit-onscreen-text');
+  const resizeHandle = document.getElementById('onscreen-text-resize-handle');
+  const dragBadge = document.getElementById('onscreen-text-drag-badge');
+
+  if (!overlay || !canvas) return;
+
+  // Dragging
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (onscreenTextDragState.isEditing) return;
+    if (e.target.closest('#onscreen-text-resize-handle') ||
+        e.target.closest('#btn-edit-onscreen-text') ||
+        e.target.closest('#onscreen-text-input')) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+
+    onscreenTextDragState.isDragging = true;
+    overlay.classList.add('is-dragging');
+
+    const canvasRect = canvas.getBoundingClientRect();
+    const overlayRect = overlay.getBoundingClientRect();
+    const overlayCenterX = overlayRect.left + overlayRect.width / 2;
+    const overlayCenterY = overlayRect.top + overlayRect.height / 2;
+
+    onscreenTextDragState.offsetX = e.clientX - overlayCenterX;
+    onscreenTextDragState.offsetY = e.clientY - overlayCenterY;
+  });
+
+  // Resizing via corner handle
+  if (resizeHandle) {
+    resizeHandle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      onscreenTextDragState.isResizing = true;
+      overlay.classList.add('is-resizing');
+
+      const clip = getActiveClip();
+      onscreenTextDragState.startFontSize = clip?.on_screen_text_font_size || 24;
+      onscreenTextDragState.startMouseX = e.clientX;
+      onscreenTextDragState.startMouseY = e.clientY;
+    });
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    // 1. Resizing
+    if (onscreenTextDragState.isResizing) {
+      e.preventDefault();
+      const deltaX = e.clientX - onscreenTextDragState.startMouseX;
+      const deltaY = e.clientY - onscreenTextDragState.startMouseY;
+      const delta = (deltaX + deltaY) * 0.5;
+      const newSize = Math.max(14, Math.min(54, Math.round(onscreenTextDragState.startFontSize + delta * 0.35)));
+      applyOnscreenTextFontSize(newSize);
+      return;
+    }
+
+    // 2. Dragging
+    if (onscreenTextDragState.isDragging) {
+      e.preventDefault();
+      const canvasRect = canvas.getBoundingClientRect();
+      if (!canvasRect || canvasRect.width === 0 || canvasRect.height === 0) return;
+
+      const targetCenterX = (e.clientX - onscreenTextDragState.offsetX) - canvasRect.left;
+      const targetCenterY = (e.clientY - onscreenTextDragState.offsetY) - canvasRect.top;
+
+      const minX = canvasRect.width * 0.06;
+      const maxX = canvasRect.width * 0.94;
+      const minY = canvasRect.height * 0.06;
+      const maxY = canvasRect.height * 0.94;
+
+      const clampedX = Math.max(minX, Math.min(maxX, targetCenterX));
+      const clampedY = Math.max(minY, Math.min(maxY, targetCenterY));
+
+      const pctX = clampedX / canvasRect.width;
+      const pctY = clampedY / canvasRect.height;
+
+      applyOnscreenTextPosition(pctX, pctY);
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    // Finish Resizing
+    if (onscreenTextDragState.isResizing) {
+      onscreenTextDragState.isResizing = false;
+      overlay.classList.remove('is-resizing');
+
+      const clip = getActiveClip();
+      if (clip) {
+        const computedSize = parseInt(getComputedStyle(overlay).getPropertyValue('--title-font-size'), 10) || 24;
+        clip.on_screen_text_font_size = computedSize;
+        debouncedSaveProject();
+      }
+    }
+
+    // Finish Dragging
+    if (onscreenTextDragState.isDragging) {
+      onscreenTextDragState.isDragging = false;
+      overlay.classList.remove('is-dragging');
+
+      const canvasRect = canvas.getBoundingClientRect();
+      const overlayRect = overlay.getBoundingClientRect();
+      if (!canvasRect || canvasRect.width === 0 || canvasRect.height === 0) return;
+
+      const currentCenterX = (overlayRect.left + overlayRect.width / 2) - canvasRect.left;
+      const currentCenterY = (overlayRect.top + overlayRect.height / 2) - canvasRect.top;
+
+      const pctX = Math.max(0.05, Math.min(0.95, currentCenterX / canvasRect.width));
+      const pctY = Math.max(0.05, Math.min(0.95, currentCenterY / canvasRect.height));
+
+      const clip = getActiveClip();
+      if (clip) {
+        clip.on_screen_text_pos_x_percent = pctX;
+        clip.on_screen_text_pos_y_percent = pctY;
+        debouncedSaveProject();
+      }
+    }
+  });
+
+  // Inline editing triggers
+  if (btnEdit) {
+    btnEdit.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startEditingOnscreenText();
+    });
+  }
+  if (display) {
+    display.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      startEditingOnscreenText();
+    });
+  }
+  if (input) {
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitEditingOnscreenText();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelEditingOnscreenText();
+      }
+    });
+    input.addEventListener('blur', () => {
+      commitEditingOnscreenText();
+    });
+  }
+
+  // Double click drag badge to reset position and size
+  if (dragBadge) {
+    dragBadge.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      resetOnscreenTextPosition();
+    });
+  }
 }
