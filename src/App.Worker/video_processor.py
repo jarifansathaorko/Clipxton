@@ -217,7 +217,9 @@ def generate_ass_file(
     presets_map = load_caption_presets()
     preset_data = presets_map.get(style_cfg.preset, {})
 
-    font_family = style_cfg.font_family or preset_data.get("font_family", "Arial")
+    raw_font = style_cfg.font_family or preset_data.get("font_family", "Arial")
+    # In ASS format, Fontname must be a single font name, never a comma-separated fallback list
+    font_family = raw_font.split(",")[0].strip().strip("'\"") if raw_font else "Arial"
     font_size = style_cfg.font_size or preset_data.get("font_size", 28)
     pri_hex = style_cfg.primary_color or preset_data.get("primary_color", "#FFFFFF")
     sec_hex = style_cfg.highlight_color or preset_data.get("highlight_color", "#FFE600")
@@ -226,8 +228,16 @@ def generate_ass_file(
     margin_v = style_cfg.margin_bottom if style_cfg.margin_bottom is not None else preset_data.get("margin_bottom", 80)
     pos = style_cfg.position or preset_data.get("position", "bottom")
 
-    pri_color = hex_to_ass_color(pri_hex, "&H00FFFFFF&")
-    sec_color = hex_to_ass_color(sec_hex, "&H0000E6FF&")
+    is_karaoke = bool(style_cfg.karaoke_effect and preset_data.get("karaoke_effect", True))
+    if is_karaoke:
+        # In ASS specification:
+        # SecondaryColour is the base/un-highlighted text before karaoke sweeps over it
+        # PrimaryColour is the highlighted active color during/after karaoke sweep
+        pri_color = hex_to_ass_color(sec_hex, "&H0000E6FF&")
+        sec_color = hex_to_ass_color(pri_hex, "&H00FFFFFF&")
+    else:
+        pri_color = hex_to_ass_color(pri_hex, "&H00FFFFFF&")
+        sec_color = hex_to_ass_color(pri_hex, "&H00FFFFFF&")
     outline_color = hex_to_ass_color(stroke_hex, "&H00000000&")
 
     alignment = "2"
@@ -278,7 +288,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     # If user provided a custom subtitle override, respect it directly
     if clip.custom_subtitle_text and clip.custom_subtitle_text.strip():
-        clean_text = clip.custom_subtitle_text.strip().replace("{", "(").replace("}", ")").replace("\\", "/")
+        raw_custom = clip.custom_subtitle_text.strip()
+        clean_text = raw_custom.replace("{", "(").replace("}", ")").replace("\\", "/")
+        clean_text = clean_text.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
         if use_exact_pos:
             clean_text = f"{{{pos_tag}}}{clean_text}"
         start_str = ms_to_ass_time(0)
@@ -316,7 +328,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             start_str = ms_to_ass_time(rel_start)
             end_str = ms_to_ass_time(rel_end)
 
-            if style_cfg.karaoke_effect and seg.words:
+            if is_karaoke and seg.words:
                 dialogue_parts = []
                 for w in seg.words:
                     # Skip words completely outside the clip boundaries
@@ -327,10 +339,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     w_dur_cs = max(1, int((w_end - w_start) / 10))
                     # Sanitize special ASS formatting characters
                     clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
+                    clean_word = clean_word.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
                     dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
                 formatted_text = " ".join(dialogue_parts)
             else:
                 formatted_text = seg.text.strip().replace("{", "(").replace("}", ")").replace("\\", "/")
+                formatted_text = formatted_text.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
 
             if formatted_text:
                 if use_exact_pos:
@@ -625,7 +639,8 @@ def export_clip(
         ass_filename = f"{clip_id_slug}_temp.ass"
         ass_path = os.path.join(output_dir, ass_filename)
         generate_ass_file(clip, transcript, settings.subtitle_style, ass_path, target_w, target_h)
-        filter_chains.append(f"subtitles={ass_filename}")
+        escaped_ass = ass_filename.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\''")
+        filter_chains.append(f"subtitles='{escaped_ass}'")
 
     combined_filter = ",".join(filter_chains)
 

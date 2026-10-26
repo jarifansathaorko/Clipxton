@@ -1039,7 +1039,28 @@ function setupEventListeners() {
   // Video Time Update, Native Seek Sync & Play State
   videoPlayer.addEventListener('timeupdate', handleVideoTimeUpdate);
   videoPlayer.addEventListener('seeked', handleVideoTimeUpdate);
-  videoPlayer.addEventListener('seeking', handleVideoTimeUpdate);
+  videoPlayer.addEventListener('seeking', () => {
+    const curMs = videoPlayer.currentTime * 1000;
+    const totalMs = (Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0)
+      ? videoPlayer.duration * 1000
+      : (state.currentProject ? state.currentProject.source_media.duration_ms : 0);
+    if (timecodeDisplay) timecodeDisplay.textContent = `${formatMs(curMs)} / ${formatMs(totalMs)}`;
+  });
+  videoPlayer.addEventListener('error', () => {
+    const err = videoPlayer.error;
+    const msg = err ? `Media Error code=${err.code}: ${err.message || ''}` : 'Unknown video playback error';
+    log('error', msg, 'VideoPlayer');
+    console.warn('[VideoPlayer]', msg);
+  });
+  const vpCanvas = document.getElementById('viewport-canvas');
+  if (vpCanvas) {
+    vpCanvas.addEventListener('click', (e) => {
+      if (e.target.closest('#subtitle-overlay') || e.target.closest('#crop-overlay') || e.target.closest('button') || e.target.closest('input')) {
+        return;
+      }
+      togglePlayPause();
+    });
+  }
   videoPlayer.addEventListener('play', () => {
     state.isPlaying = true;
     btnPlayPause.textContent = '⏸';
@@ -1787,7 +1808,7 @@ async function loadVideoFile(filePath) {
     if (customGenreInput && setupChoices.custom_style !== undefined) customGenreInput.value = setupChoices.custom_style;
 
     state.currentProject = {
-      version: '1.0.2',
+      version: '1.0.3',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -2554,7 +2575,7 @@ function handleVideoTimeUpdate() {
   }
 
   const activeClip = getActiveClip();
-  if (activeClip && state.isPlaying) {
+  if (activeClip && state.isPlaying && !videoPlayer.seeking) {
     if (curMs >= activeClip.end_ms) {
       videoPlayer.currentTime = activeClip.start_ms / 1000.0;
     } else if (curMs < activeClip.start_ms - 300) {
@@ -4076,7 +4097,7 @@ async function handleDeactivateLicense() {
 
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '1.0.2';
+let currentAppVersion = '1.0.3';
 
 async function initUpdater() {
   const versionBadge = document.getElementById('app-version-badge');
