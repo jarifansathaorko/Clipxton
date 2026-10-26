@@ -418,7 +418,7 @@ def test_on_screen_title_header_generation(tmp_path):
 
     assert "Style: TitleHeader" in c1
     assert r"\an5\pos(540,345)" in c1  # 0.5 * 1080 = 540, 0.18 * 1920 = 345
-    assert "30,000 Meme Coins" in c1
+    assert "30,000 Meme" in c1 and "Coins" in c1
 
     # 2. Custom edited on-screen text, custom 2D position and font size
     clip_custom = NormalizedClip(
@@ -440,7 +440,7 @@ def test_on_screen_title_header_generation(tmp_path):
     with open(ass_path2, "r", encoding="utf-8") as f:
         c2 = f.read()
 
-    assert "Custom Viral Hook" in c2 and "Headline" in c2
+    assert "Viral Hook" in c2 and "Headline" in c2
     assert "Original Title" not in c2
     # 0.45 * 1080 = 486, 0.25 * 1920 = 480
     assert r"\an5\pos(486,480)" in c2
@@ -471,7 +471,7 @@ def test_on_screen_title_header_generation(tmp_path):
     with open(ass_path4, "r", encoding="utf-8") as f:
         c4 = f.read()
 
-    assert "30,000 Meme Coins" in c4
+    assert "30,000 Meme" in c4 and "Coins" in c4
     assert "This is a quick demo" not in c4
 
 

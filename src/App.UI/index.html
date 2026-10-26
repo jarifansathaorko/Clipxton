@@ -518,11 +518,22 @@
                         <span id="onscreen-text-display" class="onscreen-text-display">Clip Title Hook</span>
                         <input type="text" id="onscreen-text-input" class="onscreen-text-input" style="display: none;" spellcheck="false" autocomplete="off" />
                       </div>
-                      <div class="onscreen-text-resize-handle" id="onscreen-text-resize-handle" title="Drag to resize font size">
-                        <svg width="8" height="8" viewBox="0 0 10 10" fill="currentColor">
+                      <!-- 2D Horizontal, Vertical, and Corner Resize Handles -->
+                      <div class="onscreen-text-resize-handle handle-e" id="onscreen-text-handle-e" data-handle="e" title="Drag to widen or narrow horizontally"></div>
+                      <div class="onscreen-text-resize-handle handle-w" id="onscreen-text-handle-w" data-handle="w" title="Drag to widen or narrow horizontally"></div>
+                      <div class="onscreen-text-resize-handle handle-s" id="onscreen-text-handle-s" data-handle="s" title="Drag to resize height & font size vertically"></div>
+                      <div class="onscreen-text-resize-handle handle-se" id="onscreen-text-resize-handle" data-handle="se" title="Drag corner to scale box and text simultaneously">
+                        <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor">
                           <circle cx="8" cy="8" r="1.5" />
                           <circle cx="8" cy="4" r="1.5" />
                           <circle cx="4" cy="8" r="1.5" />
+                        </svg>
+                      </div>
+                      <div class="onscreen-text-resize-handle handle-sw" id="onscreen-text-handle-sw" data-handle="sw" title="Drag corner to scale box and text simultaneously">
+                        <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor">
+                          <circle cx="2" cy="8" r="1.5" />
+                          <circle cx="2" cy="4" r="1.5" />
+                          <circle cx="6" cy="8" r="1.5" />
                         </svg>
                       </div>
                     </div>

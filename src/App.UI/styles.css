@@ -1842,9 +1842,10 @@ input:checked + .slider:before {
   cursor: grab;
   z-index: 26;
   padding: 6px 16px;
-  min-width: 80px;
-  min-height: 38px;
-  max-width: 90%;
+  width: var(--title-box-width, 82%);
+  min-width: 100px;
+  max-width: 96%;
+  box-sizing: border-box;
   border-radius: var(--radius-sm);
   border: 1px dashed rgba(255, 230, 0, 0.45);
   background: rgba(0, 0, 0, 0.65);
@@ -1944,8 +1945,10 @@ input:checked + .slider:before {
   text-align: center;
   -webkit-text-stroke: 1px rgba(0, 0, 0, 0.8);
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
-  word-break: break-word;
+  word-break: normal;
+  overflow-wrap: break-word;
   white-space: normal;
+  width: 100%;
   transition: font-size 0.08s ease;
   cursor: text;
 }
@@ -1969,28 +1972,108 @@ input:checked + .slider:before {
 
 .onscreen-text-resize-handle {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
-  width: 16px;
-  height: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: nwse-resize;
-  color: #ffe600;
-  background: rgba(10, 14, 28, 0.9);
-  border: 1px solid rgba(255, 230, 0, 0.5);
-  border-radius: 50%;
   opacity: 0;
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
   pointer-events: auto;
   z-index: 28;
+}
+
+/* Horizontal side handles (widen / narrow) */
+.onscreen-text-resize-handle.handle-e {
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 26px;
+  border-radius: 4px;
+  background: #ffe600;
+  cursor: ew-resize;
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+}
+
+.onscreen-text-resize-handle.handle-w {
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 26px;
+  border-radius: 4px;
+  background: #ffe600;
+  cursor: ew-resize;
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+}
+
+/* Vertical bottom handle */
+.onscreen-text-resize-handle.handle-s {
+  bottom: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 26px;
+  height: 8px;
+  border-radius: 4px;
+  background: #ffe600;
+  cursor: ns-resize;
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+}
+
+/* Diagonal corner handles (scale box and text simultaneously) */
+.onscreen-text-resize-handle.handle-se {
+  right: -6px;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffe600;
+  cursor: nwse-resize;
+  border: 2px solid #000000;
+  box-shadow: 0 0 8px rgba(255, 230, 0, 0.6);
+  color: #000000;
+}
+
+.onscreen-text-resize-handle.handle-sw {
+  left: -6px;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffe600;
+  cursor: nesw-resize;
+  border: 2px solid #000000;
+  box-shadow: 0 0 8px rgba(255, 230, 0, 0.6);
+  color: #000000;
+}
+
+.onscreen-text-resize-handle:hover {
+  background: #ffffff !important;
+  box-shadow: 0 0 12px #ffe600 !important;
+}
+
+.onscreen-text-resize-handle.handle-e:hover {
+  transform: translateY(-50%) scale(1.15) !important;
+}
+
+.onscreen-text-resize-handle.handle-w:hover {
+  transform: translateY(-50%) scale(1.15) !important;
+}
+
+.onscreen-text-resize-handle.handle-s:hover {
+  transform: translateX(-50%) scale(1.15) !important;
+}
+
+.onscreen-text-resize-handle.handle-se:hover,
+.onscreen-text-resize-handle.handle-sw:hover {
+  transform: scale(1.18) !important;
 }
 
 .onscreen-text-overlay-box:hover .onscreen-text-resize-handle,
 .onscreen-text-overlay-box.is-resizing .onscreen-text-resize-handle {
   opacity: 1;
-  transform: scale(1.05);
 }
 
 [data-theme="white_cream"] .onscreen-text-overlay-box {
@@ -2020,10 +2103,14 @@ input:checked + .slider:before {
   color: #4f46e5;
 }
 
-[data-theme="white_cream"] .onscreen-text-resize-handle {
-  color: #4f46e5;
-  background: #ffffff;
-  border-color: rgba(79, 70, 229, 0.5);
+[data-theme="white_cream"] .onscreen-text-resize-handle.handle-e,
+[data-theme="white_cream"] .onscreen-text-resize-handle.handle-w,
+[data-theme="white_cream"] .onscreen-text-resize-handle.handle-s,
+[data-theme="white_cream"] .onscreen-text-resize-handle.handle-se,
+[data-theme="white_cream"] .onscreen-text-resize-handle.handle-sw {
+  background: #4f46e5;
+  border-color: #ffffff;
+  box-shadow: 0 0 6px rgba(79, 70, 229, 0.4);
 }
 
 .crop-control-bar {
