@@ -78,6 +78,15 @@ from tool_manager import (
     download_openvino_whisper_model
 )
 
+# Asynchronously prewarm hardware encoder probe so /health endpoint responds instantaneously
+def _prewarm_hw_accel():
+    try:
+        detect_hardware_acceleration()
+    except Exception:
+        pass
+
+threading.Thread(target=_prewarm_hw_accel, daemon=True, name="HWAccelPrewarm").start()
+
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
     allow_reuse_address = False
@@ -165,14 +174,21 @@ class WorkerHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         if path == "/health":
-            hw = detect_hardware_acceleration()
+            from video_processor import _HW_ACCEL_CACHE
+            hw = _HW_ACCEL_CACHE or {
+                "nvenc": False,
+                "qsv": False,
+                "amf": False,
+                "recommended_encoder": "libx264",
+                "encoders_found": []
+            }
             ffmpeg_path = find_binary("ffmpeg")
             self._send_json({
                 "status": "ok",
                 "service": "AI Clipper Worker",
-                "version": "1.0.0",
-                "ffmpeg_available": os.path.exists(ffmpeg_path),
-                "ffmpeg_path": ffmpeg_path,
+                "version": "1.0.2",
+                "ffmpeg_available": bool(ffmpeg_path and os.path.exists(ffmpeg_path)),
+                "ffmpeg_path": ffmpeg_path or "",
                 "hardware_acceleration": hw
             })
 

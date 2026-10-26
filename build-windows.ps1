@@ -87,8 +87,8 @@ try {
         Write-Host '  Running unpacked directory build (electron-builder --dir)...' -ForegroundColor Gray
         & npm run pack
     } else {
-        Write-Host '  Building NSIS Installer and Portable Executable (electron-builder --win)...' -ForegroundColor Gray
-        & npm run dist
+        Write-Host '  Building Optimized Portable Executable (electron-builder --win portable)...' -ForegroundColor Gray
+        & npm run dist:portable
     }
     if ($LASTEXITCODE -ne 0) {
         throw "electron-builder failed with exit code $LASTEXITCODE"
@@ -112,9 +112,7 @@ if ($PackOnly) {
         $artifacts += Get-Item $unpackedExe
     }
 } else {
-    $setupExe = Join-Path $distDir "Clipxton-$appVersion-Setup.exe"
     $portableExe = Join-Path $distDir "Clipxton-$appVersion-Portable.exe"
-    if (Test-Path $setupExe) { $artifacts += Get-Item $setupExe }
     if (Test-Path $portableExe) { $artifacts += Get-Item $portableExe }
 
     $latestYml = Join-Path $distDir 'latest.yml'

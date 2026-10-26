@@ -1787,7 +1787,7 @@ async function loadVideoFile(filePath) {
     if (customGenreInput && setupChoices.custom_style !== undefined) customGenreInput.value = setupChoices.custom_style;
 
     state.currentProject = {
-      version: '1.0.0',
+      version: '1.0.2',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -2572,16 +2572,20 @@ function findNearestClipSegment(curMs, activeClip) {
   const segs = state.currentTranscript.segments;
   if (!activeClip) return null;
 
-  const clipSegs = segs.filter(s => s.end_ms >= activeClip.start_ms && s.start_ms <= activeClip.end_ms);
-  if (clipSegs.length === 0) return null;
+  let closest = null;
+  let minDiff = Infinity;
 
-  let closest = clipSegs[0];
-  let minDiff = Math.abs(curMs - closest.start_ms);
-  for (let i = 1; i < clipSegs.length; i++) {
-    const diff = Math.abs(curMs - clipSegs[i].start_ms);
-    if (diff < minDiff) {
-      minDiff = diff;
-      closest = clipSegs[i];
+  // Single pass without allocating intermediate arrays (O(N) time, O(1) space, early break)
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.end_ms >= activeClip.start_ms && s.start_ms <= activeClip.end_ms) {
+      const diff = Math.abs(curMs - s.start_ms);
+      if (diff < minDiff) {
+        minDiff = diff;
+        closest = s;
+      }
+    } else if (s.start_ms > activeClip.end_ms && closest !== null) {
+      break;
     }
   }
   return closest;
@@ -2625,12 +2629,21 @@ function findSegmentAtTime(curMs) {
   return null;
 }
 
+let _subCacheSegId = null;
+let _subCacheActiveWordIndex = -1;
+let _subCacheCustomText = null;
+
 function renderActiveSubtitles(curMs) {
   const activeClip = getActiveClip();
   if (activeClip && activeClip.custom_subtitle_text && activeClip.custom_subtitle_text.trim() !== '') {
     if (curMs >= activeClip.start_ms && curMs <= activeClip.end_ms) {
       subtitleOverlay.style.display = 'inline-flex';
-      subtitleText.textContent = activeClip.custom_subtitle_text;
+      if (_subCacheCustomText !== activeClip.custom_subtitle_text) {
+        _subCacheCustomText = activeClip.custom_subtitle_text;
+        _subCacheSegId = null;
+        _subCacheActiveWordIndex = -1;
+        subtitleText.textContent = activeClip.custom_subtitle_text;
+      }
       return;
     }
   }
@@ -2641,6 +2654,10 @@ function renderActiveSubtitles(curMs) {
   }
 
   if (!seg) {
+    _subCacheSegId = null;
+    _subCacheActiveWordIndex = -1;
+    _subCacheCustomText = null;
+
     if (subtitleDragState.isDragging) {
       return;
     }
@@ -2655,12 +2672,35 @@ function renderActiveSubtitles(curMs) {
 
   subtitleOverlay.style.display = 'inline-flex';
   if (seg.words && seg.words.length > 0) {
-    const htmlWords = seg.words.map(w => {
-      const isActive = curMs >= w.start_ms && curMs <= w.end_ms;
+    let activeWordIndex = -1;
+    for (let i = 0; i < seg.words.length; i++) {
+      const w = seg.words[i];
+      if (curMs >= w.start_ms && curMs <= w.end_ms) {
+        activeWordIndex = i;
+        break;
+      }
+    }
+
+    if (_subCacheSegId === seg.id && _subCacheActiveWordIndex === activeWordIndex) {
+      return; // O(1) frame cache hit: avoid DOM string serialization and paint reflow
+    }
+
+    _subCacheSegId = seg.id;
+    _subCacheActiveWordIndex = activeWordIndex;
+    _subCacheCustomText = null;
+
+    const htmlWords = seg.words.map((w, idx) => {
+      const isActive = (idx === activeWordIndex);
       return `<span class="${isActive ? 'subtitle-word-active' : 'subtitle-word-inactive'}">${w.word}</span>`;
     });
     subtitleText.innerHTML = htmlWords.join(' ');
   } else {
+    if (_subCacheSegId === seg.id && _subCacheCustomText === seg.text) {
+      return;
+    }
+    _subCacheSegId = seg.id;
+    _subCacheActiveWordIndex = -1;
+    _subCacheCustomText = seg.text;
     subtitleText.textContent = seg.text;
   }
 }
@@ -4036,7 +4076,7 @@ async function handleDeactivateLicense() {
 
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '1.0.0';
+let currentAppVersion = '1.0.2';
 
 async function initUpdater() {
   const versionBadge = document.getElementById('app-version-badge');

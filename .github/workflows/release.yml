@@ -55,11 +55,11 @@ jobs:
         run: |
           python tools/build_worker.py
 
-      - name: Package Windows NSIS Installer and Portable Executables
+      - name: Package Windows Optimized Portable Executable
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          npm --prefix src/App.UI run dist
+          npm --prefix src/App.UI run dist:portable
 
       - name: Generate Checksum Manifest
         shell: powershell
