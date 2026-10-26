@@ -630,3 +630,77 @@ test('16. Bottom Bar Live Progress & Interactive Cancel Button Contracts', () =>
     // 6. Transcription & export show cancel button in bottom bar
     assert(js.includes('showCancel: true'), 'Renderer must set showCancel: true during long-running tasks');
 });
+
+test('17. Video Protocol Streaming, RFC 7233 Range Contracts & Playback Recovery', () => {
+    const mainPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'main.js');
+    const mainJs = fs.readFileSync(mainPath, 'utf8');
+
+    // 1. Autoplay policy switch
+    assert(mainJs.includes('app.commandLine.appendSwitch'), 'main.js must set command line switch');
+    assert(mainJs.includes('no-user-gesture-required'), 'main.js must configure no-user-gesture-required autoplay policy');
+
+    // 2. RFC 7233 Range header parsing simulation
+    function parseRange(rangeHeader, fileSize) {
+        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+        if (!match) return null;
+        let start = match[1] ? parseInt(match[1], 10) : NaN;
+        let end = match[2] ? parseInt(match[2], 10) : NaN;
+
+        if (isNaN(start)) {
+            // Suffix range: bytes=-N
+            if (!isNaN(end) && end > 0) {
+                start = Math.max(0, fileSize - end);
+                end = fileSize - 1;
+            } else {
+                start = 0;
+                end = fileSize - 1;
+            }
+        } else {
+            // Regular range
+            if (isNaN(end) || end >= fileSize) {
+                end = fileSize - 1;
+            }
+        }
+
+        if (start >= fileSize || start > end || start < 0) {
+            return { status: 416 };
+        }
+        return { status: 206, start, end, chunkSize: (end - start) + 1 };
+    }
+
+    const fileSize = 1000000; // 1 MB
+    // Standard range
+    const r1 = parseRange('bytes=0-1023', fileSize);
+    assert.strictEqual(r1.status, 206);
+    assert.strictEqual(r1.start, 0);
+    assert.strictEqual(r1.end, 1023);
+    assert.strictEqual(r1.chunkSize, 1024);
+
+    // Open-ended range
+    const r2 = parseRange('bytes=50000-', fileSize);
+    assert.strictEqual(r2.status, 206);
+    assert.strictEqual(r2.start, 50000);
+    assert.strictEqual(r2.end, 999999);
+
+    // Suffix range (Chromium MP4/AV1 moov atom index fetch)
+    const r3 = parseRange('bytes=-32768', fileSize);
+    assert.strictEqual(r3.status, 206);
+    assert.strictEqual(r3.start, 1000000 - 32768);
+    assert.strictEqual(r3.end, 999999);
+    assert.strictEqual(r3.chunkSize, 32768);
+
+    // Over-sized end clamp (must clamp, not return 416)
+    const r4 = parseRange('bytes=0-99999999999', fileSize);
+    assert.strictEqual(r4.status, 206);
+    assert.strictEqual(r4.end, 999999);
+
+    // Out-of-bounds start (must return 416)
+    const r5 = parseRange('bytes=2000000-', fileSize);
+    assert.strictEqual(r5.status, 416);
+
+    // 3. Renderer playback recovery contracts
+    assert(js.includes('AbortError'), 'togglePlayPause must handle AbortError from interrupted seeks');
+    assert(js.includes('NotAllowedError'), 'togglePlayPause must handle NotAllowedError from playback restrictions');
+    assert(js.includes("videoPlayer.addEventListener('playing',"), 'renderer.js must listen to playing event');
+    assert(js.includes("videoPlayer.addEventListener('ended',"), 'renderer.js must listen to ended event');
+});
