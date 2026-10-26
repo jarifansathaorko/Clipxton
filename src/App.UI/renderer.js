@@ -777,6 +777,30 @@ function setupEventListeners() {
   }
   setupProjectSelectorDropdown();
   setupSubtitleDragAndDrop();
+
+  if (btnGlobalCancel) {
+    btnGlobalCancel.addEventListener('click', async () => {
+      if (state.isTranscribing) {
+        btnGlobalCancel.disabled = true;
+        btnGlobalCancel.textContent = 'Cancelling...';
+        showToast('Cancelling transcription...', 'info');
+        try {
+          await window.api.cancelTranscription();
+        } catch (e) {
+          console.warn('Cancel transcription error:', e);
+        }
+      } else if (state.isExporting) {
+        btnGlobalCancel.disabled = true;
+        btnGlobalCancel.textContent = 'Cancelling...';
+        showToast('Cancelling export...', 'info');
+        try {
+          await window.api.cancelExport();
+        } catch (e) {
+          console.warn('Cancel export error:', e);
+        }
+      }
+    });
+  }
   document.getElementById('btn-quick-settings').addEventListener('click', () => switchView('view-settings'));
   document.getElementById('btn-home-view-all-projects').addEventListener('click', () => switchView('view-projects'));
 
@@ -2073,10 +2097,10 @@ async function startTranscription() {
 
   updateBottomBar({
     title: 'Transcribing speech...',
-    detail: `Faster-Whisper (${modelSize}) processing audio`,
+    detail: `Whisper (${modelSize}) processing audio`,
     percent: 10,
     status: 'busy',
-    showCancel: false
+    showCancel: true
   });
 
   log('info', `Starting speech transcription with Whisper (${modelSize})...`);
@@ -2086,15 +2110,33 @@ async function startTranscription() {
     try {
       if (!state.isTranscribing) return;
       const statusRes = await window.api.getTranscriptionStatus();
-      if (statusRes && statusRes.percent !== undefined) {
-        const pct = Math.round(statusRes.percent);
-        updateBottomBar({
-          title: 'Transcribing speech...',
-          detail: statusRes.message || `Transcribing audio (${pct}%)...`,
-          percent: pct,
-          status: 'busy'
-        });
-        if (statusText) statusText.textContent = `${pct}% — ${statusRes.message || 'Transcribing...'}`;
+      if (statusRes) {
+        if (statusRes.status === 'cancelled') {
+          clearInterval(pollTimer);
+          state.isTranscribing = false;
+          showToast('Transcription was cancelled.', 'warning');
+          updateBottomBar({
+            title: 'Transcription Cancelled',
+            detail: 'Process stopped by user',
+            percent: 0,
+            status: 'online',
+            showCancel: false
+          });
+          if (statusText) statusText.textContent = 'Transcription cancelled';
+          if (statusDot) statusDot.className = 'status-indicator-dot online';
+          return;
+        }
+        if (statusRes.percent !== undefined) {
+          const pct = Math.round(statusRes.percent);
+          updateBottomBar({
+            title: 'Transcribing speech...',
+            detail: statusRes.message || `Transcribing audio (${pct}%)...`,
+            percent: pct,
+            status: 'busy',
+            showCancel: true
+          });
+          if (statusText) statusText.textContent = `${pct}% — ${statusRes.message || 'Transcribing...'}`;
+        }
       }
     } catch (e) {}
   }, 600);
@@ -2104,6 +2146,20 @@ async function startTranscription() {
       video_path: videoPath,
       model_size: modelSize
     });
+
+    if (res && (res.cancelled || res.status === 'cancelled')) {
+      showToast('Transcription was cancelled.', 'warning');
+      updateBottomBar({
+        title: 'Transcription Cancelled',
+        detail: 'Process stopped by user',
+        percent: 0,
+        status: 'online',
+        showCancel: false
+      });
+      if (statusText) statusText.textContent = 'Transcription cancelled';
+      if (statusDot) statusDot.className = 'status-indicator-dot online';
+      return;
+    }
 
     state.currentTranscript = res.transcript;
     log('info', `Transcription complete. Found ${res.transcript.segments.length} segments.`);
@@ -2123,7 +2179,8 @@ async function startTranscription() {
       title: 'Ready for AI Request',
       detail: `Transcript prepared (${res.transcript.segments.length} segments)`,
       percent: 100,
-      status: 'online'
+      status: 'online',
+      showCancel: false
     });
 
     // Auto-save project
@@ -2131,14 +2188,33 @@ async function startTranscription() {
     loadRecentProjectsList();
 
   } catch (err) {
-    log('error', `Transcription failed: ${err.message}`);
-    showToast(`Transcription failed: ${err.message}`, 'error');
-    if (statusDot) statusDot.className = 'status-indicator-dot error';
-    if (statusText) statusText.textContent = `Transcription failed: ${err.message}`;
-    updateBottomBar({ title: 'Transcription Failed', detail: err.message, status: 'error' });
+    const isCancel = err.message && err.message.toLowerCase().includes('cancel');
+    if (isCancel) {
+      showToast('Transcription was cancelled.', 'warning');
+      updateBottomBar({
+        title: 'Transcription Cancelled',
+        detail: 'Process stopped by user',
+        percent: 0,
+        status: 'online',
+        showCancel: false
+      });
+      if (statusText) statusText.textContent = 'Transcription cancelled';
+      if (statusDot) statusDot.className = 'status-indicator-dot online';
+    } else {
+      log('error', `Transcription failed: ${err.message}`);
+      showToast(`Transcription failed: ${err.message}`, 'error');
+      if (statusDot) statusDot.className = 'status-indicator-dot error';
+      if (statusText) statusText.textContent = `Transcription failed: ${err.message}`;
+      updateBottomBar({ title: 'Transcription Failed', detail: err.message, status: 'error', showCancel: false });
+    }
   } finally {
     state.isTranscribing = false;
     clearInterval(pollTimer);
+    if (btnGlobalCancel) {
+      btnGlobalCancel.disabled = false;
+      btnGlobalCancel.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> <span>Cancel</span>`;
+      btnGlobalCancel.style.display = 'none';
+    }
     const btnStart = document.getElementById('btn-start-transcription');
     const btnStartBig = document.getElementById('btn-start-transcribe-big');
     const btnRetranscribe = document.getElementById('btn-retranscribe');
@@ -3146,7 +3222,8 @@ async function exportSingleClip(clip) {
     title: `Exporting "${clip.title}"`,
     detail: 'Rendering vertical video and captions...',
     percent: 25,
-    status: 'busy'
+    status: 'busy',
+    showCancel: true
   });
 
   try {
@@ -3158,6 +3235,18 @@ async function exportSingleClip(clip) {
       settings: activeSettings,
       output_dir: state.exportDir
     });
+
+    if (res && (res.cancelled || res.status === 'cancelled')) {
+      showToast('Export was cancelled.', 'warning');
+      updateBottomBar({
+        title: 'Export Cancelled',
+        detail: 'Export stopped by user',
+        percent: 0,
+        status: 'online',
+        showCancel: false
+      });
+      return;
+    }
 
     clip.export_status = 'completed';
     clip.exported_file_path = res.exported_file_path;
@@ -3175,16 +3264,34 @@ async function exportSingleClip(clip) {
       title: 'Export Complete ✓',
       detail: `Saved to ${res.exported_file_path}`,
       percent: 100,
-      status: 'online'
+      status: 'online',
+      showCancel: false
     });
     showToast(`Clip exported successfully! Saved to ${res.exported_file_path}`, 'success', 6000);
 
   } catch (err) {
-    log('error', `Export failed: ${err.message}`);
-    showToast(`Export failed: ${err.message}`, 'error');
-    updateBottomBar({ title: 'Export Failed', detail: err.message, status: 'error' });
+    const isCancel = err.message && err.message.toLowerCase().includes('cancel');
+    if (isCancel) {
+      showToast('Export was cancelled.', 'warning');
+      updateBottomBar({
+        title: 'Export Cancelled',
+        detail: 'Export stopped by user',
+        percent: 0,
+        status: 'online',
+        showCancel: false
+      });
+    } else {
+      log('error', `Export failed: ${err.message}`);
+      showToast(`Export failed: ${err.message}`, 'error');
+      updateBottomBar({ title: 'Export Failed', detail: err.message, status: 'error', showCancel: false });
+    }
   } finally {
     state.isExporting = false;
+    if (btnGlobalCancel) {
+      btnGlobalCancel.disabled = false;
+      btnGlobalCancel.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> <span>Cancel</span>`;
+      btnGlobalCancel.style.display = 'none';
+    }
   }
 }
 
@@ -3203,6 +3310,7 @@ async function handleExportAllAcceptedClips() {
 
   state.isExporting = true;
   btnGlobalExport.disabled = true;
+  let wasCancelled = false;
 
   try {
     for (let i = 0; i < accepted.length; i++) {
@@ -3212,7 +3320,8 @@ async function handleExportAllAcceptedClips() {
         title: `Exporting Clip ${i + 1} of ${accepted.length}`,
         detail: `"${clip.title}"`,
         percent: pct,
-        status: 'busy'
+        status: 'busy',
+        showCancel: true
       });
 
       try {
@@ -3224,6 +3333,11 @@ async function handleExportAllAcceptedClips() {
           settings: batchSettings,
           output_dir: state.exportDir
         });
+
+        if (res && (res.cancelled || res.status === 'cancelled')) {
+          wasCancelled = true;
+          break;
+        }
 
         clip.export_status = 'completed';
         clip.exported_file_path = res.exported_file_path;
@@ -3238,21 +3352,42 @@ async function handleExportAllAcceptedClips() {
         });
 
       } catch (err) {
+        if (err.message && err.message.toLowerCase().includes('cancel')) {
+          wasCancelled = true;
+          break;
+        }
         log('error', `Batch export failed on clip ${clip.id}: ${err.message}`);
       }
     }
 
-    updateBottomBar({
-      title: 'Batch Export Completed! 🎉',
-      detail: `All clips saved in ${state.exportDir}`,
-      percent: 100,
-      status: 'online'
-    });
-    showToast(`Batch export completed! All clips saved in ${state.exportDir}`, 'success', 8000);
+    if (wasCancelled) {
+      showToast('Batch export was cancelled.', 'warning');
+      updateBottomBar({
+        title: 'Batch Export Cancelled',
+        detail: 'Export stopped by user',
+        percent: 0,
+        status: 'online',
+        showCancel: false
+      });
+    } else {
+      updateBottomBar({
+        title: 'Batch Export Completed! 🎉',
+        detail: `All clips saved in ${state.exportDir}`,
+        percent: 100,
+        status: 'online',
+        showCancel: false
+      });
+      showToast(`Batch export completed! All clips saved in ${state.exportDir}`, 'success', 8000);
+    }
 
   } finally {
     state.isExporting = false;
     btnGlobalExport.disabled = false;
+    if (btnGlobalCancel) {
+      btnGlobalCancel.disabled = false;
+      btnGlobalCancel.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> <span>Cancel</span>`;
+      btnGlobalCancel.style.display = 'none';
+    }
   }
 }
 

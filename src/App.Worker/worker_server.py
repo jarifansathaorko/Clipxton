@@ -313,12 +313,29 @@ class WorkerHandler(BaseHTTPRequestHandler):
                         "success": True
                     })
                 except Exception as e:
+                    err_msg = str(e)
+                    is_cancelled = "cancelled" in err_msg.lower()
                     with _task_lock:
-                        _worker_tasks["transcription"]["status"] = "error"
+                        _worker_tasks["transcription"]["status"] = "cancelled" if is_cancelled else "error"
                         _worker_tasks["transcription"]["percent"] = 0.0
-                        _worker_tasks["transcription"]["error"] = str(e)
-                        _worker_tasks["transcription"]["message"] = f"Transcription failed: {str(e)}"
-                    return self._send_error(f"Transcription failed: {str(e)}", 500, "ERR_TRANS_FAILURE")
+                        _worker_tasks["transcription"]["error"] = err_msg
+                        _worker_tasks["transcription"]["message"] = "Transcription cancelled by user." if is_cancelled else f"Transcription failed: {err_msg}"
+                    if is_cancelled:
+                        return self._send_json({"success": False, "cancelled": True, "message": "Transcription cancelled by user."})
+                    return self._send_error(f"Transcription failed: {err_msg}", 500, "ERR_TRANS_FAILURE")
+
+            elif path == "/api/transcribe/cancel":
+                from transcription import cancel_transcription
+                cancel_transcription()
+                with _task_lock:
+                    _worker_tasks["transcription"]["status"] = "cancelled"
+                    _worker_tasks["transcription"]["message"] = "Transcription cancelled by user."
+                self._send_json({"success": True, "cancelled": True})
+
+            elif path == "/api/export/cancel":
+                from video_processor import cancel_export
+                cancel_export()
+                self._send_json({"success": True, "cancelled": True})
 
             elif path == "/api/ai/manual-packet":
                 raw_transcript = body.get("transcript")
@@ -408,14 +425,20 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 if not output_dir:
                     output_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "exports"))
 
-                out_file = export_clip(
-                    source_media=source_media,
-                    clip=clip,
-                    transcript=transcript,
-                    settings=settings,
-                    output_dir=output_dir
-                )
-                self._send_json({"exported_file_path": out_file, "success": True})
+                try:
+                    out_file = export_clip(
+                        source_media=source_media,
+                        clip=clip,
+                        transcript=transcript,
+                        settings=settings,
+                        output_dir=output_dir
+                    )
+                    self._send_json({"exported_file_path": out_file, "success": True})
+                except Exception as ex:
+                    if "cancelled" in str(ex).lower():
+                        self._send_json({"success": False, "cancelled": True, "message": "Export cancelled by user."})
+                    else:
+                        raise
 
             elif path == "/api/projects/save":
                 manifest_data = body.get("manifest")

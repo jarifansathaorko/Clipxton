@@ -20,6 +20,24 @@ _OPENVINO_PIPELINE_CACHE: Dict[Tuple[str, str, Optional[str]], Any] = {}
 
 MAX_MODEL_CACHE_SIZE = 2
 
+import threading
+_transcription_cancelled = False
+_cancel_lock = threading.Lock()
+
+def cancel_transcription():
+    global _transcription_cancelled
+    with _cancel_lock:
+        _transcription_cancelled = True
+
+def is_transcription_cancelled() -> bool:
+    with _cancel_lock:
+        return _transcription_cancelled
+
+def reset_transcription_cancellation():
+    global _transcription_cancelled
+    with _cancel_lock:
+        _transcription_cancelled = False
+
 def _evict_cache(cache_dict):
     """Evicts oldest model to prevent RAM/VRAM exhaustion."""
     while len(cache_dict) >= MAX_MODEL_CACHE_SIZE:
@@ -101,65 +119,92 @@ def transcribe_audio_file_openvino(
         ).astype(np.float32)
         framerate = 16000
 
+    reset_transcription_cancellation()
     total_audio_sec = max(1.0, len(audio) / framerate)
 
-    if progress_callback:
-        progress_callback(35.0, f"Transcribing {int(total_audio_sec)}s on Intel Arc GPU...")
-
-    res = pipeline.generate(audio, return_timestamps=True)
-
-    if progress_callback:
-        progress_callback(85.0, "Aligning word timestamps and speaker segments...")
-
     segments_list = []
-    all_words = getattr(res, "words", []) or []
-    w_idx = 0
+    seg_counter = 1
     current_speaker = "speaker_0"
-    last_end = 0.0
+    last_end_sec = 0.0
 
-    for idx, chunk in enumerate(res.chunks, start=1):
-        c_start_ms = int(chunk.start_ts * 1000)
-        c_end_ms = int(chunk.end_ts * 1000)
+    window_sec = 30.0
+    samples_per_win = int(window_sec * framerate)
+    total_samples = len(audio)
+    num_windows = max(1, int(np.ceil(total_samples / samples_per_win)))
 
-        # Speaker turnover heuristic (gap > 1.2s)
-        if idx > 1 and (chunk.start_ts - last_end) > 1.2:
-            current_speaker = "speaker_1" if current_speaker == "speaker_0" else "speaker_0"
-        last_end = chunk.end_ts
+    for win_i in range(num_windows):
+        if is_transcription_cancelled():
+            raise RuntimeError("Transcription cancelled by user.")
 
-        chunk_words = []
-        while w_idx < len(all_words):
-            w = all_words[w_idx]
-            if w.start_ts <= chunk.end_ts + 0.15:
-                chunk_words.append(WordItem(
-                    word=w.word.strip(),
-                    start_ms=int(w.start_ts * 1000),
-                    end_ms=max(int(w.start_ts * 1000), int(w.end_ts * 1000)),
-                    probability=None
-                ))
-                w_idx += 1
-            else:
-                break
+        start_samp = win_i * samples_per_win
+        end_samp = min(total_samples, (win_i + 1) * samples_per_win)
+        win_offset_sec = win_i * window_sec
+        chunk_audio = audio[start_samp:end_samp]
 
-        # Fallback word tokens if word-level list was empty
-        if not chunk_words:
-            tokens = chunk.text.strip().split()
-            if tokens:
-                step = (c_end_ms - c_start_ms) / len(tokens)
-                for t_idx, tok in enumerate(tokens):
+        if len(chunk_audio) < 1600:
+            continue
+
+        pct = 25.0 + min(65.0, ((win_i + 1) / num_windows) * 65.0)
+        curr_proc_sec = int(min(total_audio_sec, (win_i + 1) * window_sec))
+        if progress_callback:
+            progress_callback(pct, f"Transcribed {len(segments_list)} segments ({curr_proc_sec}s / {int(total_audio_sec)}s)...")
+
+        res = pipeline.generate(chunk_audio, return_timestamps=True)
+
+        if is_transcription_cancelled():
+            raise RuntimeError("Transcription cancelled by user.")
+
+        all_words = getattr(res, "words", []) or []
+        w_idx = 0
+
+        for chunk in res.chunks:
+            if not chunk.text or not chunk.text.strip():
+                continue
+
+            actual_start_sec = chunk.start_ts + win_offset_sec
+            actual_end_sec = chunk.end_ts + win_offset_sec
+            c_start_ms = int(actual_start_sec * 1000)
+            c_end_ms = int(actual_end_sec * 1000)
+
+            # Speaker turnover heuristic (gap > 1.2s)
+            if seg_counter > 1 and (actual_start_sec - last_end_sec) > 1.2:
+                current_speaker = "speaker_1" if current_speaker == "speaker_0" else "speaker_0"
+            last_end_sec = actual_end_sec
+
+            chunk_words = []
+            while w_idx < len(all_words):
+                w = all_words[w_idx]
+                if w.start_ts <= chunk.end_ts + 0.15:
                     chunk_words.append(WordItem(
-                        word=tok,
-                        start_ms=int(c_start_ms + t_idx * step),
-                        end_ms=int(c_start_ms + (t_idx + 1) * step)
+                        word=w.word.strip(),
+                        start_ms=int((w.start_ts + win_offset_sec) * 1000),
+                        end_ms=max(int((w.start_ts + win_offset_sec) * 1000), int((w.end_ts + win_offset_sec) * 1000)),
+                        probability=None
                     ))
+                    w_idx += 1
+                else:
+                    break
 
-        segments_list.append(TranscriptSegment(
-            id=idx,
-            start_ms=c_start_ms,
-            end_ms=c_end_ms,
-            speaker=current_speaker,
-            text=chunk.text.strip(),
-            words=chunk_words
-        ))
+            if not chunk_words:
+                tokens = chunk.text.strip().split()
+                if tokens:
+                    step = max(1.0, float(c_end_ms - c_start_ms)) / len(tokens)
+                    for t_idx, tok in enumerate(tokens):
+                        chunk_words.append(WordItem(
+                            word=tok,
+                            start_ms=int(c_start_ms + t_idx * step),
+                            end_ms=int(c_start_ms + (t_idx + 1) * step)
+                        ))
+
+            segments_list.append(TranscriptSegment(
+                id=seg_counter,
+                start_ms=c_start_ms,
+                end_ms=c_end_ms,
+                speaker=current_speaker,
+                text=chunk.text.strip(),
+                words=chunk_words
+            ))
+            seg_counter += 1
 
     total_dur_ms = int(total_audio_sec * 1000)
     result = TranscriptData(
@@ -305,7 +350,10 @@ def transcribe_audio_file(
         last_end_sec = 0.0
         total_audio_sec = max(1.0, info.duration if hasattr(info, "duration") and info.duration else 1.0)
 
+        reset_transcription_cancellation()
         for seg in segments_gen:
+            if is_transcription_cancelled():
+                raise RuntimeError("Transcription cancelled by user.")
             start_ms = int(seg.start * 1000)
             end_ms = int(seg.end * 1000)
 
