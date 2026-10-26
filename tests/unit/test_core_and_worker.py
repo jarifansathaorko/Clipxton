@@ -221,6 +221,18 @@ def test_hardware_acceleration():
     hw = detect_hardware_acceleration()
     assert "recommended_encoder" in hw
     assert "encoders_found" in hw
+    assert "recommended_decoder" in hw
+    assert "active_gpu" in hw
+    assert "gpu_vendor" in hw
+    assert "nvenc" in hw
+    assert "qsv" in hw
+    assert "amf" in hw
+    assert hw["recommended_encoder"] in ["h264_qsv", "h264_nvenc", "h264_amf", "libx264"]
+
+def test_hardware_acceleration_caching():
+    hw1 = detect_hardware_acceleration(force_refresh=False)
+    hw2 = detect_hardware_acceleration(force_refresh=False)
+    assert hw1 is hw2
 
 def test_subtitles_generation(tmp_path):
     transcript = TranscriptData(

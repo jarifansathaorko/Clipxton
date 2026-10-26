@@ -57,21 +57,133 @@ from media_probe import find_binary, probe_media_file
 
 _HW_ACCEL_CACHE: Optional[Dict[str, Any]] = None
 
+def _detect_gpu_devices() -> List[str]:
+    """
+    Detects physical GPU video controllers on the system.
+    On Windows, queries the display adapter registry class for instant (<1ms) detection.
+    """
+    devices: List[str] = []
+    if os.name == 'nt':
+        try:
+            import winreg
+            key_path = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as k:
+                num_subkeys = winreg.QueryInfoKey(k)[0]
+                for i in range(num_subkeys):
+                    sub_name = winreg.EnumKey(k, i)
+                    if sub_name.isdigit():
+                        try:
+                            with winreg.OpenKey(k, sub_name) as sub_k:
+                                desc, _ = winreg.QueryValueEx(sub_k, "DriverDesc")
+                                if desc and isinstance(desc, str):
+                                    desc_clean = desc.strip()
+                                    if desc_clean and desc_clean not in devices:
+                                        devices.append(desc_clean)
+                        except OSError:
+                            pass
+        except Exception:
+            pass
+    return devices
+
+def _probe_encoder_functional(ffmpeg_bin: str, encoder: str) -> bool:
+    """
+    Validates whether a hardware encoder actually runs without error on the
+    system's installed GPU and graphics driver by encoding 1 test frame into the null muxer.
+    """
+    if not ffmpeg_bin or not os.path.exists(ffmpeg_bin):
+        return False
+    startupinfo = None
+    if os.name == 'nt':
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    cmd = [
+        ffmpeg_bin,
+        "-v", "error",
+        "-f", "lavfi",
+        "-i", "testsrc=size=64x64:rate=1",
+        "-frames:v", "1",
+        "-c:v", encoder,
+        "-f", "null",
+        "-"
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            startupinfo=startupinfo,
+            timeout=2.0,
+            check=False
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+def _probe_decoder_functional(ffmpeg_bin: str, hwaccel: str) -> bool:
+    """
+    Validates whether a hardware decoding pipeline actually runs on the system.
+    """
+    if not ffmpeg_bin or not os.path.exists(ffmpeg_bin):
+        return False
+    startupinfo = None
+    if os.name == 'nt':
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    cmd = [
+        ffmpeg_bin,
+        "-v", "error",
+        "-hwaccel", hwaccel,
+        "-f", "lavfi",
+        "-i", "testsrc=size=64x64:rate=1",
+        "-frames:v", "1",
+        "-f", "null",
+        "-"
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            startupinfo=startupinfo,
+            timeout=2.0,
+            check=False
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
 def detect_hardware_acceleration(force_refresh: bool = False) -> Dict[str, Any]:
     """
-    Probes ffmpeg for available hardware encoders: NVENC, QSV, AMF (cached).
+    Probes ffmpeg and host GPU hardware for functional hardware acceleration:
+    Intel Arc/QuickSync (QSV), NVIDIA (NVENC), and AMD (AMF) with hardware decoding.
+    Results are cached in-memory unless force_refresh is True.
     """
     global _HW_ACCEL_CACHE
     if _HW_ACCEL_CACHE is not None and not force_refresh:
         return _HW_ACCEL_CACHE
+
     ffmpeg_bin = find_binary("ffmpeg")
-    result = {
+    result: Dict[str, Any] = {
         "nvenc": False,
         "qsv": False,
         "amf": False,
         "recommended_encoder": "libx264",
-        "encoders_found": []
+        "recommended_decoder": None,
+        "encoders_found": [],
+        "active_gpu": "None",
+        "gpu_vendor": "unknown",
+        "gpu_devices": []
     }
+
+    if not ffmpeg_bin or not os.path.exists(ffmpeg_bin):
+        _HW_ACCEL_CACHE = result
+        return result
 
     try:
         startupinfo = None
@@ -91,17 +203,47 @@ def detect_hardware_acceleration(force_refresh: bool = False) -> Dict[str, Any]:
         )
 
         out = proc.stdout + "\n" + proc.stderr
+        compiled_encoders: List[str] = []
         if "h264_nvenc" in out:
-            result["nvenc"] = True
-            result["encoders_found"].append("h264_nvenc")
+            compiled_encoders.append("h264_nvenc")
         if "h264_qsv" in out:
-            result["qsv"] = True
-            result["encoders_found"].append("h264_qsv")
+            compiled_encoders.append("h264_qsv")
         if "h264_amf" in out:
-            result["amf"] = True
-            result["encoders_found"].append("h264_amf")
+            compiled_encoders.append("h264_amf")
 
-        if result["nvenc"]:
+        result["encoders_found"] = compiled_encoders
+
+        # Detect installed physical GPUs and vendor
+        gpu_devices = _detect_gpu_devices()
+        result["gpu_devices"] = gpu_devices
+        result["active_gpu"] = gpu_devices[0] if gpu_devices else "Unknown"
+
+        gpu_text = " ".join(gpu_devices).lower()
+        vendor = "unknown"
+        if any(w in gpu_text for w in ["nvidia", "geforce", "quadro", "rtx", "gtx"]):
+            vendor = "nvidia"
+        elif any(w in gpu_text for w in ["intel", "arc", "iris", "uhd"]):
+            vendor = "intel"
+        elif any(w in gpu_text for w in ["amd", "radeon"]):
+            vendor = "amd"
+        result["gpu_vendor"] = vendor
+
+        # Functionally verify each compiled encoder on physical hardware
+        if "h264_nvenc" in compiled_encoders:
+            result["nvenc"] = _probe_encoder_functional(ffmpeg_bin, "h264_nvenc")
+        if "h264_qsv" in compiled_encoders:
+            result["qsv"] = _probe_encoder_functional(ffmpeg_bin, "h264_qsv")
+        if "h264_amf" in compiled_encoders:
+            result["amf"] = _probe_encoder_functional(ffmpeg_bin, "h264_amf")
+
+        # Pick recommended encoder based on verified functional hardware
+        if vendor == "intel" and result["qsv"]:
+            result["recommended_encoder"] = "h264_qsv"
+        elif vendor == "nvidia" and result["nvenc"]:
+            result["recommended_encoder"] = "h264_nvenc"
+        elif vendor == "amd" and result["amf"]:
+            result["recommended_encoder"] = "h264_amf"
+        elif result["nvenc"]:
             result["recommended_encoder"] = "h264_nvenc"
         elif result["qsv"]:
             result["recommended_encoder"] = "h264_qsv"
@@ -110,8 +252,22 @@ def detect_hardware_acceleration(force_refresh: bool = False) -> Dict[str, Any]:
         else:
             result["recommended_encoder"] = "libx264"
 
+        # Determine optimal hardware decoding method
+        if result["recommended_encoder"] != "libx264":
+            if os.name == 'nt':
+                if _probe_decoder_functional(ffmpeg_bin, "d3d11va"):
+                    result["recommended_decoder"] = "d3d11va"
+                elif _probe_decoder_functional(ffmpeg_bin, "dxva2"):
+                    result["recommended_decoder"] = "dxva2"
+                elif _probe_decoder_functional(ffmpeg_bin, "auto"):
+                    result["recommended_decoder"] = "auto"
+            else:
+                if _probe_decoder_functional(ffmpeg_bin, "auto"):
+                    result["recommended_decoder"] = "auto"
+
     except Exception:
         result["recommended_encoder"] = "libx264"
+        result["recommended_decoder"] = None
 
     _HW_ACCEL_CACHE = result
     return result
@@ -702,31 +858,46 @@ def export_clip(
     ffmpeg_bin = find_binary("ffmpeg")
     hw_info = detect_hardware_acceleration()
 
+    requested_gpu = (getattr(settings, "gpu_acceleration", "auto") or "auto").lower()
     encoder = "libx264"
-    encoder_args = ["-preset", "medium", "-crf", "22"]
+    decoder_hwaccel = None
 
-    if settings.gpu_acceleration == "auto":
-        encoder = hw_info["recommended_encoder"]
-    elif settings.gpu_acceleration in ["nvenc", "h264_nvenc"] and hw_info["nvenc"]:
-        encoder = "h264_nvenc"
-    elif settings.gpu_acceleration in ["qsv", "h264_qsv"] and hw_info["qsv"]:
+    if requested_gpu == "auto":
+        encoder = hw_info.get("recommended_encoder", "libx264")
+    elif requested_gpu in ["qsv", "h264_qsv"] and hw_info.get("qsv"):
         encoder = "h264_qsv"
-    elif settings.gpu_acceleration in ["amf", "h264_amf"] and hw_info["amf"]:
+    elif requested_gpu in ["nvenc", "h264_nvenc"] and hw_info.get("nvenc"):
+        encoder = "h264_nvenc"
+    elif requested_gpu in ["amf", "h264_amf"] and hw_info.get("amf"):
         encoder = "h264_amf"
+    elif requested_gpu in ["cpu", "libx264"]:
+        encoder = "libx264"
+    else:
+        # Fall back to recommended encoder or CPU if requested encoder unavailable
+        encoder = hw_info.get("recommended_encoder", "libx264")
 
-    if encoder == "h264_nvenc":
-        encoder_args = ["-preset", "p4", "-cq", "23"]
-    elif encoder == "h264_qsv":
+    logical_cores = os.cpu_count() or 4
+    optimal_threads = str(max(1, min(16, logical_cores - 1)))
+
+    if encoder == "h264_qsv":
         # Optimized for Intel Arc GPU hardware pipeline:
         # -preset faster: maximum throughput with crisp visual fidelity
         # -async_depth 4: hardware frame parallelism in Intel Arc media engine
+        # -global_quality 23: ICQ mode for optimal balance of quality and small filesize
         encoder_args = ["-preset", "faster", "-global_quality", "23", "-async_depth", "4"]
+        decoder_hwaccel = hw_info.get("recommended_decoder")
+    elif encoder == "h264_nvenc":
+        # Optimized for NVIDIA NVENC hardware pipeline
+        encoder_args = ["-preset", "p4", "-cq", "23"]
+        decoder_hwaccel = hw_info.get("recommended_decoder")
     elif encoder == "h264_amf":
+        # Optimized for AMD AMF hardware pipeline
         encoder_args = ["-quality", "balanced", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24"]
-    elif encoder == "libx264":
-        logical_cores = os.cpu_count() or 4
-        optimal_threads = str(max(1, min(16, logical_cores - 1)))
+        decoder_hwaccel = hw_info.get("recommended_decoder")
+    else:
+        encoder = "libx264"
         encoder_args = ["-preset", "medium", "-crf", "22", "-threads", optimal_threads]
+        decoder_hwaccel = None
 
     crop_x_percent = clip.crop_x_percent if clip.crop_x_percent is not None else settings.crop_x_percent
     crop_mode = getattr(clip, "crop_mode", None) or getattr(settings, "crop_mode", "crop")
@@ -754,20 +925,25 @@ def export_clip(
         escaped_ass = ass_filename.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\''")
         filter_chains.append(f"subtitles='{escaped_ass}'")
 
+    # If encoding on hardware, align pixel format to native nv12 to eliminate conversion overhead
+    if encoder != "libx264":
+        filter_chains.append("format=nv12")
+
     combined_filter = ",".join(filter_chains)
 
     if progress_callback:
         progress_callback(10.0, f"Exporting {clip.title} ({duration_sec:.1f}s) via {encoder}...")
 
-    cmd = [
-        ffmpeg_bin,
-        "-y",
+    cmd = [ffmpeg_bin, "-y"]
+    if decoder_hwaccel:
+        cmd.extend(["-hwaccel", decoder_hwaccel])
+    cmd.extend([
         "-ss", f"{start_sec:.3f}",
         "-to", f"{end_sec:.3f}",
         "-i", source_media.file_path,
         "-vf", combined_filter,
         "-c:v", encoder
-    ]
+    ])
     cmd.extend(encoder_args)
     cmd.extend([
         "-c:a", "aac",
@@ -804,22 +980,28 @@ def export_clip(
         if is_export_cancelled():
             raise RuntimeError("Export cancelled by user.")
 
-        # Fallback to CPU if hardware encoder fails
+        # Fallback to CPU if hardware encoder or decoder fails
         if proc.returncode != 0 and encoder != "libx264":
             if is_export_cancelled():
                 raise RuntimeError("Export cancelled by user.")
             if progress_callback:
                 progress_callback(30.0, f"{encoder} failed, falling back to CPU encoder (libx264)...")
+
+            # Remove format=nv12 for pure CPU filter chain compatibility
+            fallback_filter_chains = [f for f in filter_chains if f != "format=nv12"]
+            fallback_filter = ",".join(fallback_filter_chains)
+
             cmd_fallback = [
                 ffmpeg_bin,
                 "-y",
                 "-ss", f"{start_sec:.3f}",
                 "-to", f"{end_sec:.3f}",
                 "-i", source_media.file_path,
-                "-vf", combined_filter,
+                "-vf", fallback_filter,
                 "-c:v", "libx264",
                 "-preset", "fast",
                 "-crf", "22",
+                "-threads", optimal_threads,
                 "-c:a", "aac",
                 "-b:a", "192k",
                 "-ac", "2",
