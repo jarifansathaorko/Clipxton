@@ -167,3 +167,18 @@ def test_intel_arc_tools_status():
     all_st = tool_manager.get_all_tools_status()
     assert "intel_arc" in all_st
     assert "available" in all_st["intel_arc"]
+
+
+def test_system_hardware_profiling():
+    import tool_manager
+    hw = tool_manager.get_system_hardware_profile()
+    assert "cpu" in hw
+    assert "memory" in hw
+    assert "gpu" in hw
+    assert "recommendations" in hw
+
+    assert hw["cpu"]["logical_cores"] >= 1
+    assert hw["cpu"]["optimal_threads"] >= 1
+    assert hw["memory"]["total_gb"] > 0
+    assert hw["recommendations"]["optimal_whisper_model"] in ["base.en", "small.en", "medium.en", "large-v3"]
+    assert "power_mode" in hw["recommendations"]
