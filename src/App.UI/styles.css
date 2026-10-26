@@ -3106,3 +3106,313 @@ input:checked + .slider:before {
 [data-theme="white_cream"] .step-item.completed {
   color: var(--text-main);
 }
+
+
+/* ==================== CLIP SETUP PROMPT MODAL ==================== */
+.clip-setup-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 7, 20, 0.85);
+  backdrop-filter: blur(14px);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+  animation: fadeIn 0.22s ease-out;
+}
+
+[data-theme="white_cream"] .clip-setup-modal-backdrop {
+  background: rgba(220, 215, 205, 0.75);
+}
+
+.clip-setup-modal-card {
+  width: 100%;
+  max-width: 640px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 16px);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), 0 0 24px rgba(88, 101, 242, 0.15);
+  padding: 24px 28px;
+  color: var(--text-color);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+[data-theme="white_cream"] .clip-setup-modal-card {
+  box-shadow: 0 16px 45px rgba(0, 0, 0, 0.15), 0 0 16px rgba(180, 150, 100, 0.15);
+}
+
+.clip-setup-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.clip-setup-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.clip-setup-icon-box {
+  font-size: 26px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(88, 101, 242, 0.12);
+  border: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.clip-setup-header-left h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-color);
+}
+
+.clip-setup-subtitle {
+  margin: 2px 0 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.clip-setup-btn-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  transition: color 0.15s, background 0.15s;
+}
+
+.clip-setup-btn-close:hover {
+  color: var(--text-color);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.clip-setup-video-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+[data-theme="white_cream"] .clip-setup-video-meta {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.clip-meta-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-color);
+  background: rgba(88, 101, 242, 0.15);
+  padding: 3px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.3px;
+}
+
+.clip-setup-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.clip-setup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+[data-theme="white_cream"] .clip-setup-section {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.clip-setup-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.clip-setup-section-title strong {
+  color: var(--text-color);
+}
+
+.clip-setup-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.clip-setup-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-chip {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+[data-theme="white_cream"] .setup-chip {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.setup-chip:hover {
+  color: var(--text-color);
+  border-color: var(--accent);
+}
+
+.setup-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(88, 101, 242, 0.35);
+}
+
+.setup-custom-count-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+}
+
+.setup-custom-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.setup-num-input {
+  width: 60px !important;
+  font-size: 12px !important;
+  padding: 4px 6px !important;
+  text-align: center;
+}
+
+.clip-setup-duration-inputs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.setup-input-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-input-pair label {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.setup-input-pair input {
+  width: 80px !important;
+  font-size: 12px !important;
+  padding: 5px 8px !important;
+  text-align: center;
+}
+
+.setup-duration-divider {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.clip-setup-grid-duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.clip-setup-sublabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: block;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.clip-setup-btn-group {
+  display: flex;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+}
+
+[data-theme="white_cream"] .clip-setup-btn-group {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.setup-btn-pill {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-xs);
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.setup-btn-pill:hover {
+  color: var(--text-color);
+}
+
+.setup-btn-pill.active {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.clip-setup-remember-row {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.clip-setup-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 10px;
+}

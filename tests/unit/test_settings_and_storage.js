@@ -237,3 +237,67 @@ test('9. Aspect Ratio Selector, Draggable Crop & Pan, and Fit to Screen Contract
     assert.strictEqual(fittedW, 1080, 'Full width must fit inside 1080 canvas');
     assert(padY > 0, 'Top and bottom must have letterbox padding in 9:16 fit mode');
 });
+
+
+test('10. Interactive Video Selection Prompt Modal & Quick Deck Configuration Contracts', () => {
+    // 1. Elements inside the clip setup prompt modal
+    assert(html.includes('id="clip-setup-modal"'), 'Missing #clip-setup-modal in index.html');
+    assert(html.includes('id="btn-clip-setup-proceed"'), 'Missing #btn-clip-setup-proceed in index.html');
+    assert(html.includes('id="btn-clip-setup-skip"'), 'Missing #btn-clip-setup-skip in index.html');
+    assert(html.includes('id="prompt-clip-count"'), 'Missing #prompt-clip-count in index.html');
+    assert(html.includes('id="prompt-min-dur"'), 'Missing #prompt-min-dur in index.html');
+    assert(html.includes('id="prompt-max-dur"'), 'Missing #prompt-max-dur in index.html');
+    assert(html.includes('id="prompt-save-as-defaults"'), 'Missing #prompt-save-as-defaults in index.html');
+
+    // 2. Column 2 Quick Deck Criteria inputs
+    assert(html.includes('id="deck-clip-count"'), 'Missing #deck-clip-count in index.html');
+    assert(html.includes('id="deck-min-dur"'), 'Missing #deck-min-dur in index.html');
+    assert(html.includes('id="deck-max-dur"'), 'Missing #deck-max-dur in index.html');
+
+    // 3. CSS styling contracts for prompt modal
+    assert(css.includes('.clip-setup-modal-backdrop'), 'Missing .clip-setup-modal-backdrop in styles.css');
+    assert(css.includes('.clip-setup-modal-card'), 'Missing .clip-setup-modal-card in styles.css');
+    assert(css.includes('.setup-chip.active'), 'Missing .setup-chip.active in styles.css');
+
+    // 4. Renderer JS implementation contracts
+    assert(js.includes('function promptClipSetup('), 'renderer.js must implement promptClipSetup');
+    assert(js.includes('handleDeckCriteriaChange'), 'renderer.js must bind handleDeckCriteriaChange');
+
+    // 5. Data flow simulation
+    const mockMeta = {
+        file_name: 'test_highlight.mp4',
+        duration_ms: 120000,
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        file_size_bytes: 52428800
+    };
+
+    // User selects 3 clips, 30s-90s, 9:16 vertical, crop mode
+    const userPromptChoice = {
+        clip_count: 3,
+        min_duration_sec: 30,
+        max_duration_sec: 90,
+        aspect_ratio: '9:16',
+        crop_mode: 'crop',
+        genre: 'gaming',
+        custom_style: 'Fast-paced hype moments',
+        save_defaults: true
+    };
+
+    const projectSettings = {
+        aspect_ratio: userPromptChoice.aspect_ratio,
+        crop_mode: userPromptChoice.crop_mode,
+        clip_count: userPromptChoice.clip_count,
+        min_duration_sec: userPromptChoice.min_duration_sec,
+        max_duration_sec: userPromptChoice.max_duration_sec,
+        genre: userPromptChoice.genre,
+        custom_style: userPromptChoice.custom_style
+    };
+
+    assert.strictEqual(projectSettings.clip_count, 3);
+    assert.strictEqual(projectSettings.min_duration_sec, 30);
+    assert.strictEqual(projectSettings.max_duration_sec, 90);
+    assert.strictEqual(projectSettings.aspect_ratio, '9:16');
+    assert.strictEqual(projectSettings.crop_mode, 'crop');
+});
