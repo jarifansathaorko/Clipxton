@@ -111,6 +111,21 @@ async function uploadAsset(uploadUrlTemplate, assetPath, token) {
     });
 }
 
+async function uploadAssetWithRetry(uploadUrlTemplate, assetPath, token, maxRetries = 3) {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+            return await uploadAsset(uploadUrlTemplate, assetPath, token);
+        } catch (err) {
+            console.warn(`  Upload attempt ${attempt}/${maxRetries} failed: ${err.message}`);
+            if (attempt === maxRetries) {
+                throw err;
+            }
+            console.log(`  Retrying in 5 seconds...`);
+            await new Promise(r => setTimeout(r, 5000));
+        }
+    }
+}
+
 async function publishToRepo(owner, repo, tag, releaseName, releaseBody, assets, token) {
     console.log(`\n==========================================================`);
     console.log(`Publishing release ${tag} to ${owner}/${repo}`);
@@ -158,7 +173,7 @@ async function publishToRepo(owner, repo, tag, releaseName, releaseBody, assets,
         }
     }
 
-    // 2. Fetch existing assets to remove stale ones if replacing
+    // 2. Fetch existing assets
     const existingAssetsRes = await request({
         hostname: 'api.github.com',
         path: `/repos/${owner}/${repo}/releases/${release.id}/assets`,
@@ -175,22 +190,33 @@ async function publishToRepo(owner, repo, tag, releaseName, releaseBody, assets,
     // 3. Upload assets
     for (const assetPath of assets) {
         const filename = path.basename(assetPath);
+        const stat = fs.statSync(assetPath);
         const match = existingAssets.find(a => a.name === filename);
-        if (match) {
-            console.log(`  Deleting existing asset ${filename} (id: ${match.id})...`);
-            await request({
-                hostname: 'api.github.com',
-                path: `/repos/${owner}/${repo}/releases/assets/${match.id}`,
-                method: 'DELETE',
-                headers: {
-                    'Authorization': `token ${token}`,
-                    'User-Agent': 'Clipxton-Release-Publisher',
-                    'Accept': 'application/vnd.github.v3+json'
-                }
-            });
+
+        if (match && match.size === stat.size && match.state === 'uploaded') {
+            console.log(`  ✓ Existing asset ${filename} is up-to-date (${(stat.size / 1024 / 1024).toFixed(2)} MB). Skipping re-upload.`);
+            continue;
         }
 
-        await uploadAsset(release.upload_url, assetPath, token);
+        if (match) {
+            console.log(`  Deleting existing/incomplete asset ${filename} (id: ${match.id})...`);
+            try {
+                await request({
+                    hostname: 'api.github.com',
+                    path: `/repos/${owner}/${repo}/releases/assets/${match.id}`,
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': `token ${token}`,
+                        'User-Agent': 'Clipxton-Release-Publisher',
+                        'Accept': 'application/vnd.github.v3+json'
+                    }
+                });
+            } catch (delErr) {
+                console.warn(`  Warning: could not delete asset ${filename}: ${delErr.message}`);
+            }
+        }
+
+        await uploadAssetWithRetry(release.upload_url, assetPath, token);
     }
 
     console.log(`\nAll assets published to ${owner}/${repo} successfully!`);
