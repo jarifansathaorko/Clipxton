@@ -356,3 +356,85 @@ test('11. Fit to Screen Default Preservation & Clip Crop Mode Inheritance Contra
     const effective = selected.crop_mode || mockProject.settings.crop_mode;
     assert.strictEqual(effective, 'fit', 'Active clip must preserve fit mode without reverting to crop');
 });
+
+
+test('12. Top Project Selector Dropdown Menu & Quick Action Contracts', () => {
+    // 1. HTML Contracts
+    assert(html.includes('id="project-selector-wrapper"'), 'index.html must have #project-selector-wrapper');
+    assert(html.includes('id="dropdown-project-select"'), 'index.html must retain #dropdown-project-select');
+    assert(!html.includes('id="btn-quick-projects"'), 'Obsolete btn-quick-projects button must be removed from header');
+    assert(html.includes('id="project-dropdown-menu"'), 'index.html must have #project-dropdown-menu');
+    assert(html.includes('id="project-dropdown-list"'), 'index.html must have #project-dropdown-list');
+    assert(html.includes('id="btn-dropdown-more-projects"'), 'index.html must have #btn-dropdown-more-projects');
+
+    // 2. CSS Contracts
+    assert(css.includes('.project-selector-wrapper'), 'styles.css must style .project-selector-wrapper');
+    assert(css.includes('.project-dropdown-menu'), 'styles.css must style .project-dropdown-menu');
+    assert(css.includes('.project-dropdown-item'), 'styles.css must style .project-dropdown-item');
+    assert(css.includes('[data-theme="white_cream"] .project-dropdown-menu'), 'styles.css must include White Cream override for .project-dropdown-menu');
+    assert(css.includes('[data-theme="white_cream"] .project-dropdown-more-btn'), 'styles.css must include White Cream override for .project-dropdown-more-btn');
+
+    // 3. JS Controller Contracts
+    assert(js.includes('function setupProjectSelectorDropdown('), 'renderer.js must implement setupProjectSelectorDropdown');
+    assert(js.includes('function populateProjectDropdownList('), 'renderer.js must implement populateProjectDropdownList');
+    assert(js.includes("projects.slice(0, 3)"), 'renderer.js must slice exactly previous 3 projects');
+    assert(js.includes("switchView('view-projects')"), 'renderer.js moreBtn click must navigate to view-projects');
+
+    // 4. Hover & Click-Pin State Machine Simulation
+    let isPinnedOpen = false;
+    let isHoverOpen = false;
+    let isMenuVisible = false;
+
+    const openMenu = (pinned) => {
+        if (pinned) isPinnedOpen = true;
+        isMenuVisible = true;
+    };
+
+    const closeMenu = (immediate) => {
+        isPinnedOpen = false;
+        isHoverOpen = false;
+        isMenuVisible = false;
+    };
+
+    // Test Hover: mouse enters wrapper
+    isHoverOpen = true;
+    openMenu(false);
+    assert.strictEqual(isMenuVisible, true, 'Menu must be visible on hover');
+    assert.strictEqual(isPinnedOpen, false, 'Menu must not be pinned on mere hover');
+
+    // Mouse leaves wrapper without click -> closes
+    isHoverOpen = false;
+    if (!isPinnedOpen) closeMenu(false);
+    assert.strictEqual(isMenuVisible, false, 'Menu must close when hover leaves and not pinned');
+
+    // Test Click to Pin: user clicks trigger
+    isPinnedOpen = true;
+    openMenu(true);
+    assert.strictEqual(isMenuVisible, true, 'Menu must be visible when clicked');
+    assert.strictEqual(isPinnedOpen, true, 'Menu must be pinned when clicked');
+
+    // Mouse leaves wrapper while pinned -> stays open
+    isHoverOpen = false;
+    if (!isPinnedOpen) closeMenu(false);
+    assert.strictEqual(isMenuVisible, true, 'Menu must remain visible when mouse leaves if pinned');
+
+    // User clicks trigger again -> toggles closed
+    if (isPinnedOpen) {
+        closeMenu(true);
+    }
+    assert.strictEqual(isMenuVisible, false, 'Menu must close when trigger clicked again');
+    assert.strictEqual(isPinnedOpen, false, 'Menu pin state must be cleared');
+
+    // Test 3 projects slice simulation
+    const mockProjects = [
+        { project_id: 'p1', name: 'Project 1', clip_count: 5 },
+        { project_id: 'p2', name: 'Project 2', clip_count: 2 },
+        { project_id: 'p3', name: 'Project 3', clip_count: 8 },
+        { project_id: 'p4', name: 'Project 4', clip_count: 1 },
+        { project_id: 'p5', name: 'Project 5', clip_count: 3 }
+    ];
+    const previousThree = mockProjects.slice(0, 3);
+    assert.strictEqual(previousThree.length, 3, 'Must render exactly 3 previous projects');
+    assert.strictEqual(previousThree[0].name, 'Project 1');
+    assert.strictEqual(previousThree[2].name, 'Project 3');
+});

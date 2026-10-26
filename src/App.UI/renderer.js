@@ -765,7 +765,11 @@ function setupEventListeners() {
   });
 
   // Header quick buttons
-  document.getElementById('btn-quick-projects').addEventListener('click', () => switchView('view-projects'));
+  const btnQuickProjects = document.getElementById('btn-quick-projects');
+  if (btnQuickProjects) {
+    btnQuickProjects.addEventListener('click', () => switchView('view-projects'));
+  }
+  setupProjectSelectorDropdown();
   document.getElementById('btn-quick-settings').addEventListener('click', () => switchView('view-settings'));
   document.getElementById('btn-home-view-all-projects').addEventListener('click', () => switchView('view-projects'));
 
@@ -4059,3 +4063,181 @@ function renderUpdateStatus(status) {
 
 // Start app
 window.addEventListener('DOMContentLoaded', init);
+
+// ==================== TOP PROJECT SELECTOR & DROPDOWN ====================
+let projectDropdownState = {
+  isPinnedOpen: false,
+  isHoverOpen: false,
+  closeTimeout: null
+};
+
+function setupProjectSelectorDropdown() {
+  const wrapper = document.getElementById('project-selector-wrapper');
+  const pillBtn = document.getElementById('dropdown-project-select');
+  const menu = document.getElementById('project-dropdown-menu');
+  const moreBtn = document.getElementById('btn-dropdown-more-projects');
+
+  if (!wrapper || !pillBtn || !menu) return;
+
+  function openMenu(pinned = false) {
+    if (projectDropdownState.closeTimeout) {
+      clearTimeout(projectDropdownState.closeTimeout);
+      projectDropdownState.closeTimeout = null;
+    }
+    if (pinned) {
+      projectDropdownState.isPinnedOpen = true;
+    }
+    pillBtn.classList.add('open');
+    pillBtn.setAttribute('aria-expanded', 'true');
+    menu.style.display = 'block';
+    populateProjectDropdownList();
+  }
+
+  function closeMenu(immediate = false) {
+    const doClose = () => {
+      projectDropdownState.isPinnedOpen = false;
+      projectDropdownState.isHoverOpen = false;
+      pillBtn.classList.remove('open');
+      pillBtn.setAttribute('aria-expanded', 'false');
+      menu.style.display = 'none';
+    };
+
+    if (immediate) {
+      doClose();
+    } else {
+      if (projectDropdownState.closeTimeout) clearTimeout(projectDropdownState.closeTimeout);
+      projectDropdownState.closeTimeout = setTimeout(() => {
+        if (!projectDropdownState.isPinnedOpen && !projectDropdownState.isHoverOpen) {
+          doClose();
+        }
+      }, 150);
+    }
+  }
+
+  // Hover Behavior:
+  // "when hovering it will show as long as i hover over the option"
+  wrapper.addEventListener('mouseenter', () => {
+    projectDropdownState.isHoverOpen = true;
+    openMenu(false);
+  });
+
+  wrapper.addEventListener('mouseleave', () => {
+    projectDropdownState.isHoverOpen = false;
+    if (!projectDropdownState.isPinnedOpen) {
+      closeMenu(false);
+    }
+  });
+
+  // Click Behavior:
+  // "when clicked it will show untill i press something else or click the option again to close it."
+  pillBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (projectDropdownState.isPinnedOpen) {
+      // Clicked again to close
+      closeMenu(true);
+    } else {
+      // Clicked to pin open
+      openMenu(true);
+    }
+  });
+
+  // Prevent clicks inside the dropdown menu from closing it prematurely
+  menu.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+
+  // Clicking outside closes it
+  document.addEventListener('click', (e) => {
+    if (!wrapper.contains(e.target)) {
+      if (projectDropdownState.isPinnedOpen || projectDropdownState.isHoverOpen) {
+        closeMenu(true);
+      }
+    }
+  });
+
+  // Escape key closes it
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeMenu(true);
+    }
+  });
+
+  // "Clicking more will take me to the projects page."
+  if (moreBtn) {
+    moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeMenu(true);
+      switchView('view-projects');
+    });
+  }
+}
+
+async function populateProjectDropdownList() {
+  const listContainer = document.getElementById('project-dropdown-list');
+  const countBadge = document.getElementById('project-dropdown-count');
+  if (!listContainer) return;
+
+  try {
+    let projects = state.projectsList;
+    if (!projects || projects.length === 0) {
+      const res = await window.api.listProjects();
+      projects = res.projects || [];
+      state.projectsList = projects;
+    }
+
+    if (!projects || projects.length === 0) {
+      listContainer.innerHTML = '<div class="project-dropdown-empty">No saved projects found</div>';
+      if (countBadge) countBadge.textContent = '0 Projects';
+      return;
+    }
+
+    // Previous 3 projects
+    const previousThree = projects.slice(0, 3);
+    if (countBadge) countBadge.textContent = `${previousThree.length} Recent`;
+
+    const currentId = state.currentProject?.id || state.currentProject?.project_id;
+
+    listContainer.innerHTML = previousThree.map(p => {
+      const isCurrent = (p.project_id === currentId);
+      const clipsCount = p.clip_count !== undefined ? `${p.clip_count} clips` : 'Ready';
+      const dateStr = p.updated_at ? new Date(p.updated_at).toLocaleDateString() : '';
+      const metaText = [clipsCount, dateStr].filter(Boolean).join(' • ');
+
+      return `
+        <div class="project-dropdown-item ${isCurrent ? 'active-current' : ''}" data-id="${p.project_id}" role="button" title="${p.name}">
+          <div class="project-dropdown-thumb">🎬</div>
+          <div class="project-dropdown-info">
+            <span class="project-dropdown-name">${p.name}</span>
+            <div class="project-dropdown-meta">
+              <span>${metaText}</span>
+              ${isCurrent ? '<span class="project-dropdown-active-tag">Active</span>' : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listContainer.querySelectorAll('.project-dropdown-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const id = item.getAttribute('data-id');
+        const menu = document.getElementById('project-dropdown-menu');
+        const pillBtn = document.getElementById('dropdown-project-select');
+        if (menu) menu.style.display = 'none';
+        if (pillBtn) {
+          pillBtn.classList.remove('open');
+          pillBtn.setAttribute('aria-expanded', 'false');
+        }
+        projectDropdownState.isPinnedOpen = false;
+        projectDropdownState.isHoverOpen = false;
+
+        if (id) {
+          loadProjectById(id);
+        }
+      });
+    });
+
+  } catch (err) {
+    console.warn('Failed to populate project dropdown:', err);
+    listContainer.innerHTML = '<div class="project-dropdown-empty">Could not load projects</div>';
+  }
+}

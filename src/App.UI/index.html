@@ -98,22 +98,42 @@
         </div>
 
         <div class="top-header-right">
-          <!-- Active Project Selector Badge -->
-          <div class="project-pill-dropdown" id="dropdown-project-select" title="Active Project">
-            <span class="project-pill-label">Project:</span>
-            <strong class="project-pill-name" id="active-project-name">Untitled Project</strong>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
+          <!-- Active Project Selector with Dropdown Menu -->
+          <div class="project-selector-wrapper" id="project-selector-wrapper">
+            <div class="project-pill-dropdown" id="dropdown-project-select" role="button" aria-haspopup="true" aria-expanded="false" title="Active Project & Recent Projects">
+              <span class="project-pill-label">Project:</span>
+              <strong class="project-pill-name" id="active-project-name">Untitled Project</strong>
+              <svg class="project-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </div>
+
+            <!-- Dropdown Menu (Previous 3 Projects + More) -->
+            <div class="project-dropdown-menu" id="project-dropdown-menu" style="display: none;">
+              <div class="project-dropdown-header">
+                <span class="project-dropdown-title">Recent Projects</span>
+                <span class="project-dropdown-badge" id="project-dropdown-count">3 Recent</span>
+              </div>
+              <div class="project-dropdown-list" id="project-dropdown-list">
+                <!-- Dynamically populated with previous 3 projects -->
+              </div>
+              <div class="project-dropdown-footer">
+                <button type="button" class="project-dropdown-more-btn" id="btn-dropdown-more-projects">
+                  <span class="more-btn-label-wrap">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                    <span>More Projects...</span>
+                  </span>
+                  <svg class="dropdown-chevron-right" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <!-- Header Quick Action Buttons -->
-          <button class="header-icon-btn" id="btn-quick-projects" title="Saved Projects">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-            </svg>
-          </button>
-          
+          <!-- Header Quick Action Settings Button -->
           <button class="header-icon-btn" id="btn-quick-settings" title="Preferences & Setup">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="3"></circle>
