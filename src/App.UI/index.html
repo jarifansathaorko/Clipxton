@@ -495,6 +495,38 @@
                       <span>📱 9:16</span>
                     </div>
 
+                    <!-- Real-Time On-Screen Title / Hook Overlay (Draggable, Resizable & Editable) -->
+                    <div class="onscreen-text-overlay-box" id="onscreen-text-overlay" style="left: 50%; top: 18%; transform: translate(-50%, -50%);" title="Click and drag anywhere to reposition title. Drag bottom-right corner to resize. Double-click or click pencil to edit text.">
+                      <div class="onscreen-text-drag-badge" id="onscreen-text-drag-badge">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                          <polyline points="5 9 2 12 5 15"></polyline>
+                          <polyline points="9 5 12 2 15 5"></polyline>
+                          <polyline points="15 19 12 22 9 19"></polyline>
+                          <polyline points="19 9 22 12 19 15"></polyline>
+                          <line x1="2" y1="12" x2="22" y2="12"></line>
+                          <line x1="12" y1="2" x2="12" y2="22"></line>
+                        </svg>
+                        <span>Drag Title</span>
+                        <button type="button" class="onscreen-text-action-btn" id="btn-edit-onscreen-text" title="Edit on-screen title text">
+                          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                          </svg>
+                        </button>
+                      </div>
+                      <div class="onscreen-text-inner" id="onscreen-text-inner">
+                        <span id="onscreen-text-display" class="onscreen-text-display">Clip Title Hook</span>
+                        <input type="text" id="onscreen-text-input" class="onscreen-text-input" style="display: none;" spellcheck="false" autocomplete="off" />
+                      </div>
+                      <div class="onscreen-text-resize-handle" id="onscreen-text-resize-handle" title="Drag to resize font size">
+                        <svg width="8" height="8" viewBox="0 0 10 10" fill="currentColor">
+                          <circle cx="8" cy="8" r="1.5" />
+                          <circle cx="8" cy="4" r="1.5" />
+                          <circle cx="4" cy="8" r="1.5" />
+                        </svg>
+                      </div>
+                    </div>
+
                     <!-- Real-Time Subtitle Karaoke Overlay (Draggable & Repositionable) -->
                     <div class="subtitle-overlay-box" id="subtitle-overlay" style="left: 50%; top: 85%; transform: translate(-50%, -50%);" title="Click and drag anywhere to reposition subtitle on screen. Double-click to reset.">
                       <div class="subtitle-drag-badge" id="subtitle-drag-badge">
@@ -630,6 +662,10 @@
                     <label class="checkbox-container-sm" title="Burn-in subtitles directly onto exported video pixels">
                       <input type="checkbox" id="check-burn-in" checked>
                       <span>Burn-in Subtitles</span>
+                    </label>
+                    <label class="checkbox-container-sm" title="Burn-in header / on-screen title text directly onto exported video pixels">
+                      <input type="checkbox" id="check-burn-in-title" checked>
+                      <span>Burn-in Title</span>
                     </label>
                     <label class="checkbox-container-sm" title="Export standalone .SRT subtitle file">
                       <input type="checkbox" id="check-export-srt" checked>
@@ -1100,6 +1136,17 @@
                     </div>
                     <label class="switch">
                       <input type="checkbox" id="settings-check-burn-in" checked>
+                      <span class="slider round"></span>
+                    </label>
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-info">
+                      <strong>Burn-in On-Screen Title Hook</strong>
+                      <span>Renders stylized title headline at the top of the video</span>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="settings-check-burn-in-title" checked>
                       <span class="slider round"></span>
                     </label>
                   </div>

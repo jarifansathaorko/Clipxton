@@ -407,17 +407,43 @@ def load_caption_presets() -> Dict[str, Any]:
         pass
     return {}
 
+def _wrap_title_lines(txt: str, max_line_len: int = 24) -> str:
+    r"""Wraps long title strings into multi-line ASS strings using \N."""
+    lines = txt.split(r"\N")
+    wrapped_lines = []
+    for line in lines:
+        words = line.split()
+        if len(line) <= max_line_len or len(words) <= 1:
+            wrapped_lines.append(line)
+            continue
+        current = []
+        cur_len = 0
+        for w in words:
+            if cur_len + len(w) + (1 if current else 0) > max_line_len and current:
+                wrapped_lines.append(" ".join(current))
+                current = [w]
+                cur_len = len(w)
+            else:
+                current.append(w)
+                cur_len += len(w) + (1 if len(current) > 1 else 0)
+        if current:
+            wrapped_lines.append(" ".join(current))
+    return r"\N".join(wrapped_lines)
+
 def generate_ass_file(
     clip: NormalizedClip,
     transcript: TranscriptData,
     style_cfg: SubtitleConfig,
     output_ass_path: str,
     target_width: int = 1080,
-    target_height: int = 1920
+    target_height: int = 1920,
+    include_subtitles: bool = True,
+    include_title: bool = True
 ) -> str:
     """
     Generates an Advanced SubStation Alpha (.ass) subtitle file with
-    custom styling, safe margins, and optional word-by-word karaoke highlighting.
+    custom styling, safe margins, word-by-word karaoke highlighting,
+    and optional styled on-screen title/hook headers.
     Uses binary search for O(log N) entry point into segments.
     """
     clip_start_ms = clip.start_ms
@@ -473,6 +499,10 @@ def generate_ass_file(
         scaled_stroke_w = max(2, int(round(stroke_w * scale_factor))) if stroke_w > 0 else 0
     scaled_margin_v = int(round(margin_v * scale_factor))
 
+    # Calculate scaled on-screen title header size
+    title_font_size = getattr(clip, "on_screen_text_font_size", 24) or 24
+    scaled_title_size = max(16, int(round(title_font_size * scale_factor)))
+
     # Support draggable custom 2D subtitle positioning
     eff_pos_x = getattr(clip, "subtitle_pos_x_percent", None)
     if eff_pos_x is None:
@@ -503,121 +533,141 @@ PlayResY: {target_height}
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{scaled_stroke_w},2,{alignment},30,30,{scaled_margin_v},1
+Style: TitleHeader,Arial,{scaled_title_size},&H00FFFFFF&,&H00FFFFFF&,&H00000000&,&H85000000&,-1,0,0,0,100,100,0,0,3,3,1,5,30,30,30,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
-    events = []
+    title_events = []
+    is_title_enabled = getattr(clip, "on_screen_text_enabled", True) is not False
+    title_raw = (getattr(clip, "on_screen_text", None) or clip.title or "").strip()
+    if include_title and is_title_enabled and title_raw:
+        clean_title = title_raw.replace("{", "(").replace("}", ")").replace("\\", "/")
+        clean_title = clean_title.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
+        wrapped_title = _wrap_title_lines(clean_title, max_line_len=24)
 
-    # If user provided a custom subtitle override, respect it directly
-    if clip.custom_subtitle_text and clip.custom_subtitle_text.strip():
-        raw_custom = clip.custom_subtitle_text.strip()
-        clean_text = raw_custom.replace("{", "(").replace("}", ")").replace("\\", "/")
-        clean_text = clean_text.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
-        if is_uppercase:
-            clean_text = clean_text.upper()
-        if use_exact_pos:
-            clean_text = f"{{{pos_tag}}}{clean_text}"
-        start_str = ms_to_ass_time(0)
-        end_str = ms_to_ass_time(clip_duration_ms)
-        events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{clean_text}")
-        content = header + "\n".join(events) + "\n"
-        with open(output_ass_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return output_ass_path
+        eff_title_x = getattr(clip, "on_screen_text_pos_x_percent", 0.5)
+        if eff_title_x is None:
+            eff_title_x = 0.5
+        eff_title_y = getattr(clip, "on_screen_text_pos_y_percent", 0.18)
+        if eff_title_y is None:
+            eff_title_y = 0.18
 
-    segments = transcript.segments
+        target_title_x = int(target_width * max(0.05, min(0.95, float(eff_title_x))))
+        target_title_y = int(target_height * max(0.05, min(0.95, float(eff_title_y))))
 
-    if segments:
-        import bisect
-        pos = bisect.bisect_left(segments, clip_start_ms, key=lambda s: s.start_ms)
-        start_idx = max(0, pos - 1)
-        while start_idx > 0 and segments[start_idx].end_ms > clip_start_ms:
-            start_idx -= 1
+        title_start_str = ms_to_ass_time(0)
+        title_end_str = ms_to_ass_time(clip_duration_ms)
+        title_events.append(
+            f"Dialogue: 1,{title_start_str},{title_end_str},TitleHeader,,0,0,0,,{{\\an5\\pos({target_title_x},{target_title_y})}}{wrapped_title}"
+        )
 
-        for i in range(start_idx, len(segments)):
-            seg = segments[i]
-            if seg.start_ms >= clip_end_ms:
-                # Chronologically sorted: break immediately, O(log N + K) complexity
-                break
+    sub_events = []
+    if include_subtitles:
+        # If user provided a custom subtitle override, respect it directly
+        if clip.custom_subtitle_text and clip.custom_subtitle_text.strip():
+            raw_custom = clip.custom_subtitle_text.strip()
+            clean_text = raw_custom.replace("{", "(").replace("}", ")").replace("\\", "/")
+            clean_text = clean_text.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
+            if is_uppercase:
+                clean_text = clean_text.upper()
+            if use_exact_pos:
+                clean_text = f"{{{pos_tag}}}{clean_text}"
+            start_str = ms_to_ass_time(0)
+            end_str = ms_to_ass_time(clip_duration_ms)
+            sub_events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{clean_text}")
+        elif transcript and transcript.segments:
+            segments = transcript.segments
+            import bisect
+            pos = bisect.bisect_left(segments, clip_start_ms, key=lambda s: s.start_ms)
+            start_idx = max(0, pos - 1)
+            while start_idx > 0 and segments[start_idx].end_ms > clip_start_ms:
+                start_idx -= 1
 
-            if seg.end_ms <= clip_start_ms:
-                continue
+            for i in range(start_idx, len(segments)):
+                seg = segments[i]
+                if seg.start_ms >= clip_end_ms:
+                    # Chronologically sorted: break immediately, O(log N + K) complexity
+                    break
 
-            words_in_seg: List[WordItem] = []
-            if seg.words:
-                words_in_seg = [
-                    w for w in seg.words
-                    if w.end_ms > clip_start_ms and w.start_ms < clip_end_ms
-                ]
-            elif seg.text and seg.text.strip():
-                tokens = seg.text.strip().split()
-                if tokens:
-                    step = (seg.end_ms - seg.start_ms) / len(tokens)
-                    for t_idx, tok in enumerate(tokens):
-                        w_s = int(seg.start_ms + t_idx * step)
-                        w_e = int(seg.start_ms + (t_idx + 1) * step)
-                        if w_e > clip_start_ms and w_s < clip_end_ms:
-                            words_in_seg.append(WordItem(word=tok, start_ms=w_s, end_ms=w_e))
-
-            if not words_in_seg:
-                continue
-
-            chunks = chunk_words_2_to_3(words_in_seg)
-            for c_idx, chunk in enumerate(chunks):
-                chunk_start_ms = chunk[0].start_ms
-                chunk_end_ms = chunk[-1].end_ms
-
-                rel_start = max(0, chunk_start_ms - clip_start_ms)
-
-                if c_idx + 1 < len(chunks):
-                    next_start_rel = max(0, chunks[c_idx + 1][0].start_ms - clip_start_ms)
-                    if next_start_rel > rel_start and (next_start_rel - (chunk_end_ms - clip_start_ms)) < 300:
-                        rel_end = min(clip_duration_ms, next_start_rel)
-                    else:
-                        rel_end = min(clip_duration_ms, max(rel_start + 100, chunk_end_ms - clip_start_ms))
-                else:
-                    rel_end = min(clip_duration_ms, max(rel_start + 100, chunk_end_ms - clip_start_ms))
-
-                if rel_end <= rel_start:
+                if seg.end_ms <= clip_start_ms:
                     continue
 
-                start_str = ms_to_ass_time(rel_start)
-                end_str = ms_to_ass_time(rel_end)
+                words_in_seg: List[WordItem] = []
+                if seg.words:
+                    words_in_seg = [
+                        w for w in seg.words
+                        if w.end_ms > clip_start_ms and w.start_ms < clip_end_ms
+                    ]
+                elif seg.text and seg.text.strip():
+                    tokens = seg.text.strip().split()
+                    if tokens:
+                        step = (seg.end_ms - seg.start_ms) / len(tokens)
+                        for t_idx, tok in enumerate(tokens):
+                            w_s = int(seg.start_ms + t_idx * step)
+                            w_e = int(seg.start_ms + (t_idx + 1) * step)
+                            if w_e > clip_start_ms and w_s < clip_end_ms:
+                                words_in_seg.append(WordItem(word=tok, start_ms=w_s, end_ms=w_e))
 
-                if is_karaoke:
-                    dialogue_parts = []
-                    for w_idx, w in enumerate(chunk):
-                        w_rel_start = max(0, w.start_ms - clip_start_ms)
-                        if w_idx + 1 < len(chunk):
-                            next_w_rel_start = max(0, chunk[w_idx + 1].start_ms - clip_start_ms)
-                            w_dur_ms = max(50, next_w_rel_start - w_rel_start)
+                if not words_in_seg:
+                    continue
+
+                chunks = chunk_words_2_to_3(words_in_seg)
+                for c_idx, chunk in enumerate(chunks):
+                    chunk_start_ms = chunk[0].start_ms
+                    chunk_end_ms = chunk[-1].end_ms
+
+                    rel_start = max(0, chunk_start_ms - clip_start_ms)
+
+                    if c_idx + 1 < len(chunks):
+                        next_start_rel = max(0, chunks[c_idx + 1][0].start_ms - clip_start_ms)
+                        if next_start_rel > rel_start and (next_start_rel - (chunk_end_ms - clip_start_ms)) < 300:
+                            rel_end = min(clip_duration_ms, next_start_rel)
                         else:
-                            w_dur_ms = max(50, rel_end - w_rel_start)
-                        w_dur_cs = max(1, int(w_dur_ms / 10))
-                        clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
-                        clean_word = clean_word.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
-                        if is_uppercase:
-                            clean_word = clean_word.upper()
-                        dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
-                    formatted_text = " ".join(dialogue_parts)
-                else:
-                    clean_words = []
-                    for w in chunk:
-                        clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
-                        clean_word = clean_word.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
-                        if is_uppercase:
-                            clean_word = clean_word.upper()
-                        clean_words.append(clean_word)
-                    formatted_text = " ".join(clean_words)
+                            rel_end = min(clip_duration_ms, max(rel_start + 100, chunk_end_ms - clip_start_ms))
+                    else:
+                        rel_end = min(clip_duration_ms, max(rel_start + 100, chunk_end_ms - clip_start_ms))
 
-                if formatted_text:
-                    if use_exact_pos:
-                        formatted_text = f"{{{pos_tag}}}{formatted_text}"
-                    events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{formatted_text}")
+                    if rel_end <= rel_start:
+                        continue
 
-    content = header + "\n".join(events) + "\n"
+                    start_str = ms_to_ass_time(rel_start)
+                    end_str = ms_to_ass_time(rel_end)
+
+                    if is_karaoke:
+                        dialogue_parts = []
+                        for w_idx, w in enumerate(chunk):
+                            w_rel_start = max(0, w.start_ms - clip_start_ms)
+                            if w_idx + 1 < len(chunk):
+                                next_w_rel_start = max(0, chunk[w_idx + 1].start_ms - clip_start_ms)
+                                w_dur_ms = max(50, next_w_rel_start - w_rel_start)
+                            else:
+                                w_dur_ms = max(50, rel_end - w_rel_start)
+                            w_dur_cs = max(1, int(w_dur_ms / 10))
+                            clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
+                            clean_word = clean_word.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
+                            if is_uppercase:
+                                clean_word = clean_word.upper()
+                            dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
+                        formatted_text = " ".join(dialogue_parts)
+                    else:
+                        clean_words = []
+                        for w in chunk:
+                            clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
+                            clean_word = clean_word.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
+                            if is_uppercase:
+                                clean_word = clean_word.upper()
+                            clean_words.append(clean_word)
+                        formatted_text = " ".join(clean_words)
+
+                    if formatted_text:
+                        if use_exact_pos:
+                            formatted_text = f"{{{pos_tag}}}{formatted_text}"
+                        sub_events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{formatted_text}")
+
+    all_events = sub_events + title_events
+    content = header + "\n".join(all_events) + "\n"
     with open(output_ass_path, "w", encoding="utf-8") as f:
         f.write(content)
 
@@ -996,10 +1046,25 @@ def export_clip(
         srt_path = os.path.join(output_dir, f"{output_stem}.srt")
         generate_srt_file(clip, transcript, srt_path)
 
-    if settings.subtitle_style.burn_in:
+    should_burn_subtitles = bool(settings.subtitle_style.burn_in)
+    title_text = (getattr(clip, "on_screen_text", None) or clip.title or "").strip()
+    is_title_enabled = getattr(clip, "on_screen_text_enabled", True) is not False
+    global_burn_title = getattr(settings, "burn_in_title", True) is not False
+    should_burn_title = is_title_enabled and global_burn_title and bool(title_text)
+
+    if should_burn_subtitles or should_burn_title:
         ass_filename = f"{clip_id_slug}_temp.ass"
         ass_path = os.path.join(output_dir, ass_filename)
-        generate_ass_file(clip, transcript, settings.subtitle_style, ass_path, target_w, target_h)
+        generate_ass_file(
+            clip,
+            transcript,
+            settings.subtitle_style,
+            ass_path,
+            target_w,
+            target_h,
+            include_subtitles=should_burn_subtitles,
+            include_title=should_burn_title
+        )
         escaped_ass = ass_filename.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\''")
         filter_chains.append(f"subtitles='{escaped_ass}'")
 

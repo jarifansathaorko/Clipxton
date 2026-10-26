@@ -66,6 +66,11 @@ class NormalizedClip(BaseModel):
     custom_subtitle_text: Optional[str] = None
     subtitle_pos_x_percent: Optional[float] = None # 0.0 to 1.0 (horizontal center)
     subtitle_pos_y_percent: Optional[float] = None # 0.0 to 1.0 (vertical center)
+    on_screen_text: Optional[str] = None # User editable on-screen text (defaults to clip.title if None/empty)
+    on_screen_text_enabled: Optional[bool] = True # Whether to display and burn in on-screen text
+    on_screen_text_pos_x_percent: Optional[float] = 0.5 # 0.0 to 1.0 (horizontal center)
+    on_screen_text_pos_y_percent: Optional[float] = 0.18 # 0.0 to 1.0 (vertical center, top of frame)
+    on_screen_text_font_size: Optional[int] = 24 # Font size in preview px
 
 class MediaMetadata(BaseModel):
     file_path: str
@@ -107,6 +112,7 @@ class ProjectSettings(BaseModel):
     min_duration_sec: int = 15
     max_duration_sec: int = 60
     subtitle_style: SubtitleConfig = Field(default_factory=SubtitleConfig)
+    burn_in_title: Optional[bool] = True # Global toggle for burning in on-screen title text
     gpu_acceleration: str = "auto" # "auto", "nvenc", "qsv", "amf", "cpu"
     output_directory: Optional[str] = None
 

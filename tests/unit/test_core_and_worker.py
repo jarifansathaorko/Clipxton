@@ -378,5 +378,102 @@ def test_ass_font_family_clean_and_karaoke_colors(tmp_path):
     assert fields[11] == "100", f"ScaleX should be 100, got {fields[11]}"
     assert fields[12] == "100", f"ScaleY should be 100, got {fields[12]}"
 
+def test_on_screen_title_header_generation(tmp_path):
+    transcript = TranscriptData(
+        language="en",
+        duration_ms=10000,
+        segments=[
+            TranscriptSegment(
+                id=1,
+                start_ms=0,
+                end_ms=4000,
+                speaker="speaker_0",
+                text="This is a quick demo",
+                words=[
+                    WordItem(word="This", start_ms=0, end_ms=500),
+                    WordItem(word="is", start_ms=600, end_ms=1000),
+                    WordItem(word="a", start_ms=1100, end_ms=1400),
+                    WordItem(word="quick", start_ms=1500, end_ms=2500),
+                    WordItem(word="demo", start_ms=2600, end_ms=4000)
+                ]
+            )
+        ]
+    )
+    # 1. Defaults to clip title
+    clip_default = NormalizedClip(
+        id="c_title_default",
+        original_start_ms=0,
+        original_end_ms=5000,
+        start_ms=0,
+        end_ms=5000,
+        title="30,000 Meme Coins Launch Every Day",
+        rationale="Viral title test"
+    )
+    style = SubtitleConfig(preset="tiktok_pop", burn_in=True)
+    ass_path1 = str(tmp_path / "title_default.ass")
+    generate_ass_file(clip_default, transcript, style, ass_path1, target_width=1080, target_height=1920)
+
+    with open(ass_path1, "r", encoding="utf-8") as f:
+        c1 = f.read()
+
+    assert "Style: TitleHeader" in c1
+    assert r"\an5\pos(540,345)" in c1  # 0.5 * 1080 = 540, 0.18 * 1920 = 345
+    assert "30,000 Meme Coins" in c1
+
+    # 2. Custom edited on-screen text, custom 2D position and font size
+    clip_custom = NormalizedClip(
+        id="c_title_custom",
+        original_start_ms=0,
+        original_end_ms=5000,
+        start_ms=0,
+        end_ms=5000,
+        title="Original Title",
+        rationale="Test",
+        on_screen_text="Custom Viral Hook Headline",
+        on_screen_text_pos_x_percent=0.45,
+        on_screen_text_pos_y_percent=0.25,
+        on_screen_text_font_size=32
+    )
+    ass_path2 = str(tmp_path / "title_custom.ass")
+    generate_ass_file(clip_custom, transcript, style, ass_path2, target_width=1080, target_height=1920)
+
+    with open(ass_path2, "r", encoding="utf-8") as f:
+        c2 = f.read()
+
+    assert "Custom Viral Hook" in c2 and "Headline" in c2
+    assert "Original Title" not in c2
+    # 0.45 * 1080 = 486, 0.25 * 1920 = 480
+    assert r"\an5\pos(486,480)" in c2
+
+    # 3. On-screen text disabled
+    clip_disabled = NormalizedClip(
+        id="c_title_dis",
+        original_start_ms=0,
+        original_end_ms=5000,
+        start_ms=0,
+        end_ms=5000,
+        title="Should Not Appear",
+        rationale="Test",
+        on_screen_text_enabled=False
+    )
+    ass_path3 = str(tmp_path / "title_dis.ass")
+    generate_ass_file(clip_disabled, transcript, style, ass_path3, target_width=1080, target_height=1920)
+
+    with open(ass_path3, "r", encoding="utf-8") as f:
+        c3 = f.read()
+
+    assert "Should Not Appear" not in c3
+
+    # 4. Title only (subtitles disabled)
+    ass_path4 = str(tmp_path / "title_only.ass")
+    generate_ass_file(clip_default, transcript, style, ass_path4, target_width=1080, target_height=1920, include_subtitles=False, include_title=True)
+
+    with open(ass_path4, "r", encoding="utf-8") as f:
+        c4 = f.read()
+
+    assert "30,000 Meme Coins" in c4
+    assert "This is a quick demo" not in c4
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
