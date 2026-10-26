@@ -170,7 +170,13 @@ const requiredCssVars = [
 requiredCssVars.forEach(cv => {
   assert(css.includes(cv), `Missing CSS custom property: ${cv}`);
 });
-console.log('✓ Dark Navy theme design tokens and styles verified');
+assert(html.includes('value="neon_black"'), 'index.html must include neon_black theme');
+assert(html.includes('value="white_cream"'), 'index.html must include white_cream theme');
+assert(!html.includes('value="midnight"'), 'index.html must not include obsolete midnight theme');
+assert(css.includes('[data-theme="white_cream"]'), 'styles.css must implement [data-theme="white_cream"]');
+assert(css.includes('[data-theme="neon_black"]'), 'styles.css must implement [data-theme="neon_black"]');
+assert(js.includes('function applyTheme('), 'renderer.js must implement applyTheme');
+console.log('✓ Dual Theme (Neon Black & White Cream) design tokens and contracts verified');
 
 // 7. Verify Model Preset Removal and Downloaded Models Filter
 assert(!html.includes('id="gen-model-select"'), 'gen-model-select should be removed');
