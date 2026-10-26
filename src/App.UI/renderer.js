@@ -300,6 +300,8 @@ function getSettingsFormData() {
     toggle_tray: trayToggleEl ? trayToggleEl.checked : true,
     toggle_updates: updatesToggleEl ? updatesToggleEl.checked : true,
     toggle_notifications: notifToggleEl ? notifToggleEl.checked : true,
+    crop_mode: state.defaultCropMode || getActiveCropMode(),
+    aspect_ratio: state.defaultAspectRatio || (state.currentProject?.settings?.aspect_ratio || '9:16'),
     whisper_model: whisperModelEl ? whisperModelEl.value : 'base.en',
     default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
     api_provider: apiProviderEl ? apiProviderEl.value : 'openai',
@@ -619,6 +621,12 @@ function loadPreferences() {
     }
     if (typeof prefs.toggle_notifications === 'boolean' && document.getElementById('toggle-notifications')) {
       document.getElementById('toggle-notifications').checked = prefs.toggle_notifications;
+    }
+    if (prefs.crop_mode) {
+      state.defaultCropMode = prefs.crop_mode;
+    }
+    if (prefs.aspect_ratio) {
+      state.defaultAspectRatio = prefs.aspect_ratio;
     }
 
     // Clip Settings
@@ -1518,8 +1526,11 @@ function promptClipSetup(meta) {
     if (inputCustom) inputCustom.value = defaultCustom;
     if (checkDefaults) checkDefaults.checked = false;
 
-    let selectedRatio = '9:16';
-    let selectedMode = 'crop';
+    const defaultRatio = state.currentProject?.settings?.aspect_ratio || state.defaultAspectRatio || '9:16';
+    const defaultMode = state.currentProject?.settings?.crop_mode || state.defaultCropMode || 'crop';
+
+    let selectedRatio = defaultRatio;
+    let selectedMode = defaultMode;
 
     const countChips = document.querySelectorAll('#clip-count-chips .setup-chip');
     const syncCountChips = (val) => {
@@ -1699,6 +1710,8 @@ async function loadVideoFile(filePath) {
       if (document.getElementById('setting-clip-count')) document.getElementById('setting-clip-count').value = setupChoices.clip_count;
       if (document.getElementById('setting-min-dur')) document.getElementById('setting-min-dur').value = setupChoices.min_duration_sec;
       if (document.getElementById('setting-max-dur')) document.getElementById('setting-max-dur').value = setupChoices.max_duration_sec;
+      state.defaultCropMode = setupChoices.crop_mode;
+      state.defaultAspectRatio = setupChoices.aspect_ratio;
       saveAllPreferences().catch(err => console.warn('Could not save default preferences:', err));
     }
 
@@ -2169,6 +2182,11 @@ async function handleValidateAndApplyClips() {
       max_duration_sec: maxDur
     });
 
+    const activeCropMode = state.currentProject?.settings?.crop_mode || 'crop';
+    res.clips.forEach(clip => {
+      clip.crop_mode = clip.crop_mode || activeCropMode;
+    });
+
     state.currentProject.clips = res.clips;
     renderClipsDeck();
 
@@ -2358,11 +2376,9 @@ function selectClip(clipId) {
     cropSlider.value = Math.round(clip.crop_x_percent * 100);
     cropValLabel.textContent = `${Math.round(clip.crop_x_percent * 100)}% (${clip.crop_x_percent === 0.5 ? 'Center' : (clip.crop_x_percent < 0.5 ? 'Left' : 'Right')})`;
   }
-  if (clip.crop_mode) {
-    setActiveCropMode(clip.crop_mode);
-  } else {
-    updateCropOverlay();
-  }
+  const projectCropMode = state.currentProject?.settings?.crop_mode || 'crop';
+  const effectiveCropMode = clip.crop_mode || projectCropMode;
+  setActiveCropMode(effectiveCropMode);
 }
 
 function getActiveClip() {
@@ -2601,6 +2617,11 @@ function setActiveCropMode(mode) {
     state.currentProject.settings.crop_mode = chosen;
     const activeClip = getActiveClip();
     if (activeClip) activeClip.crop_mode = chosen;
+    if (state.currentProject.clips) {
+      state.currentProject.clips.forEach(c => {
+        c.crop_mode = chosen;
+      });
+    }
   }
 
   // Update button active states

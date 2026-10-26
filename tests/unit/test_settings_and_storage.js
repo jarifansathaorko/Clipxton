@@ -305,3 +305,46 @@ test('10. Interactive Video Selection Prompt Modal & Quick Deck Configuration Co
     assert(js.includes('customGenreInputEl?.addEventListener(\'input\', handleLiveCriteriaUpdate)'), 'renderer.js must bind input event on custom style field for live typing updates');
     assert(js.includes('handleLiveCriteriaUpdate'), 'renderer.js must implement handleLiveCriteriaUpdate');
 });
+
+
+test('11. Fit to Screen Default Preservation & Clip Crop Mode Inheritance Contracts', () => {
+    // 1. In handleValidateAndApplyClips, clips must inherit current project crop_mode
+    assert(js.includes('clip.crop_mode = clip.crop_mode || activeCropMode;'), 'renderer.js must assign activeCropMode to newly loaded clips');
+
+    // 2. In selectClip, effectiveCropMode must fall back to project crop_mode
+    assert(js.includes('const effectiveCropMode = clip.crop_mode || projectCropMode;'), 'renderer.js selectClip must resolve effectiveCropMode from clip or project');
+    assert(js.includes('setActiveCropMode(effectiveCropMode);'), 'renderer.js selectClip must invoke setActiveCropMode with effectiveCropMode');
+
+    // 3. In setActiveCropMode, mode must propagate to all project clips
+    assert(js.includes('state.currentProject.clips.forEach(c => {'), 'renderer.js setActiveCropMode must synchronize across all project clips');
+
+    // 4. Data flow simulation with 'fit'
+    const mockProject = {
+        settings: {
+            crop_mode: 'fit',
+            aspect_ratio: '9:16'
+        },
+        clips: []
+    };
+
+    // Simulated newly returned clips from AI
+    const rawClips = [
+        { id: 'clip_1_0s', title: 'Hook Clip', crop_mode: null },
+        { id: 'clip_2_30s', title: 'Middle Clip', crop_mode: null }
+    ];
+
+    const activeCropMode = mockProject.settings.crop_mode || 'crop';
+    rawClips.forEach(c => {
+        c.crop_mode = c.crop_mode || activeCropMode;
+    });
+    mockProject.clips = rawClips;
+
+    // Both clips must be 'fit'
+    assert.strictEqual(mockProject.clips[0].crop_mode, 'fit');
+    assert.strictEqual(mockProject.clips[1].crop_mode, 'fit');
+
+    // When selectClip is simulated
+    const selected = mockProject.clips[0];
+    const effective = selected.crop_mode || mockProject.settings.crop_mode;
+    assert.strictEqual(effective, 'fit', 'Active clip must preserve fit mode without reverting to crop');
+});

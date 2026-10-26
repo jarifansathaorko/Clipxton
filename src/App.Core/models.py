@@ -62,7 +62,7 @@ class NormalizedClip(BaseModel):
     export_status: str = "idle" # "idle", "queued", "exporting", "completed", "failed"
     exported_file_path: Optional[str] = None
     crop_x_percent: Optional[float] = 0.5 # 0.0=left, 0.5=center, 1.0=right
-    crop_mode: Optional[str] = "crop" # "crop" (fill/pan) or "fit" (letterbox)
+    crop_mode: Optional[str] = None # "crop" (fill/pan) or "fit" (letterbox). None inherits ProjectSettings
     custom_subtitle_text: Optional[str] = None
 
 class MediaMetadata(BaseModel):
