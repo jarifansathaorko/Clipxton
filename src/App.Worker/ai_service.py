@@ -413,7 +413,7 @@ def validate_and_normalize_ai_response(
             status="suggested",
             export_status="idle",
             crop_x_percent=0.5,
-            crop_mode="crop"
+            crop_mode=None
         ))
 
     return normalized_result
