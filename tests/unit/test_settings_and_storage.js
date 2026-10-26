@@ -300,4 +300,8 @@ test('10. Interactive Video Selection Prompt Modal & Quick Deck Configuration Co
     assert.strictEqual(projectSettings.max_duration_sec, 90);
     assert.strictEqual(projectSettings.aspect_ratio, '9:16');
     assert.strictEqual(projectSettings.crop_mode, 'crop');
+
+    // 6. Real-time prompt live update on custom style typing
+    assert(js.includes('customGenreInputEl?.addEventListener(\'input\', handleLiveCriteriaUpdate)'), 'renderer.js must bind input event on custom style field for live typing updates');
+    assert(js.includes('handleLiveCriteriaUpdate'), 'renderer.js must implement handleLiveCriteriaUpdate');
 });

@@ -1052,27 +1052,35 @@ function setupEventListeners() {
   });
 
 
-  // Live listener for Deck Clip Criteria (Clips, Min Duration, Max Duration)
+  // Live listener for Custom Style Focus, Genre selector, and Deck Criteria
+  const customGenreInputEl = document.getElementById('custom-genre-input');
+  const genreSelectEl = document.getElementById('genre-select');
   const deckClipCountEl = document.getElementById('deck-clip-count');
   const deckMinDurEl = document.getElementById('deck-min-dur');
   const deckMaxDurEl = document.getElementById('deck-max-dur');
 
-  function handleDeckCriteriaChange() {
-    if (!state.currentProject || !state.currentProject.settings) return;
-    const cVal = parseInt(deckClipCountEl?.value, 10) || 1;
-    const minVal = parseInt(deckMinDurEl?.value, 10) || 15;
-    const maxVal = parseInt(deckMaxDurEl?.value, 10) || 60;
-    state.currentProject.settings.clip_count = cVal;
-    state.currentProject.settings.min_duration_sec = minVal;
-    state.currentProject.settings.max_duration_sec = maxVal;
-    if (state.currentTranscript && state.currentTranscript.length > 0) {
-      generatePromptPacket(state.currentChunkIndex || 0);
+  let promptLiveUpdateTimer = null;
+  const handleDeckCriteriaChange = function() { return handleLiveCriteriaUpdate(); };
+  function handleLiveCriteriaUpdate() {
+    if (state.currentProject && state.currentProject.settings) {
+      if (customGenreInputEl) state.currentProject.settings.custom_style = customGenreInputEl.value.trim();
+      if (genreSelectEl) state.currentProject.settings.genre = genreSelectEl.value;
+      if (deckClipCountEl) state.currentProject.settings.clip_count = parseInt(deckClipCountEl.value, 10) || 1;
+      if (deckMinDurEl) state.currentProject.settings.min_duration_sec = parseInt(deckMinDurEl.value, 10) || 15;
+      if (deckMaxDurEl) state.currentProject.settings.max_duration_sec = parseInt(deckMaxDurEl.value, 10) || 60;
     }
+    clearTimeout(promptLiveUpdateTimer);
+    promptLiveUpdateTimer = setTimeout(() => {
+      fetchAndDisplayChunk(state.currentChunkIndex || 0);
+    }, 40);
   }
 
-  deckClipCountEl?.addEventListener('input', handleDeckCriteriaChange);
-  deckMinDurEl?.addEventListener('input', handleDeckCriteriaChange);
-  deckMaxDurEl?.addEventListener('input', handleDeckCriteriaChange);
+  customGenreInputEl?.addEventListener('input', handleLiveCriteriaUpdate);
+  customGenreInputEl?.addEventListener('change', handleLiveCriteriaUpdate);
+  genreSelectEl?.addEventListener('change', handleLiveCriteriaUpdate);
+  deckClipCountEl?.addEventListener('input', handleLiveCriteriaUpdate);
+  deckMinDurEl?.addEventListener('input', handleLiveCriteriaUpdate);
+  deckMaxDurEl?.addEventListener('input', handleLiveCriteriaUpdate);
 
   // Aspect ratio switchers
   document.querySelectorAll('.aspect-btn').forEach(btn => {
@@ -2073,9 +2081,10 @@ function renderTranscriptBox(transcript) {
 }
 
 // ==================== PROMPT PACKET & CHUNKING ====================
+const generatePromptPacket = function(idx) { return fetchAndDisplayChunk(idx); };
+
 async function fetchAndDisplayChunk(chunkIdx) {
-  if (!state.currentTranscript) return;
-  const genre = document.getElementById('genre-select').value;
+  const genre = document.getElementById('genre-select')?.value || 'general';
   const customGenreEl = document.getElementById('custom-genre-input');
   const customStyle = customGenreEl ? customGenreEl.value.trim() : (state.currentProject?.settings?.custom_style || '');
   const clipCount = parseInt(document.getElementById('deck-clip-count')?.value, 10) || 
@@ -2088,6 +2097,17 @@ async function fetchAndDisplayChunk(chunkIdx) {
                  state.currentProject?.settings?.max_duration_sec || 
                  parseInt(document.getElementById('setting-max-dur')?.value, 10) || 60;
 
+  if (!state.currentTranscript || !state.currentTranscript.segments || state.currentTranscript.segments.length === 0) {
+    const previewBox = document.getElementById('packet-preview-box');
+    if (previewBox) {
+      if (customStyle) {
+        previewBox.textContent = `[Live Editorial Focus: "${customStyle}"]\n[Target: ${clipCount} clip(s), ${minDur}s - ${maxDur}s]\n\nFull AI request prompt with transcript timestamps will appear here once audio transcription completes.`;
+      } else {
+        previewBox.textContent = 'Request packet will automatically generate from your video transcript...';
+      }
+    }
+    return;
+  }
   try {
     const packetRes = await window.api.getManualHandoffPacket({
       transcript: state.currentTranscript,
