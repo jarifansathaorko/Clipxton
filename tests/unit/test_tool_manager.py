@@ -128,3 +128,42 @@ def test_change_ffmpeg_storage_path_provisions_and_updates(tmp_path):
     reset_st = check_ffmpeg_status()
     assert reset_st["is_custom"] is False
     assert reset_st["installed"] is True
+
+
+def test_active_downloading_whisper_model_state():
+    import tool_manager
+    # Simulate active download in progress for medium.en
+    with tool_manager._tool_lock:
+        tool_manager._active_downloads["whisper"] = {
+            "status": "downloading",
+            "model_id": "medium.en",
+            "percent": 24.5,
+            "message": "Downloading medium.en: 350MB / 1450MB (24.5%)",
+            "error": None
+        }
+
+    st = tool_manager.check_whisper_model_status("medium.en")
+    assert st["is_downloading"] is True
+    assert st["installed"] is False  # Must not report installed while downloading!
+    assert st["download_percent"] == 24.5
+    assert "24.5%" in st["download_message"]
+
+    # Reset back to idle
+    with tool_manager._tool_lock:
+        tool_manager._active_downloads["whisper"] = {
+            "status": "idle",
+            "model_id": "",
+            "percent": 0.0,
+            "message": "Idle",
+            "error": None
+        }
+
+    st_idle = tool_manager.check_whisper_model_status("medium.en")
+    assert st_idle["is_downloading"] is False
+
+
+def test_intel_arc_tools_status():
+    import tool_manager
+    all_st = tool_manager.get_all_tools_status()
+    assert "intel_arc" in all_st
+    assert "available" in all_st["intel_arc"]

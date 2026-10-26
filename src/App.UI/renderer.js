@@ -3576,27 +3576,76 @@ async function refreshToolsStatus() {
       }
     }
 
+    const hasArc = !!(tools.intel_arc?.available || state.hasIntelArc);
+    state.hasIntelArc = hasArc;
+
+    const anyDownloading = tools.whisper?.models?.some(m => m.is_downloading) || !!state.activeDownloadingModel;
+
     const modelsListContainer = document.getElementById('whisper-models-list');
     if (tools.whisper && tools.whisper.models) {
       updateDownloadedWhisperModelsDropdown(tools.whisper.models);
       if (modelsListContainer) {
-        modelsListContainer.innerHTML = tools.whisper.models.map(m => `
-          <div class="tool-model-item">
-            <div class="tool-model-title">
-              <span>${m.name}</span>
-              ${m.installed ? '<span class="score-badge">Installed ✓</span>' : `<span style="font-size:10px; color:var(--text-dim);">~${m.size_mb} MB</span>`}
+        modelsListContainer.innerHTML = tools.whisper.models.map(m => {
+          const isDownloading = m.is_downloading || (state.activeDownloadingModel === m.id);
+          const dlPct = Math.round(m.download_percent || state.activeDownloadPercent || 0);
+
+          let badgeHtml = '';
+          let buttonsHtml = '';
+
+          if (isDownloading) {
+            badgeHtml = `<span class="score-badge downloading" style="background: rgba(234, 179, 8, 0.15); color: #eab308; border: 1px solid rgba(234, 179, 8, 0.3);">⏳ Downloading (${dlPct}%)</span>`;
+            buttonsHtml = `<button class="btn btn-xs btn-outline" disabled style="opacity: 0.65; cursor: not-allowed;">⏳ Downloading...</button>`;
+          } else if (hasArc) {
+            if (m.openvino_installed) {
+              badgeHtml = `<span class="score-badge">Installed ✓</span> <span class="score-badge arc-badge" style="background: rgba(14, 165, 233, 0.15); color: #38bdf8; border: 1px solid rgba(14, 165, 233, 0.3);">⚡ Intel Arc GPU</span>`;
+              buttonsHtml = `<button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>↺ Re-download</button>`;
+            } else if (m.installed) {
+              badgeHtml = `<span class="score-badge" style="background: rgba(148, 163, 184, 0.15); color: #94a3b8;">Installed (CPU only)</span>`;
+              buttonsHtml = `
+                <button class="btn btn-xs btn-primary btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} style="background: linear-gradient(135deg, #0ea5e9, #6366f1); border:none; margin-right: 6px; box-shadow: 0 2px 8px rgba(14,165,233,0.3);">⚡ Enable Intel Arc GPU</button>
+                <button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>↺ Re-download</button>
+              `;
+            } else {
+              badgeHtml = `<span style="font-size:10px; color:var(--text-dim);">~${m.size_mb} MB</span>`;
+              buttonsHtml = `
+                <button class="btn btn-xs btn-primary btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} style="background: linear-gradient(135deg, #0ea5e9, #6366f1); border:none; box-shadow: 0 2px 8px rgba(14,165,233,0.3);">⚡ Download for Intel Arc GPU</button>
+              `;
+            }
+          } else {
+            if (m.installed) {
+              badgeHtml = `<span class="score-badge">Installed ✓</span>`;
+              buttonsHtml = `<button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>↺ Re-download</button>`;
+            } else {
+              badgeHtml = `<span style="font-size:10px; color:var(--text-dim);">~${m.size_mb} MB</span>`;
+              buttonsHtml = `<button class="btn btn-xs btn-primary btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>⬇ Download</button>`;
+            }
+          }
+
+          return `
+            <div class="tool-model-item" id="tool-model-row-${m.id}">
+              <div class="tool-model-title">
+                <span>${m.name}</span>
+                ${badgeHtml}
+              </div>
+              <div class="tool-model-desc">${m.description}</div>
+              <div class="tool-model-actions" style="margin-top: 4px;">
+                ${buttonsHtml}
+              </div>
             </div>
-            <div class="tool-model-desc">${m.description}</div>
-            <button class="btn btn-xs ${m.installed ? 'btn-outline' : 'btn-primary'} btn-dl-model" data-model="${m.id}">
-              ${m.installed ? '↺ Re-download' : '⬇ Download'}
-            </button>
-          </div>
-        `).join('');
+          `;
+        }).join('');
 
         modelsListContainer.querySelectorAll('.btn-dl-model').forEach(btn => {
           btn.addEventListener('click', (e) => {
-            const modelId = e.target.getAttribute('data-model');
-            handleDownloadWhisperModel(modelId);
+            const modelId = e.currentTarget.getAttribute('data-model');
+            handleDownloadWhisperModel(modelId, false);
+          });
+        });
+
+        modelsListContainer.querySelectorAll('.btn-dl-arc').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            const modelId = e.currentTarget.getAttribute('data-model');
+            handleDownloadWhisperModel(modelId, true);
           });
         });
       }
@@ -3759,43 +3808,111 @@ async function handleInstallFFmpeg() {
   }
 }
 
-async function handleDownloadWhisperModel(modelId) {
+function updateModelRowToDownloading(modelId, pct) {
+  const row = document.getElementById(`tool-model-row-${modelId}`) ||
+              document.querySelector(`[data-model="${modelId}"]`)?.closest('.tool-model-item');
+  if (row) {
+    const titleRow = row.querySelector('.tool-model-title');
+    if (titleRow) {
+      let badge = titleRow.querySelector('.score-badge');
+      if (!badge) {
+        badge = document.createElement('span');
+        titleRow.appendChild(badge);
+      }
+      badge.className = 'score-badge downloading';
+      badge.style.background = 'rgba(234, 179, 8, 0.15)';
+      badge.style.color = '#eab308';
+      badge.style.border = '1px solid rgba(234, 179, 8, 0.3)';
+      badge.textContent = `⏳ Downloading (${pct}%)`;
+    }
+    const btns = row.querySelectorAll('button');
+    btns.forEach(b => {
+      b.disabled = true;
+      b.style.opacity = '0.65';
+      b.style.cursor = 'not-allowed';
+      b.textContent = '⏳ Downloading...';
+    });
+  }
+  document.querySelectorAll('#whisper-models-list .btn-dl-model, #whisper-models-list .btn-dl-arc').forEach(btn => {
+    if (btn.getAttribute('data-model') !== modelId) {
+      btn.disabled = true;
+      btn.style.opacity = '0.5';
+    }
+  });
+}
+
+async function handleDownloadWhisperModel(modelId, preferOpenVino = false) {
   const progBox = document.getElementById('model-progress-box');
   const progMsg = document.getElementById('model-progress-msg');
   const progPct = document.getElementById('model-progress-pct');
   const progBar = document.getElementById('model-progress-bar');
 
+  state.activeDownloadingModel = modelId;
+  state.activeDownloadPercent = 5;
+
+  const isArc = preferOpenVino || (state.hasIntelArc && ['tiny.en', 'base.en', 'small.en', 'medium.en', 'large-v3'].includes(modelId));
+
   if (progBox) progBox.style.display = 'flex';
   if (progBar) progBar.style.width = '5%';
   if (progPct) progPct.textContent = '5%';
-  if (progMsg) progMsg.textContent = `Connecting to download ${modelId}...`;
+  if (progMsg) progMsg.textContent = isArc
+    ? `Connecting to download OpenVINO Intel Arc model (${modelId})...`
+    : `Connecting to download ${modelId}...`;
 
-  showToast(`Downloading Whisper model (${modelId})...`, 'info', 5000);
+  showToast(isArc
+    ? `Downloading OpenVINO Intel Arc model (${modelId})...`
+    : `Downloading Whisper model (${modelId})...`,
+    'info', 5000);
+
+  updateModelRowToDownloading(modelId, 5);
 
   try {
-    await window.api.downloadWhisperModel({ model_id: modelId });
+    if (isArc) {
+      await window.api.downloadOpenVinoModel({ model_id: modelId });
+    } else {
+      await window.api.downloadWhisperModel({ model_id: modelId });
+    }
+
     if (modelDownloadInterval) clearInterval(modelDownloadInterval);
     modelDownloadInterval = setInterval(async () => {
       try {
-        const st = await window.api.getDownloadModelStatus();
+        const st = isArc
+          ? await window.api.getOpenVinoModelStatus()
+          : await window.api.getDownloadModelStatus();
+
         if (!st) return;
         const pct = Math.round(st.percent || 0);
+        state.activeDownloadPercent = pct;
+
         if (progBar) progBar.style.width = `${pct}%`;
         if (progPct) progPct.textContent = `${pct}%`;
         if (progMsg) progMsg.textContent = st.message || `Downloading ${modelId}...`;
 
+        updateModelRowToDownloading(modelId, pct);
+
         if (st.status === 'completed') {
           clearInterval(modelDownloadInterval);
-          showToast(`Model ${modelId} downloaded successfully!`, 'success', 5000);
+          state.activeDownloadingModel = null;
+          state.activeDownloadPercent = 0;
+          showToast(isArc
+            ? `⚡ OpenVINO Intel Arc model ${modelId} installed and ready!`
+            : `Model ${modelId} downloaded successfully!`,
+            'success', 5000);
           await refreshToolsStatus();
         } else if (st.status === 'error') {
           clearInterval(modelDownloadInterval);
+          state.activeDownloadingModel = null;
+          state.activeDownloadPercent = 0;
           showToast(`Model download failed: ${st.error || st.message}`, 'error');
+          await refreshToolsStatus();
         }
       } catch (e) {}
     }, 600);
   } catch (err) {
+    state.activeDownloadingModel = null;
+    state.activeDownloadPercent = 0;
     showToast(`Error starting model download: ${err.message}`, 'error');
+    await refreshToolsStatus();
   }
 }
 

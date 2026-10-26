@@ -395,15 +395,31 @@ def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None)
     except Exception:
         pass
 
+    # Check if this model is actively being downloaded right now
+    is_downloading = False
+    download_percent = 0.0
+    download_message = ""
+    with _tool_lock:
+        for task_key in ["whisper", "openvino"]:
+            dl = _active_downloads.get(task_key, {})
+            if dl.get("status") == "downloading" and dl.get("model_id") == model_id:
+                is_downloading = True
+                download_percent = dl.get("percent", 0.0)
+                download_message = dl.get("message", "")
+                break
+
     return {
         "id": model_id,
         "name": item["name"] if item else model_id,
         "size_mb": item["size_mb"] if item else 0,
         "description": item["description"] if item else "",
         "repo_id": repo_id,
-        "installed": installed,
+        "installed": False if is_downloading else installed,
         "path": local_path,
-        "openvino_installed": openvino_installed
+        "openvino_installed": False if is_downloading else openvino_installed,
+        "is_downloading": is_downloading,
+        "download_percent": download_percent,
+        "download_message": download_message
     }
 
 def detect_intel_arc_gpu() -> Dict[str, Any]:
@@ -493,24 +509,30 @@ def get_all_tools_status() -> Dict[str, Any]:
     for m in WHISPER_MODELS_CATALOG:
         models_status.append(check_whisper_model_status(m["id"], active_models_dir))
 
+    arc_info = detect_intel_arc_gpu()
+
     return {
         "ffmpeg": ffmpeg_info,
         "whisper": {
             "storage_dir": display_storage_dir,
             "is_custom_storage": bool(active_models_dir),
             "models": models_status
-        }
+        },
+        "intel_arc": arc_info
     }
 
 def download_whisper_model(
     model_id: str,
     storage_dir: Optional[str] = None,
-    progress_callback: Optional[Callable[[float, str], None]] = None
+    progress_callback: Optional[Callable[[float, str], None]] = None,
+    use_openvino: Optional[bool] = None
 ) -> str:
     """
-    Downloads a faster-whisper model from Hugging Face with progress callbacks.
+    Downloads a faster-whisper or OpenVINO model from Hugging Face with progress callbacks.
     Saves to storage_dir or active whisper_models_dir.
     """
+    if use_openvino:
+        return download_openvino_whisper_model(model_id, storage_dir=storage_dir, progress_callback=progress_callback)
     import huggingface_hub
     target_storage = storage_dir or get_active_whisper_models_dir()
     if target_storage:
@@ -621,13 +643,15 @@ def download_openvino_whisper_model(
     repo_id = item["repo_id"] if item else f"OpenVINO/whisper-{model_id}-fp16-ov"
 
     with _tool_lock:
-        _active_downloads["openvino"] = {
+        ov_dl_state = {
             "status": "downloading",
             "model_id": model_id,
             "percent": 5.0,
             "message": f"Connecting to OpenVINO repository ({repo_id})...",
             "error": None
         }
+        _active_downloads["openvino"] = ov_dl_state
+        _active_downloads["whisper"] = ov_dl_state
 
     if progress_callback:
         progress_callback(5.0, f"Connecting to OpenVINO Hugging Face ({model_id})...")
@@ -647,8 +671,15 @@ def download_openvino_whisper_model(
                 msg = f"Downloading OpenVINO model files for {model_id}..."
 
             with _tool_lock:
-                _active_downloads["openvino"]["percent"] = round(pct, 1)
-                _active_downloads["openvino"]["message"] = msg
+                ov_dl_update = {
+                    "status": "downloading",
+                    "model_id": model_id,
+                    "percent": round(pct, 1),
+                    "message": msg,
+                    "error": None
+                }
+                _active_downloads["openvino"] = ov_dl_update
+                _active_downloads["whisper"] = ov_dl_update
 
             if progress_callback:
                 progress_callback(pct, msg)
@@ -663,7 +694,7 @@ def download_openvino_whisper_model(
         model_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
 
         with _tool_lock:
-            _active_downloads["openvino"] = {
+            ov_dl_comp = {
                 "status": "completed",
                 "model_id": model_id,
                 "percent": 100.0,
@@ -671,6 +702,8 @@ def download_openvino_whisper_model(
                 "path": model_path,
                 "error": None
             }
+            _active_downloads["openvino"] = ov_dl_comp
+            _active_downloads["whisper"] = ov_dl_comp
 
         if progress_callback:
             progress_callback(100.0, f"OpenVINO model {model_id} downloaded successfully.")
@@ -679,13 +712,15 @@ def download_openvino_whisper_model(
 
     except Exception as e:
         with _tool_lock:
-            _active_downloads["openvino"] = {
+            ov_dl_err = {
                 "status": "error",
                 "model_id": model_id,
                 "percent": 0.0,
                 "message": f"OpenVINO download failed: {str(e)}",
                 "error": str(e)
             }
+            _active_downloads["openvino"] = ov_dl_err
+            _active_downloads["whisper"] = ov_dl_err
         if progress_callback:
             progress_callback(0.0, f"Download failed: {str(e)}")
         raise
