@@ -274,6 +274,18 @@ def generate_ass_file(
     border_style = "3" if style_cfg.preset == "boxed_badge" else "1"
     back_colour = "&H80000000&" if style_cfg.preset == "boxed_badge" else "&H80000000&"
 
+    # Scale typography and stroke proportionally to target resolution.
+    # The UI preview displays subtitles calibrated to a 380px reference height canvas.
+    # Scaling to target_height guarantees burned-in subtitles match preview size 1:1.
+    scale_factor = target_height / 380.0
+    scaled_font_size = max(16, int(round(font_size * scale_factor)))
+    if border_style == "3":
+        # Boxed badge in ASS retains standard box outline thickness
+        scaled_stroke_w = stroke_w
+    else:
+        scaled_stroke_w = max(2, int(round(stroke_w * scale_factor))) if stroke_w > 0 else 0
+    scaled_margin_v = int(round(margin_v * scale_factor))
+
     # Support draggable custom 2D subtitle positioning
     eff_pos_x = getattr(clip, "subtitle_pos_x_percent", None)
     if eff_pos_x is None:
@@ -290,6 +302,8 @@ def generate_ass_file(
         target_y = int(target_height * max(0.05, min(0.95, float(eff_pos_y))))
         pos_tag = f"\\an5\\pos({target_x},{target_y})"
 
+    is_uppercase = (style_cfg.preset == "mrbeast_bold" or preset_data.get("id") == "mrbeast_bold")
+
     header = f"""[Script Info]
 Title: AI Clipper Subtitles
 ScriptType: v4.00+
@@ -301,7 +315,7 @@ PlayResY: {target_height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_family},{font_size},{pri_color},{sec_color},{outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{stroke_w},2,{alignment},30,30,{margin_v},1
+Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{scaled_stroke_w},2,{alignment},30,30,{scaled_margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -314,6 +328,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         raw_custom = clip.custom_subtitle_text.strip()
         clean_text = raw_custom.replace("{", "(").replace("}", ")").replace("\\", "/")
         clean_text = clean_text.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
+        if is_uppercase:
+            clean_text = clean_text.upper()
         if use_exact_pos:
             clean_text = f"{{{pos_tag}}}{clean_text}"
         start_str = ms_to_ass_time(0)
@@ -395,6 +411,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         w_dur_cs = max(1, int(w_dur_ms / 10))
                         clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
                         clean_word = clean_word.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
+                        if is_uppercase:
+                            clean_word = clean_word.upper()
                         dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
                     formatted_text = " ".join(dialogue_parts)
                 else:
@@ -402,6 +420,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     for w in chunk:
                         clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
                         clean_word = clean_word.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
+                        if is_uppercase:
+                            clean_word = clean_word.upper()
                         clean_words.append(clean_word)
                     formatted_text = " ".join(clean_words)
 
