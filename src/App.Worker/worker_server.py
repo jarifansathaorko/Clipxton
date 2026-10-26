@@ -458,10 +458,11 @@ class WorkerHandler(BaseHTTPRequestHandler):
             elif path == "/api/tools/download-model":
                 model_id = body.get("model_id", "base.en")
                 storage_dir = body.get("storage_dir")
+                use_openvino = body.get("use_openvino", False)
 
                 def run_model_dl():
                     try:
-                        download_whisper_model(model_id, storage_dir=storage_dir)
+                        download_whisper_model(model_id, storage_dir=storage_dir, use_openvino=use_openvino)
                     except Exception as ex:
                         sys.stderr.write(f"[ToolManager] Model download error: {ex}\n")
 
