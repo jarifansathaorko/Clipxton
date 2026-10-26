@@ -506,17 +506,30 @@
                 <div class="export-options-deck">
                   <div class="export-options-row">
                     <span class="option-label">Subtitles:</span>
-                    <select id="preset-select" class="select-custom select-sm">
+                    <select id="preset-select" class="select-custom select-sm" title="Subtitle Style Preset">
                       <option value="tiktok_pop">TikTok / Reels Pop</option>
                       <option value="karaoke_vibrant">Karaoke Dynamic Glow</option>
                       <option value="bold_yellow">Bold Yellow High-Retention</option>
                       <option value="clean_minimal">Clean Minimalist</option>
                       <option value="boxed_badge">Boxed Badge</option>
+                      <option value="mrbeast_bold">MrBeast Viral Bold</option>
+                      <option value="neon_cyber">Cyberpunk Neon</option>
+                      <option value="crimson_action">Crimson Action</option>
+                      <option value="golden_luxury">Golden Luxury</option>
+                      <option value="pastel_dream">Pastel Dream</option>
+                      <option value="classic_cinema">Cinematic Documentary</option>
                     </select>
-                    <label class="checkbox-container-sm">
+                    <select id="subtitle-size-select" class="select-custom select-sm" title="Subtitle Font Size">
+                      <option value="18">Small (18px)</option>
+                      <option value="24">Medium (24px)</option>
+                      <option value="28" selected>Large (28px)</option>
+                      <option value="34">Extra Large (34px)</option>
+                      <option value="42">Huge (42px)</option>
+                    </select>
+                    <label class="checkbox-container-sm" title="Burn-in subtitles directly onto exported video pixels">
                       <input type="checkbox" id="check-burn-in" checked> Burn-in
                     </label>
-                    <label class="checkbox-container-sm">
+                    <label class="checkbox-container-sm" title="Export standalone .SRT subtitle file">
                       <input type="checkbox" id="check-export-srt" checked> .SRT
                     </label>
                   </div>
@@ -599,12 +612,7 @@
                 <h2 class="settings-main-title">Settings & Preferences</h2>
                 <p class="settings-main-desc">Manage system parameters, AI models, storage locations, and export formats.</p>
               </div>
-              <div class="settings-header-save-wrap">
-                <button type="button" class="btn btn-primary btn-save-all-settings" id="btn-save-all-settings-top">
-                  <span class="btn-save-icon">💾</span>
-                  <span>Save All Settings</span>
-                </button>
-              </div>
+
             </div>
 
             <div class="settings-nav-tabs">
@@ -730,9 +738,7 @@
                   </div>
                 </div>
 
-                <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
-                  <button class="btn btn-primary" id="btn-save-settings">Save Preferences</button>
-                </div>
+
               </div>
             </div>
 
@@ -958,11 +964,28 @@
                 <div class="setting-item" style="margin-bottom: 14px;">
                   <label>Subtitle Preset Style:</label>
                   <select id="settings-preset-select" class="select-custom" style="width: 100%;">
-                    <option value="tiktok_pop">TikTok / Reels Pop (Dynamic Yellow Stroke)</option>
-                    <option value="karaoke_vibrant">Karaoke Vibrant Dynamic Glow</option>
-                    <option value="bold_yellow">Bold Yellow High-Retention</option>
-                    <option value="clean_minimal">Clean Minimalist</option>
-                    <option value="boxed_badge">Boxed Badge</option>
+                    <option value="tiktok_pop">TikTok / Reels Pop (Dynamic Yellow Highlight & Stroke)</option>
+                    <option value="karaoke_vibrant">Karaoke Dynamic Glow (Neon Green Active Glow)</option>
+                    <option value="bold_yellow">Bold Yellow High-Retention (Classic Viral Yellow)</option>
+                    <option value="clean_minimal">Clean Minimalist (Sleek Modern White & Cyan)</option>
+                    <option value="boxed_badge">Boxed Badge (Black Rounded Plate with White Text)</option>
+                    <option value="mrbeast_bold">MrBeast Viral Bold (High-Retention Ultra Bold Yellow)</option>
+                    <option value="neon_cyber">Cyberpunk Neon (Electric Cyan & Hot Magenta Glow)</option>
+                    <option value="crimson_action">Crimson Action (Fiery Red Accent & Bold Outline)</option>
+                    <option value="golden_luxury">Golden Luxury (Warm Gold & Champagne Glow)</option>
+                    <option value="pastel_dream">Pastel Dream (Soft Lavender & Mint Glow)</option>
+                    <option value="classic_cinema">Cinematic Documentary (Clean Off-White Elegance)</option>
+                  </select>
+                </div>
+
+                <div class="setting-item" style="margin-bottom: 14px;">
+                  <label>Subtitle Font Size:</label>
+                  <select id="settings-subtitle-size" class="select-custom" style="width: 100%;">
+                    <option value="18">Small (18px) — Subtle & Compact</option>
+                    <option value="24">Medium (24px) — Balanced Reading</option>
+                    <option value="28" selected>Large (28px) — High-Retention Standard</option>
+                    <option value="34">Extra Large (34px) — High Impact Bold</option>
+                    <option value="42">Huge (42px) — Full Punch Emphasis</option>
                   </select>
                 </div>
 
@@ -1128,13 +1151,13 @@
 
 
             <!-- Unified Settings Sticky Footer with Global Save Button -->
-            <div class="settings-footer-banner">
+            <div class="settings-footer-banner" id="settings-footer-banner">
               <div class="settings-footer-status">
-                <span class="status-indicator-dot online" id="settings-status-dot"></span>
-                <span id="settings-save-status-text">All preferences up to date</span>
+                <span class="status-indicator-dot warning" id="settings-status-dot"></span>
+                <span id="settings-save-status-text">Unsaved changes pending</span>
               </div>
               <div class="settings-footer-actions">
-                <button type="button" class="btn btn-outline" id="btn-reset-all-settings">↺ Reset to Defaults</button>
+                <button type="button" class="btn btn-outline" id="btn-reset-all-settings">↺ Discard Changes</button>
                 <button type="button" class="btn btn-primary btn-save-all-settings" id="btn-save-all-settings-bottom">
                   <span class="btn-save-icon">💾</span>
                   <span>Save All Settings</span>

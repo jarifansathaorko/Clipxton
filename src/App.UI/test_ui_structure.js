@@ -93,9 +93,11 @@ const settingsElements = [
   'btn-run-easy-setup',
   'btn-install-ffmpeg',
   'whisper-models-list',
-  'btn-save-all-settings-top',
+  'settings-footer-banner',
   'btn-save-all-settings-bottom',
   'btn-reset-all-settings',
+  'subtitle-size-select',
+  'settings-subtitle-size',
   'display-storage-export-dir',
   'ffmpeg-storage-status-tag',
   'whisper-storage-status-tag'
@@ -105,6 +107,8 @@ settingsElements.forEach(se => {
 });
 assert(js.includes('saveAllPreferences'), 'renderer.js must implement saveAllPreferences');
 assert(js.includes('resetAllPreferences'), 'renderer.js must implement resetAllPreferences');
+assert(js.includes('checkSettingsDirty'), 'renderer.js must implement checkSettingsDirty for single save bar visibility');
+assert(js.includes('getEffectiveExportSettings'), 'renderer.js must implement getEffectiveExportSettings for reliable subtitle export enforcement');
 console.log('✓ Settings tabs, Easy Setup, Unified Save Settings, and Storage Paths verified');
 
 // 5b. Verify Offline Licensing Preload & Renderer Contracts

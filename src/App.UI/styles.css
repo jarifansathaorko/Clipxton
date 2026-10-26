@@ -1288,6 +1288,11 @@ input:checked + .slider:before {
   text-align: center;
   pointer-events: none;
   z-index: 10;
+  transition: opacity 0.2s ease;
+}
+
+.subtitle-overlay-box.burn-in-disabled {
+  display: none !important;
 }
 
 #subtitle-text {
@@ -1909,19 +1914,36 @@ input:checked + .slider:before {
 }
 
 .settings-footer-banner {
-  display: flex;
+  display: none;
   justify-content: space-between;
   align-items: center;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  background: rgba(18, 22, 33, 0.95);
+  border: 1px solid rgba(99, 102, 241, 0.35);
   border-radius: var(--radius-md);
   padding: 14px 20px;
   margin-top: 10px;
   gap: 16px;
   position: sticky;
   bottom: 12px;
-  z-index: 20;
-  backdrop-filter: blur(10px);
+  z-index: 30;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.settings-footer-banner.is-dirty {
+  display: flex;
+  animation: slideUpSaveBanner 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slideUpSaveBanner {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .settings-footer-status {

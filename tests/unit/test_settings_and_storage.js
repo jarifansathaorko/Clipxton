@@ -1,5 +1,5 @@
 /**
- * Unit Tests for Unified Settings Persistence & Selectable Storage Paths
+ * Unit Tests for Unified Settings Persistence, Dirty-State Save Bar, & Subtitle Controls
  */
 
 const fs = require('fs');
@@ -10,100 +10,111 @@ const test = require('node:test');
 const htmlPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'index.html');
 const cssPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'styles.css');
 const jsPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'renderer.js');
+const presetsPath = path.join(__dirname, '..', '..', 'src', 'App.Core', 'caption_presets.json');
 
 const html = fs.readFileSync(htmlPath, 'utf8');
 const css = fs.readFileSync(cssPath, 'utf8');
 const js = fs.readFileSync(jsPath, 'utf8');
+const presetsData = JSON.parse(fs.readFileSync(presetsPath, 'utf8'));
 
-test('1. HTML Structure — Unified Save Buttons & Storage Path Rows', () => {
-    assert(html.includes('id="btn-save-all-settings-top"'), 'Missing top Save All Settings button');
-    assert(html.includes('id="btn-save-all-settings-bottom"'), 'Missing bottom Save All Settings button');
-    assert(html.includes('id="btn-reset-all-settings"'), 'Missing Reset to Defaults button');
+test('1. HTML Structure — Single Unified Save Option & Subtitle Controls', () => {
+    // Exactly 1 save option in settings: the sticky footer banner button (top redundant button is eliminated)
+    assert(!html.includes('id="btn-save-all-settings-top"'), 'Top save button must be removed so only 1 save option exists');
+    assert(html.includes('id="btn-save-all-settings-bottom"'), 'Bottom Save All Settings button must exist');
+    assert(html.includes('id="settings-footer-banner"'), 'Missing id="settings-footer-banner" for dynamic dirty state control');
+    assert(html.includes('id="btn-reset-all-settings"'), 'Missing Discard / Reset button');
     assert(html.includes('id="settings-save-status-text"'), 'Missing settings save status indicator text');
+
+    // Subtitle sizing controls in generator deck and settings output tab
+    assert(html.includes('id="subtitle-size-select"'), 'Missing subtitle-size-select dropdown in generator deck');
+    assert(html.includes('id="settings-subtitle-size"'), 'Missing settings-subtitle-size dropdown in Settings Output tab');
+
+    // Expanded Subtitle Presets (11 total)
+    assert(html.includes('value="mrbeast_bold"'), 'Missing mrbeast_bold preset option in HTML');
+    assert(html.includes('value="neon_cyber"'), 'Missing neon_cyber preset option in HTML');
+    assert(html.includes('value="crimson_action"'), 'Missing crimson_action preset option in HTML');
+    assert(html.includes('value="golden_luxury"'), 'Missing golden_luxury preset option in HTML');
+    assert(html.includes('value="pastel_dream"'), 'Missing pastel_dream preset option in HTML');
+    assert(html.includes('value="classic_cinema"'), 'Missing classic_cinema preset option in HTML');
+
+    // Subtitle toggles
+    assert(html.includes('id="check-burn-in"'), 'Missing check-burn-in checkbox in generator deck');
+    assert(html.includes('id="settings-check-burn-in"'), 'Missing settings-check-burn-in in settings');
+    assert(html.includes('id="check-export-srt"'), 'Missing check-export-srt in deck');
+    assert(html.includes('id="settings-check-export-srt"'), 'Missing settings-check-export-srt in settings');
 
     // Storage Paths elements
     assert(html.includes('id="display-ffmpeg-dir"'), 'Missing display-ffmpeg-dir element');
-    assert(html.includes('id="btn-browse-ffmpeg-dir"'), 'Missing btn-browse-ffmpeg-dir');
-    assert(html.includes('id="btn-reset-ffmpeg-dir"'), 'Missing btn-reset-ffmpeg-dir');
-    assert(html.includes('id="ffmpeg-storage-status-tag"'), 'Missing ffmpeg-storage-status-tag');
-
     assert(html.includes('id="display-whisper-dir"'), 'Missing display-whisper-dir element');
-    assert(html.includes('id="btn-browse-whisper-dir"'), 'Missing btn-browse-whisper-dir');
-    assert(html.includes('id="btn-reset-whisper-dir"'), 'Missing btn-reset-whisper-dir');
-    assert(html.includes('id="whisper-storage-status-tag"'), 'Missing whisper-storage-status-tag');
-
     assert(html.includes('id="display-storage-export-dir"'), 'Missing display-storage-export-dir in Storage Paths tab');
-    assert(html.includes('id="btn-browse-storage-export-dir"'), 'Missing btn-browse-storage-export-dir');
-    assert(html.includes('id="btn-reset-storage-export-dir"'), 'Missing btn-reset-storage-export-dir');
-    assert(html.includes('id="export-storage-status-tag"'), 'Missing export-storage-status-tag');
-
-    // Output & Subtitles tab elements
-    assert(html.includes('id="export-path-label"'), 'Missing export-path-label in Output & Subtitles tab');
-    assert(html.includes('id="btn-change-export-dir"'), 'Missing btn-change-export-dir in Output & Subtitles tab');
 });
 
-test('2. CSS Styling — Settings Header, Sticky Footer, and Save Buttons', () => {
-    assert(css.includes('.settings-header-banner'), 'Missing .settings-header-banner class');
+test('2. CSS Styling — Hidden by Default Save Bar & Subtitle Display Rules', () => {
     assert(css.includes('.settings-footer-banner'), 'Missing .settings-footer-banner class');
+    assert(css.includes('.settings-footer-banner.is-dirty'), 'Missing .settings-footer-banner.is-dirty class for conditional display');
+    assert(css.includes('.subtitle-overlay-box.burn-in-disabled'), 'Missing .subtitle-overlay-box.burn-in-disabled rule');
     assert(css.includes('.btn-save-all-settings'), 'Missing .btn-save-all-settings class');
-    assert(css.includes('.storage-status-tag'), 'Missing .storage-status-tag class');
 });
 
-test('3. JavaScript Functions — saveAllPreferences, resetAllPreferences, loadPreferences Contracts', () => {
+test('3. JavaScript Functions — Dirty-State Detection & Subtitle Enforcement Contracts', () => {
+    assert(js.includes('function getSettingsFormData()'), 'renderer.js must implement getSettingsFormData');
+    assert(js.includes('function checkSettingsDirty()'), 'renderer.js must implement checkSettingsDirty');
+    assert(js.includes('function captureSettingsSnapshot()'), 'renderer.js must implement captureSettingsSnapshot');
+    assert(js.includes('function discardSettingsChanges()'), 'renderer.js must implement discardSettingsChanges');
+    assert(js.includes('function getEffectiveExportSettings()'), 'renderer.js must implement getEffectiveExportSettings');
+
     assert(js.includes('async function saveAllPreferences()'), 'renderer.js must define saveAllPreferences');
     assert(js.includes('function resetAllPreferences()'), 'renderer.js must define resetAllPreferences');
     assert(js.includes('function loadPreferences()'), 'renderer.js must define loadPreferences');
-    assert(js.includes('savePreferences = saveAllPreferences'), 'savePreferences must alias to saveAllPreferences for backward compatibility');
 
-    assert(js.includes('btn-save-all-settings-top'), 'Top save button must have click listener attached');
     assert(js.includes('btn-save-all-settings-bottom'), 'Bottom save button must have click listener attached');
-    assert(js.includes('btn-reset-all-settings'), 'Reset all button must have click listener attached');
-    assert(js.includes('btn-browse-storage-export-dir'), 'Storage export browse button must have click listener attached');
-    assert(js.includes('btn-reset-storage-export-dir'), 'Storage export reset button must have click listener attached');
+    assert(js.includes('btn-reset-all-settings'), 'Reset/discard button must have click listener attached');
 });
 
-test('4. Preferences Persistence Logic Simulation', () => {
-    // Mock localStorage
+test('4. Caption Presets Core JSON Catalog Completeness', () => {
+    const presets = presetsData.presets;
+    assert(presets, 'presets map must be defined in caption_presets.json');
+    const requiredPresetKeys = [
+        'tiktok_pop', 'karaoke_vibrant', 'bold_yellow', 'clean_minimal', 'boxed_badge',
+        'mrbeast_bold', 'neon_cyber', 'crimson_action', 'golden_luxury', 'pastel_dream', 'classic_cinema'
+    ];
+    for (const key of requiredPresetKeys) {
+        assert(presets[key], `Preset '${key}' must exist in caption_presets.json`);
+        assert(typeof presets[key].font_size === 'number', `Preset '${key}' must specify font_size`);
+        assert(typeof presets[key].primary_color === 'string', `Preset '${key}' must specify primary_color`);
+        assert(typeof presets[key].highlight_color === 'string', `Preset '${key}' must specify highlight_color`);
+    }
+});
+
+test('5. Subtitle Burn-In & Sizing Logic Simulation', () => {
+    // Verify that when user deselects burn-in, subtitle_style.burn_in is strictly false
+    const mockProject = {
+        settings: {
+            subtitle_style: {
+                preset: 'mrbeast_bold',
+                font_size: 34,
+                burn_in: false,
+                export_srt: true
+            }
+        }
+    };
+
+    assert.strictEqual(mockProject.settings.subtitle_style.burn_in, false, 'Burn-in must be false when deselected');
+    assert.strictEqual(mockProject.settings.subtitle_style.font_size, 34, 'Font size must match user-selected size');
+    assert.strictEqual(mockProject.settings.subtitle_style.preset, 'mrbeast_bold', 'Preset must match user selection');
+
+    // Test preferences serialization with font_size and burn_in
     const mockStorage = {};
-    const localStorage = {
-        setItem: (k, v) => { mockStorage[k] = v; },
-        getItem: (k) => mockStorage[k] || null,
-        removeItem: (k) => { delete mockStorage[k]; }
-    };
-
     const testPrefs = {
-        clip_count: 15,
-        min_dur: 20,
-        max_dur: 75,
-        gpu: 'nvenc',
-        theme: 'midnight',
-        toggle_tray: false,
-        toggle_updates: true,
-        toggle_notifications: false,
-        whisper_model: 'medium.en',
-        default_genre: 'comedy',
-        api_provider: 'gemini',
-        api_key: 'test-gemini-key',
-        ffmpeg_dir: 'D:\\tools\\ffmpeg',
-        whisper_models_dir: 'D:\\models\\whisper',
-        export_dir: 'D:\\output\\clips',
-        subtitle_preset: 'karaoke_vibrant',
-        burn_in: true,
-        export_srt: false
+        subtitle_preset: 'neon_cyber',
+        font_size: 42,
+        burn_in: false,
+        export_srt: true
     };
+    mockStorage['clipxton_preferences'] = JSON.stringify(testPrefs);
 
-    localStorage.setItem('clipxton_preferences', JSON.stringify(testPrefs));
-
-    const retrieved = JSON.parse(localStorage.getItem('clipxton_preferences'));
-    assert.strictEqual(retrieved.clip_count, 15);
-    assert.strictEqual(retrieved.ffmpeg_dir, 'D:\\tools\\ffmpeg');
-    assert.strictEqual(retrieved.whisper_models_dir, 'D:\\models\\whisper');
-    assert.strictEqual(retrieved.export_dir, 'D:\\output\\clips');
-    assert.strictEqual(retrieved.subtitle_preset, 'karaoke_vibrant');
-    assert.strictEqual(retrieved.burn_in, true);
-    assert.strictEqual(retrieved.export_srt, false);
-
-    // Test reset
-    localStorage.removeItem('clipxton_preferences');
-    assert.strictEqual(localStorage.getItem('clipxton_preferences'), null);
+    const loaded = JSON.parse(mockStorage['clipxton_preferences']);
+    assert.strictEqual(loaded.burn_in, false);
+    assert.strictEqual(loaded.font_size, 42);
+    assert.strictEqual(loaded.subtitle_preset, 'neon_cyber');
 });

@@ -9,6 +9,7 @@ import sys
 import subprocess
 import re
 import math
+import json
 from typing import Optional, Callable, Dict, Any, List
 
 worker_dir = os.path.dirname(__file__)
@@ -183,6 +184,19 @@ def generate_srt_file(
 
     return output_srt_path
 
+def load_caption_presets() -> Dict[str, Any]:
+    """Loads preset definitions from caption_presets.json if available."""
+    try:
+        from ai_service import get_core_resource_path
+        path = get_core_resource_path("caption_presets.json")
+        if path and os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data.get("presets", {})
+    except Exception:
+        pass
+    return {}
+
 def generate_ass_file(
     clip: NormalizedClip,
     transcript: TranscriptData,
@@ -200,18 +214,27 @@ def generate_ass_file(
     clip_end_ms = clip.end_ms
     clip_duration_ms = clip_end_ms - clip_start_ms
 
-    pri_color = hex_to_ass_color(style_cfg.primary_color, "&H00FFFFFF&")
-    sec_color = hex_to_ass_color(style_cfg.highlight_color, "&H0000E6FF&")
-    outline_color = hex_to_ass_color(style_cfg.stroke_color, "&H00000000&")
+    presets_map = load_caption_presets()
+    preset_data = presets_map.get(style_cfg.preset, {})
 
-    font_size = style_cfg.font_size
-    margin_v = style_cfg.margin_bottom
+    font_family = style_cfg.font_family or preset_data.get("font_family", "Arial")
+    font_size = style_cfg.font_size or preset_data.get("font_size", 28)
+    pri_hex = style_cfg.primary_color or preset_data.get("primary_color", "#FFFFFF")
+    sec_hex = style_cfg.highlight_color or preset_data.get("highlight_color", "#FFE600")
+    stroke_hex = style_cfg.stroke_color or preset_data.get("stroke_color", "#000000")
+    stroke_w = style_cfg.stroke_width if style_cfg.stroke_width is not None else preset_data.get("stroke_width", 4)
+    margin_v = style_cfg.margin_bottom if style_cfg.margin_bottom is not None else preset_data.get("margin_bottom", 80)
+    pos = style_cfg.position or preset_data.get("position", "bottom")
+
+    pri_color = hex_to_ass_color(pri_hex, "&H00FFFFFF&")
+    sec_color = hex_to_ass_color(sec_hex, "&H0000E6FF&")
+    outline_color = hex_to_ass_color(stroke_hex, "&H00000000&")
 
     alignment = "2"
-    if style_cfg.position == "center":
+    if pos == "center":
         alignment = "5"
         margin_v = 0
-    elif style_cfg.position == "top":
+    elif pos == "top":
         alignment = "8"
         margin_v = 100
 
@@ -229,7 +252,7 @@ PlayResY: {target_height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{style_cfg.font_family},{font_size},{pri_color},{sec_color},{outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{style_cfg.stroke_width},2,{alignment},30,30,{margin_v},1
+Style: Default,{font_family},{font_size},{pri_color},{sec_color},{outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{stroke_w},2,{alignment},30,30,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
