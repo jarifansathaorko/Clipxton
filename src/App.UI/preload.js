@@ -59,5 +59,20 @@ contextBridge.exposeInMainWorld('api', {
   activateOnlineKey: (licenseKey, serverUrl) => ipcRenderer.invoke('license:activateOnlineKey', { licenseKey, serverUrl }),
   validateOnlineLicense: (force) => ipcRenderer.invoke('license:validateOnline', force),
   deactivateDevice: () => ipcRenderer.invoke('license:deactivateDevice'),
-  quitApp: () => ipcRenderer.invoke('app:quit')
+  quitApp: () => ipcRenderer.invoke('app:quit'),
+
+  // Automatic Updates APIs
+  checkForUpdates: (manual = true) => ipcRenderer.invoke('updater:check', manual),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  cancelUpdateDownload: () => ipcRenderer.invoke('updater:cancelDownload'),
+  quitAndInstallUpdate: () => ipcRenderer.invoke('updater:quitAndInstall'),
+  getUpdateStatus: () => ipcRenderer.invoke('updater:getStatus'),
+  getAppVersion: () => ipcRenderer.invoke('updater:getVersion'),
+  onUpdateStatus: (callback) => {
+    const handler = (_, status) => {
+      if (typeof callback === 'function') callback(status);
+    };
+    ipcRenderer.on('updater:status-changed', handler);
+    return () => ipcRenderer.removeListener('updater:status-changed', handler);
+  }
 });
