@@ -463,6 +463,7 @@ ipcMain.handle('worker:exportClip', (_, opts) => {
   return executeWorkerRequest('/api/export', 'POST', opts, LONG_JOB_TIMEOUT_MS);
 });
 ipcMain.handle('worker:cancelExport', () => executeWorkerRequest('/api/export/cancel', 'POST'));
+ipcMain.handle('worker:exportStatus', () => executeWorkerRequest('/api/export/status'));
 ipcMain.handle('worker:saveProject', (_, data) => executeWorkerRequest('/api/projects/save', 'POST', data));
 ipcMain.handle('worker:loadProject', (_, projectId) => executeWorkerRequest('/api/projects/load', 'POST', { project_id: projectId }));
 ipcMain.handle('worker:listProjects', () => executeWorkerRequest('/api/projects/list'));
