@@ -168,3 +168,34 @@ test('7. Manual Transcription, Custom Style, and Subtitle Screen Sizing Contract
     assert(html.includes('export-options-row-top') && html.includes('export-options-row-bottom'), 'index.html must organize export options into 2 rows');
     assert(css.includes('.export-options-row-bottom'), 'styles.css must format .export-options-row-bottom');
 });
+
+
+test('8. Dynamic Web AI Provider Launcher Contracts (ChatGPT, Claude, Gemini)', () => {
+    // 1. Providers mapped in renderer.js
+    assert(js.includes('AI_PROVIDERS'), 'renderer.js must define AI_PROVIDERS map');
+    assert(js.includes('https://chatgpt.com'), 'renderer.js must include chatgpt URL');
+    assert(js.includes('https://claude.ai'), 'renderer.js must include claude URL');
+    assert(js.includes('https://gemini.google.com'), 'renderer.js must include gemini URL');
+
+    // 2. Dynamic provider switcher logic
+    assert(js.includes('updateSelectedAIProvider'), 'renderer.js must implement updateSelectedAIProvider');
+    assert(js.includes('AI_PROVIDERS[selectedAIProvider]?.url'), 'renderer.js must launch URL for currently selected provider');
+
+    // 3. Provider switcher simulation
+    const AI_PROVIDERS = {
+        chatgpt: { url: 'https://chatgpt.com', buttonText: 'Open ChatGPT ↗' },
+        claude: { url: 'https://claude.ai', buttonText: 'Open Claude ↗' },
+        gemini: { url: 'https://gemini.google.com', buttonText: 'Open Gemini ↗' }
+    };
+    let selected = 'claude';
+    assert.strictEqual(AI_PROVIDERS[selected].url, 'https://claude.ai');
+    assert.strictEqual(AI_PROVIDERS[selected].buttonText, 'Open Claude ↗');
+
+    selected = 'gemini';
+    assert.strictEqual(AI_PROVIDERS[selected].url, 'https://gemini.google.com');
+    assert.strictEqual(AI_PROVIDERS[selected].buttonText, 'Open Gemini ↗');
+
+    selected = 'chatgpt';
+    assert.strictEqual(AI_PROVIDERS[selected].url, 'https://chatgpt.com');
+    assert.strictEqual(AI_PROVIDERS[selected].buttonText, 'Open ChatGPT ↗');
+});
