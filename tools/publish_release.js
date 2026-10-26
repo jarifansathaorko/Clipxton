@@ -254,6 +254,7 @@ async function main() {
 ### Features & Highlights
 - **AI-Powered Subtitles & Video Clipper**: Local speech recognition powered by faster-whisper with Word-Level timestamps.
 - **Smart Face Tracking & Auto-Framing**: Dynamic vertical (9:16) video cropping for YouTube Shorts, Instagram Reels, and TikTok.
+- **On-Screen Title Hook & Text Burn-in**: Movable, editable, and 2D resizable title box with responsive font scaling and video burn-in.
 - **Custom Caption Styling**: Professional presets (MrBeast, Neon Pulse, Clean Corporate, Minimal) with word highlights and emojis.
 - **Hybrid Online/Offline Licensing**: Ed25519 cryptographic signatures and Cloudflare Workers/D1 activation backend.
 - **Automatic Updates**: Seamless in-app updates with SHA-512 verification for installed NSIS editions.

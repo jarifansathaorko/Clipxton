@@ -2039,7 +2039,7 @@ async function loadVideoFile(filePath) {
     if (customGenreInput && setupChoices.custom_style !== undefined) customGenreInput.value = setupChoices.custom_style;
 
     state.currentProject = {
-      version: '1.0.4',
+      version: '1.0.5',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -4855,7 +4855,7 @@ async function handleDeactivateLicense() {
 
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '1.0.4';
+let currentAppVersion = '1.0.5';
 
 async function initUpdater() {
   const versionBadge = document.getElementById('app-version-badge');
