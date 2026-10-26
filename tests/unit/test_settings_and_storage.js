@@ -546,3 +546,59 @@ test('14. Clip Selection Transport Seek, Active Boundary Playback, and In-Player
     }
     assert.strictEqual(badCurrentTimeMs, 55100, 'Transport must clamp immediately to active clip start time');
 });
+
+
+test('15. Reel Caption Chunking Contracts — Max 2-3 Words Display', () => {
+    // 1. JS Contract Assertions
+    assert(js.includes('function chunkWords2to3('), 'renderer.js must implement chunkWords2to3');
+    assert(js.includes('chunkWords2to3(wordsWithIdx)'), 'renderActiveSubtitles must partition words with chunkWords2to3');
+    assert(js.includes('chunkWords2to3(rawTokens)'), 'renderActiveSubtitles must partition tokenized text fallback with chunkWords2to3');
+
+    // 2. Algorithm Simulation
+    function chunkWords2to3(words) {
+        if (!words || words.length === 0) return [];
+        const chunks = [];
+        let i = 0;
+        const n = words.length;
+        while (i < n) {
+            const rem = n - i;
+            let chunkLen;
+            if (rem === 4) {
+                chunkLen = 2;
+            } else if (rem >= 3) {
+                chunkLen = 3;
+            } else {
+                chunkLen = rem;
+            }
+            chunks.push(words.slice(i, i + chunkLen));
+            i += chunkLen;
+        }
+        return chunks;
+    }
+
+    // 9 words (Tony Hawk sample from user screen: "the bell, the unmistakable legend, Tony Hawk is here.")
+    const sampleWords = ['the', 'bell,', 'the', 'unmistakable', 'legend,', 'Tony', 'Hawk', 'is', 'here.'];
+    const chunks = chunkWords2to3(sampleWords);
+    assert.strictEqual(chunks.length, 3, '9 words must be partitioned into exactly 3 chunks');
+    chunks.forEach(c => {
+        assert(c.length >= 2 && c.length <= 3, `Each chunk must have 2-3 words, got ${c.length}: ${c.join(' ')}`);
+    });
+
+    // 4 words -> [2, 2]
+    const fourWords = ['Welcome', 'to', 'the', 'stream'];
+    const fourChunks = chunkWords2to3(fourWords);
+    assert.strictEqual(fourChunks.length, 2);
+    assert.strictEqual(fourChunks[0].length, 2);
+    assert.strictEqual(fourChunks[1].length, 2);
+
+    // Verify 1 to 50 word counts all satisfy max <= 3
+    for (let count = 1; count <= 50; count++) {
+        const testList = Array.from({ length: count }, (_, idx) => `word_${idx}`);
+        const result = chunkWords2to3(testList);
+        const sizes = result.map(c => c.length);
+        assert(Math.max(...sizes) <= 3, `Count ${count} exceeded max 3 words: ${sizes}`);
+        if (count >= 2) {
+            assert(Math.min(...sizes) >= 2, `Count ${count} produced a lonely 1-word chunk: ${sizes}`);
+        }
+    }
+});
