@@ -1078,16 +1078,55 @@ function setupEventListeners() {
     updateCropOverlay();
   });
 
+  // AI Provider Configuration & Dynamic Web AI Launcher
+  const AI_PROVIDERS = {
+    chatgpt: {
+      name: 'ChatGPT',
+      url: 'https://chatgpt.com',
+      buttonText: 'Open ChatGPT ↗',
+      title: 'Open ChatGPT in browser'
+    },
+    claude: {
+      name: 'Claude',
+      url: 'https://claude.ai',
+      buttonText: 'Open Claude ↗',
+      title: 'Open Claude in browser'
+    },
+    gemini: {
+      name: 'Gemini',
+      url: 'https://gemini.google.com',
+      buttonText: 'Open Gemini ↗',
+      title: 'Open Gemini in browser'
+    }
+  };
+
+  let selectedAIProvider = 'chatgpt';
+
+  function updateSelectedAIProvider(providerKey) {
+    selectedAIProvider = (providerKey in AI_PROVIDERS) ? providerKey : 'chatgpt';
+    const info = AI_PROVIDERS[selectedAIProvider];
+
+    document.querySelectorAll('.ai-provider-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-provider') === selectedAIProvider);
+    });
+
+    const banner = document.getElementById('zero-cost-banner');
+    if (banner) {
+      banner.querySelector('span').textContent = `Using your own ${info.name.toUpperCase()} account. $0 token fees.`;
+    }
+
+    const openBtn = document.getElementById('btn-open-chatgpt');
+    if (openBtn) {
+      openBtn.textContent = info.buttonText;
+      openBtn.title = info.title;
+    }
+  }
+
   // AI Provider Buttons
   document.querySelectorAll('.ai-provider-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.ai-provider-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
       const provider = btn.getAttribute('data-provider');
-      const banner = document.getElementById('zero-cost-banner');
-      if (banner) {
-        banner.querySelector('span').textContent = `Using your own ${provider.toUpperCase()} account. $0 token fees.`;
-      }
+      updateSelectedAIProvider(provider);
     });
   });
 
@@ -1099,9 +1138,23 @@ function setupEventListeners() {
   });
 
   // External AI Provider Links
-  document.getElementById('btn-open-chatgpt').addEventListener('click', () => window.api.openExternal('https://chatgpt.com'));
-  document.getElementById('btn-open-claude').addEventListener('click', () => window.api.openExternal('https://claude.ai'));
-  document.getElementById('btn-open-gemini').addEventListener('click', () => window.api.openExternal('https://gemini.google.com'));
+  const btnOpenChatGPT = document.getElementById('btn-open-chatgpt');
+  if (btnOpenChatGPT) {
+    btnOpenChatGPT.addEventListener('click', () => {
+      const targetUrl = AI_PROVIDERS[selectedAIProvider]?.url || 'https://chatgpt.com';
+      window.api.openExternal(targetUrl);
+    });
+  }
+
+  const btnOpenClaude = document.getElementById('btn-open-claude');
+  if (btnOpenClaude) {
+    btnOpenClaude.addEventListener('click', () => window.api.openExternal('https://claude.ai'));
+  }
+
+  const btnOpenGemini = document.getElementById('btn-open-gemini');
+  if (btnOpenGemini) {
+    btnOpenGemini.addEventListener('click', () => window.api.openExternal('https://gemini.google.com'));
+  }
 
   // Validate & Load Clips Button
   document.getElementById('btn-validate-apply-clips').addEventListener('click', handleValidateAndApplyClips);
