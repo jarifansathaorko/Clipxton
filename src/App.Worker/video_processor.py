@@ -24,7 +24,8 @@ from models import (
     TranscriptData,
     MediaMetadata,
     SubtitleConfig,
-    ProjectSettings
+    ProjectSettings,
+    WordItem
 )
 from media_probe import find_binary, probe_media_file
 
@@ -184,6 +185,28 @@ def generate_srt_file(
 
     return output_srt_path
 
+def chunk_words_2_to_3(words: List[Any]) -> List[List[Any]]:
+    """
+    Chunks a list of words into groups of at most 3 words,
+    balancing groups so each chunk has 2-3 words (or 1 if total length is 1).
+    """
+    if not words:
+        return []
+    chunks = []
+    i = 0
+    n = len(words)
+    while i < n:
+        rem = n - i
+        if rem == 4:
+            chunk_len = 2
+        elif rem >= 3:
+            chunk_len = 3
+        else:
+            chunk_len = rem
+        chunks.append(words[i : i + chunk_len])
+        i += chunk_len
+    return chunks
+
 def load_caption_presets() -> Dict[str, Any]:
     """Loads preset definitions from caption_presets.json if available."""
     try:
@@ -319,37 +342,73 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if seg.end_ms <= clip_start_ms:
                 continue
 
-            rel_start = max(0, seg.start_ms - clip_start_ms)
-            rel_end = min(clip_duration_ms, seg.end_ms - clip_start_ms)
+            words_in_seg: List[WordItem] = []
+            if seg.words:
+                words_in_seg = [
+                    w for w in seg.words
+                    if w.end_ms > clip_start_ms and w.start_ms < clip_end_ms
+                ]
+            elif seg.text and seg.text.strip():
+                tokens = seg.text.strip().split()
+                if tokens:
+                    step = (seg.end_ms - seg.start_ms) / len(tokens)
+                    for t_idx, tok in enumerate(tokens):
+                        w_s = int(seg.start_ms + t_idx * step)
+                        w_e = int(seg.start_ms + (t_idx + 1) * step)
+                        if w_e > clip_start_ms and w_s < clip_end_ms:
+                            words_in_seg.append(WordItem(word=tok, start_ms=w_s, end_ms=w_e))
 
-            if rel_end <= rel_start:
+            if not words_in_seg:
                 continue
 
-            start_str = ms_to_ass_time(rel_start)
-            end_str = ms_to_ass_time(rel_end)
+            chunks = chunk_words_2_to_3(words_in_seg)
+            for c_idx, chunk in enumerate(chunks):
+                chunk_start_ms = chunk[0].start_ms
+                chunk_end_ms = chunk[-1].end_ms
 
-            if is_karaoke and seg.words:
-                dialogue_parts = []
-                for w in seg.words:
-                    # Skip words completely outside the clip boundaries
-                    if w.end_ms <= clip_start_ms or w.start_ms >= clip_end_ms:
-                        continue
-                    w_start = max(0, w.start_ms - clip_start_ms)
-                    w_end = min(clip_duration_ms, w.end_ms - clip_start_ms)
-                    w_dur_cs = max(1, int((w_end - w_start) / 10))
-                    # Sanitize special ASS formatting characters
-                    clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
-                    clean_word = clean_word.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
-                    dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
-                formatted_text = " ".join(dialogue_parts)
-            else:
-                formatted_text = seg.text.strip().replace("{", "(").replace("}", ")").replace("\\", "/")
-                formatted_text = formatted_text.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
+                rel_start = max(0, chunk_start_ms - clip_start_ms)
 
-            if formatted_text:
-                if use_exact_pos:
-                    formatted_text = f"{{{pos_tag}}}{formatted_text}"
-                events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{formatted_text}")
+                if c_idx + 1 < len(chunks):
+                    next_start_rel = max(0, chunks[c_idx + 1][0].start_ms - clip_start_ms)
+                    if next_start_rel > rel_start and (next_start_rel - (chunk_end_ms - clip_start_ms)) < 300:
+                        rel_end = min(clip_duration_ms, next_start_rel)
+                    else:
+                        rel_end = min(clip_duration_ms, max(rel_start + 100, chunk_end_ms - clip_start_ms))
+                else:
+                    rel_end = min(clip_duration_ms, max(rel_start + 100, chunk_end_ms - clip_start_ms))
+
+                if rel_end <= rel_start:
+                    continue
+
+                start_str = ms_to_ass_time(rel_start)
+                end_str = ms_to_ass_time(rel_end)
+
+                if is_karaoke:
+                    dialogue_parts = []
+                    for w_idx, w in enumerate(chunk):
+                        w_rel_start = max(0, w.start_ms - clip_start_ms)
+                        if w_idx + 1 < len(chunk):
+                            next_w_rel_start = max(0, chunk[w_idx + 1].start_ms - clip_start_ms)
+                            w_dur_ms = max(50, next_w_rel_start - w_rel_start)
+                        else:
+                            w_dur_ms = max(50, rel_end - w_rel_start)
+                        w_dur_cs = max(1, int(w_dur_ms / 10))
+                        clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
+                        clean_word = clean_word.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
+                        dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
+                    formatted_text = " ".join(dialogue_parts)
+                else:
+                    clean_words = []
+                    for w in chunk:
+                        clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
+                        clean_word = clean_word.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
+                        clean_words.append(clean_word)
+                    formatted_text = " ".join(clean_words)
+
+                if formatted_text:
+                    if use_exact_pos:
+                        formatted_text = f"{{{pos_tag}}}{formatted_text}"
+                    events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{formatted_text}")
 
     content = header + "\n".join(events) + "\n"
     with open(output_ass_path, "w", encoding="utf-8") as f:

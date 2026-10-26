@@ -392,3 +392,56 @@ def test_validate_and_normalize_ai_response_chatgpt_unquoted_timecodes():
     assert abs(clips[2].start_ms - 79199) <= 20
     assert abs(clips[2].end_ms - 112199) <= 20
     assert clips[2].title == "Progress Is A Ramp"
+
+
+def test_subtitle_word_chunking_max_2_to_3(tmp_path):
+    """
+    Verifies that subtitle generation strictly groups speech into 2 to 3 words max
+    for reels and shorts presentation.
+    """
+    words = [
+        WordItem(word="the", start_ms=1000, end_ms=1200),
+        WordItem(word="bell,", start_ms=1200, end_ms=1500),
+        WordItem(word="the", start_ms=1500, end_ms=1700),
+        WordItem(word="unmistakable", start_ms=1700, end_ms=2400),
+        WordItem(word="legend,", start_ms=2400, end_ms=2900),
+        WordItem(word="Tony", start_ms=3000, end_ms=3300),
+        WordItem(word="Hawk", start_ms=3300, end_ms=3700),
+        WordItem(word="is", start_ms=3700, end_ms=3900),
+        WordItem(word="here.", start_ms=3900, end_ms=4400),
+    ]
+    seg = TranscriptSegment(
+        id=1,
+        start_ms=1000,
+        end_ms=4400,
+        speaker="speaker_0",
+        text="the bell, the unmistakable legend, Tony Hawk is here.",
+        words=words
+    )
+    transcript = TranscriptData(language="en", duration_ms=5000, segments=[seg])
+    clip = NormalizedClip(
+        id="c_hawk",
+        original_start_ms=0,
+        original_end_ms=5000,
+        start_ms=0,
+        end_ms=5000,
+        title="Tony Hawk Reel",
+        rationale="Testing 2-3 words caption chunking"
+    )
+
+    ass_path = str(tmp_path / "hawk_chunked.ass")
+    generate_ass_file(clip, transcript, SubtitleConfig(preset="tiktok_pop", burn_in=True, karaoke_effect=True), ass_path)
+
+    assert os.path.exists(ass_path)
+    with open(ass_path, "r", encoding="utf-8") as f:
+        ass_content = f.read()
+
+    dialogue_lines = [line for line in ass_content.splitlines() if line.startswith("Dialogue:")]
+    assert len(dialogue_lines) >= 3, f"Expected 9 words to be split into at least 3 chunks, got {len(dialogue_lines)}"
+
+    import re
+    k_tag_pattern = re.compile(r"\{\\k\d+\}")
+    for line in dialogue_lines:
+        text_part = line.split(",", 9)[-1]
+        words_in_line = [w for w in k_tag_pattern.sub(" ", text_part).split() if w]
+        assert 1 <= len(words_in_line) <= 3, f"Line has {len(words_in_line)} words (must be max 3): {words_in_line}"

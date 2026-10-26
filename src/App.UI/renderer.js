@@ -2650,7 +2650,29 @@ function findSegmentAtTime(curMs) {
   return null;
 }
 
+function chunkWords2to3(words) {
+  if (!words || words.length === 0) return [];
+  const chunks = [];
+  let i = 0;
+  const n = words.length;
+  while (i < n) {
+    const rem = n - i;
+    let chunkLen;
+    if (rem === 4) {
+      chunkLen = 2;
+    } else if (rem >= 3) {
+      chunkLen = 3;
+    } else {
+      chunkLen = rem;
+    }
+    chunks.push(words.slice(i, i + chunkLen));
+    i += chunkLen;
+  }
+  return chunks;
+}
+
 let _subCacheSegId = null;
+let _subCacheChunkIdx = -1;
 let _subCacheActiveWordIndex = -1;
 let _subCacheCustomText = null;
 
@@ -2662,6 +2684,7 @@ function renderActiveSubtitles(curMs) {
       if (_subCacheCustomText !== activeClip.custom_subtitle_text) {
         _subCacheCustomText = activeClip.custom_subtitle_text;
         _subCacheSegId = null;
+        _subCacheChunkIdx = -1;
         _subCacheActiveWordIndex = -1;
         subtitleText.textContent = activeClip.custom_subtitle_text;
       }
@@ -2676,6 +2699,7 @@ function renderActiveSubtitles(curMs) {
 
   if (!seg) {
     _subCacheSegId = null;
+    _subCacheChunkIdx = -1;
     _subCacheActiveWordIndex = -1;
     _subCacheCustomText = null;
 
@@ -2693,6 +2717,15 @@ function renderActiveSubtitles(curMs) {
 
   subtitleOverlay.style.display = 'inline-flex';
   if (seg.words && seg.words.length > 0) {
+    const wordsWithIdx = seg.words.map((w, idx) => ({
+      word: w.word,
+      start_ms: w.start_ms,
+      end_ms: w.end_ms,
+      origIndex: idx
+    }));
+
+    const chunks = chunkWords2to3(wordsWithIdx);
+
     let activeWordIndex = -1;
     for (let i = 0; i < seg.words.length; i++) {
       const w = seg.words[i];
@@ -2702,27 +2735,95 @@ function renderActiveSubtitles(curMs) {
       }
     }
 
-    if (_subCacheSegId === seg.id && _subCacheActiveWordIndex === activeWordIndex) {
+    let targetChunk = null;
+    let targetChunkIdx = 0;
+
+    if (activeWordIndex >= 0) {
+      for (let c = 0; c < chunks.length; c++) {
+        if (chunks[c].some(w => w.origIndex === activeWordIndex)) {
+          targetChunk = chunks[c];
+          targetChunkIdx = c;
+          break;
+        }
+      }
+    }
+
+    if (!targetChunk) {
+      for (let c = 0; c < chunks.length; c++) {
+        const chunk = chunks[c];
+        const nextChunk = chunks[c + 1];
+        const cStart = chunk[0].start_ms;
+        const cEnd = nextChunk ? nextChunk[0].start_ms : chunk[chunk.length - 1].end_ms;
+        if (curMs >= cStart && curMs < cEnd) {
+          targetChunk = chunk;
+          targetChunkIdx = c;
+          break;
+        }
+      }
+    }
+
+    if (!targetChunk) {
+      if (curMs < chunks[0][0].start_ms) {
+        targetChunk = chunks[0];
+        targetChunkIdx = 0;
+      } else {
+        targetChunk = chunks[chunks.length - 1];
+        targetChunkIdx = chunks.length - 1;
+      }
+    }
+
+    if (activeWordIndex === -1 && (videoPlayer.paused || subtitleDragState.isDragging)) {
+      let bestDist = Infinity;
+      for (const w of targetChunk) {
+        const dist = Math.min(Math.abs(curMs - w.start_ms), Math.abs(curMs - w.end_ms));
+        if (dist < bestDist) {
+          bestDist = dist;
+          activeWordIndex = w.origIndex;
+        }
+      }
+    }
+
+    if (_subCacheSegId === seg.id && _subCacheChunkIdx === targetChunkIdx && _subCacheActiveWordIndex === activeWordIndex) {
       return; // O(1) frame cache hit: avoid DOM string serialization and paint reflow
     }
 
     _subCacheSegId = seg.id;
+    _subCacheChunkIdx = targetChunkIdx;
     _subCacheActiveWordIndex = activeWordIndex;
     _subCacheCustomText = null;
 
-    const htmlWords = seg.words.map((w, idx) => {
-      const isActive = (idx === activeWordIndex);
+    const htmlWords = targetChunk.map((w) => {
+      const isActive = (w.origIndex === activeWordIndex);
       return `<span class="${isActive ? 'subtitle-word-active' : 'subtitle-word-inactive'}">${w.word}</span>`;
     });
     subtitleText.innerHTML = htmlWords.join(' ');
   } else {
-    if (_subCacheSegId === seg.id && _subCacheCustomText === seg.text) {
-      return;
+    const rawTokens = seg.text ? seg.text.trim().split(/\s+/) : [];
+    if (rawTokens.length <= 3) {
+      if (_subCacheSegId === seg.id && _subCacheCustomText === seg.text) {
+        return;
+      }
+      _subCacheSegId = seg.id;
+      _subCacheChunkIdx = 0;
+      _subCacheActiveWordIndex = -1;
+      _subCacheCustomText = seg.text;
+      subtitleText.textContent = seg.text;
+    } else {
+      const chunks = chunkWords2to3(rawTokens);
+      const segDur = Math.max(1, seg.end_ms - seg.start_ms);
+      const progress = Math.max(0, Math.min(1, (curMs - seg.start_ms) / segDur));
+      const chunkIdx = Math.min(chunks.length - 1, Math.floor(progress * chunks.length));
+      const chunkText = chunks[chunkIdx].join(' ');
+
+      if (_subCacheSegId === seg.id && _subCacheChunkIdx === chunkIdx && _subCacheCustomText === chunkText) {
+        return;
+      }
+      _subCacheSegId = seg.id;
+      _subCacheChunkIdx = chunkIdx;
+      _subCacheActiveWordIndex = -1;
+      _subCacheCustomText = chunkText;
+      subtitleText.textContent = chunkText;
     }
-    _subCacheSegId = seg.id;
-    _subCacheActiveWordIndex = -1;
-    _subCacheCustomText = seg.text;
-    subtitleText.textContent = seg.text;
   }
 }
 
