@@ -704,3 +704,42 @@ test('17. Video Protocol Streaming, RFC 7233 Range Contracts & Playback Recovery
     assert(js.includes("videoPlayer.addEventListener('playing',"), 'renderer.js must listen to playing event');
     assert(js.includes("videoPlayer.addEventListener('ended',"), 'renderer.js must listen to ended event');
 });
+
+test('18. Select All Clips Checkbox Default State & Dynamic Synchronization Contracts', () => {
+    // 1. Must be unchecked by default in HTML (no hardcoded 'checked' attribute)
+    const freshHtml = fs.readFileSync(htmlPath, 'utf8');
+    assert(freshHtml.includes('id="check-select-all-clips"'), 'Missing id="check-select-all-clips" in HTML');
+    assert(!freshHtml.includes('id="check-select-all-clips" checked'), 'Select All must be deselected by default in HTML');
+
+    // 2. Renderer contracts for selecting / deselecting all clips
+    const freshJs = fs.readFileSync(jsPath, 'utf8');
+    assert(freshJs.includes("c.status = isChecked ? 'accepted' : 'suggested'"), 'Select All must set accepted when checked and suggested when unchecked');
+    assert(freshJs.includes("clip.status = e.target.checked ? 'accepted' : 'suggested'"), 'Individual clip checkbox must toggle accepted/suggested');
+
+    // 3. updateExportCounts synchronization contracts
+    assert(freshJs.includes('checkSelectAll.indeterminate = true'), 'updateExportCounts must handle indeterminate state for partial selection');
+    assert(freshJs.includes('accepted.length === clips.length'), 'updateExportCounts must check when all clips are selected');
+
+    // 4. State simulation
+    function simulateSync(totalClips, acceptedClips) {
+        if (!totalClips || totalClips === 0) return { checked: false, indeterminate: false };
+        if (acceptedClips === totalClips) return { checked: true, indeterminate: false };
+        if (acceptedClips === 0) return { checked: false, indeterminate: false };
+        return { checked: false, indeterminate: true };
+    }
+
+    // Default (0 clips accepted out of 8) -> completely deselected
+    const defState = simulateSync(8, 0);
+    assert.strictEqual(defState.checked, false, 'Default must be deselected (checked = false)');
+    assert.strictEqual(defState.indeterminate, false, 'Default must not be indeterminate');
+
+    // When Select All is clicked (all 8 accepted) -> fully selected
+    const allState = simulateSync(8, 8);
+    assert.strictEqual(allState.checked, true, 'When all selected, checked must be true');
+    assert.strictEqual(allState.indeterminate, false);
+
+    // Partial selection (3 accepted out of 8) -> indeterminate
+    const partState = simulateSync(8, 3);
+    assert.strictEqual(partState.checked, false);
+    assert.strictEqual(partState.indeterminate, true, 'Partial selection must set indeterminate');
+});

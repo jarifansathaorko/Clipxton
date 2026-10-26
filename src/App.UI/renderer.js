@@ -1423,7 +1423,7 @@ function setupEventListeners() {
       const isChecked = e.target.checked;
       if (state.currentProject && state.currentProject.clips) {
         state.currentProject.clips.forEach(c => {
-          c.status = isChecked ? 'accepted' : 'rejected';
+          c.status = isChecked ? 'accepted' : 'suggested';
         });
         renderClipsDeck();
         debouncedSaveProject();
@@ -2467,7 +2467,7 @@ function renderClipsDeck() {
     const chk = card.querySelector('.checkbox-clip');
     chk.addEventListener('change', (e) => {
       e.stopPropagation();
-      clip.status = e.target.checked ? 'accepted' : 'rejected';
+      clip.status = e.target.checked ? 'accepted' : 'suggested';
       renderClipsDeck();
       debouncedSaveProject();
     });
@@ -2516,6 +2516,24 @@ function updateExportCounts() {
 
   if (acceptedCountBadge) acceptedCountBadge.textContent = countStr;
   if (globalAcceptedCount) globalAcceptedCount.textContent = countStr;
+
+  // Keep Select All checkbox in sync with clip selection state
+  const checkSelectAll = document.getElementById('check-select-all-clips');
+  if (checkSelectAll) {
+    if (!clips || clips.length === 0) {
+      checkSelectAll.checked = false;
+      checkSelectAll.indeterminate = false;
+    } else if (accepted.length === clips.length) {
+      checkSelectAll.checked = true;
+      checkSelectAll.indeterminate = false;
+    } else if (accepted.length === 0) {
+      checkSelectAll.checked = false;
+      checkSelectAll.indeterminate = false;
+    } else {
+      checkSelectAll.checked = false;
+      checkSelectAll.indeterminate = true;
+    }
+  }
 
   const totalMs = accepted.reduce((sum, c) => sum + (c.end_ms - c.start_ms), 0);
   const isStep3InGenerator = (state.currentView === 'view-generator' && state.currentGenStep >= 2);
