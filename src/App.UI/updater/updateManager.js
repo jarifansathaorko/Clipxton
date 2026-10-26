@@ -214,7 +214,88 @@ class UpdateManager {
     if (lower.includes('sha512 checksum mismatch') || lower.includes('verification failed')) {
       return 'Downloaded package failed integrity verification. The file may be corrupted.';
     }
+    if (lower.includes('app-update.yml') || lower.includes('enoent')) {
+      return 'Unable to reach the update service. Please check your internet connection or download updates from the releases page.';
+    }
     return rawError;
+  }
+
+  _fetchLatestYml() {
+    const https = require('https');
+    return new Promise((resolve, reject) => {
+      const getWithRedirect = (url, redirectCount = 0) => {
+        if (redirectCount > 5) {
+          return reject(new Error('Too many redirects while checking update server.'));
+        }
+        const req = https.get(url, { headers: { 'User-Agent': 'Clipxton-Desktop-Client' }, timeout: 10000 }, (res) => {
+          if (res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 307 || res.statusCode === 308) {
+            const loc = res.headers.location;
+            if (!loc) return reject(new Error('Redirect without location header.'));
+            return getWithRedirect(loc, redirectCount + 1);
+          }
+          if (res.statusCode !== 200) {
+            return reject(new Error(`Update server returned HTTP ${res.statusCode}`));
+          }
+          let data = '';
+          res.on('data', chunk => { data += chunk; });
+          res.on('end', () => resolve(data));
+        });
+        req.on('error', reject);
+        req.on('timeout', () => {
+          req.destroy();
+          reject(new Error('Connection timed out while checking update server.'));
+        });
+      };
+      getWithRedirect('https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/latest.yml');
+    });
+  }
+
+  async _checkUpdatesViaDirectManifest(isManual = false) {
+    try {
+      this.state.status = 'checking';
+      this.state.error = null;
+      this.state.lastCheckTime = new Date().toISOString();
+      this.log('info', `Checking for updates via public releases manifest (current: v${this.state.currentVersion})...`);
+      this._notifyRenderer();
+
+      const yamlText = await this._fetchLatestYml();
+      const versionMatch = yamlText.match(/^version:\s*([^\r\n]+)/m);
+      if (!versionMatch) {
+        throw new Error('Invalid update manifest received from server.');
+      }
+      const remoteVersion = versionMatch[1].trim().replace(/^v/, '');
+
+      const clean = v => v.replace(/^v/, '').split('-')[0].split('.').map(Number);
+      const [maj1, min1, pat1] = clean(remoteVersion);
+      const [maj2, min2, pat2] = clean(this.state.currentVersion);
+      let cmp = 0;
+      if (maj1 !== maj2) cmp = maj1 > maj2 ? 1 : -1;
+      else if (min1 !== min2) cmp = min1 > min2 ? 1 : -1;
+      else if (pat1 !== pat2) cmp = pat1 > pat2 ? 1 : -1;
+
+      if (cmp > 0) {
+        this.state.status = 'available';
+        this.state.availableVersion = remoteVersion;
+        this.log('info', `Update available: v${remoteVersion}`, { current: this.state.currentVersion });
+        this._notifyRenderer();
+        await this._promptUpdateAvailable({ version: remoteVersion });
+        return { success: true, updateAvailable: true, version: remoteVersion };
+      } else {
+        this.state.status = 'not-available';
+        this.state.availableVersion = remoteVersion;
+        this.log('info', `Update not available. Current version v${this.state.currentVersion} is up to date.`);
+        this._notifyRenderer();
+        if (isManual) this._showUpToDateDialog();
+        return { success: true, updateAvailable: false };
+      }
+    } catch (err) {
+      const errorMsg = this._humanizeError(err.message || String(err));
+      this.state.status = 'error';
+      this.state.error = errorMsg;
+      this._notifyRenderer();
+      if (isManual) this._showErrorDialog(errorMsg);
+      return { success: false, error: errorMsg };
+    }
   }
 
   async checkForUpdates(isManual = false) {
@@ -241,10 +322,11 @@ class UpdateManager {
       return { success: true, status: 'dev_mode' };
     }
 
-    if (!autoUpdater) {
-      const err = 'Update engine is unavailable.';
-      if (isManual) this._showErrorDialog(err);
-      return { success: false, error: err };
+    const hasUpdateConfig = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+
+    // In portable builds or when app-update.yml is not present, use the direct manifest check
+    if (this.isPortableBuild() || !hasUpdateConfig || !autoUpdater) {
+      return this._checkUpdatesViaDirectManifest(isManual);
     }
 
     try {
@@ -252,12 +334,8 @@ class UpdateManager {
       await autoUpdater.checkForUpdates();
       return { success: true };
     } catch (err) {
-      const errorMsg = this._humanizeError(err.message || String(err));
-      this.state.status = 'error';
-      this.state.error = errorMsg;
-      this._notifyRenderer();
-      if (isManual) this._showErrorDialog(errorMsg);
-      return { success: false, error: errorMsg };
+      this.log('warn', `autoUpdater check encountered an error (${err.message}). Falling back to direct manifest check...`);
+      return this._checkUpdatesViaDirectManifest(isManual);
     }
   }
 
