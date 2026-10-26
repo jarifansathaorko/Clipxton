@@ -144,3 +144,27 @@ test('6. Dual Theme Contracts — Neon Black & White Cream', () => {
     const normalizedDefault = (null?.theme === 'white_cream') ? 'white_cream' : 'neon_black';
     assert.strictEqual(normalizedDefault, 'neon_black');
 });
+
+
+test('7. Manual Transcription, Custom Style, and Subtitle Screen Sizing Contracts', () => {
+    // 1. Transcription manual start elements
+    assert(html.includes('id="btn-start-transcription"'), 'index.html must have btn-start-transcription');
+    assert(html.includes('id="btn-start-transcribe-big"'), 'index.html must have btn-start-transcribe-big');
+    assert(js.includes('resetTranscriptBoxToPrompt'), 'renderer.js must have resetTranscriptBoxToPrompt');
+
+    // 2. Custom genre input element
+    assert(html.includes('id="custom-genre-input"'), 'index.html must have custom-genre-input');
+    assert(js.includes('custom_style: customStyle'), 'renderer.js must forward custom_style to getManualHandoffPacket');
+
+    // 3. Subtitle sizing contracts: font size updates style property and text element size
+    assert(css.includes('--sub-font-size'), 'styles.css must reference --sub-font-size');
+    assert(js.includes("subtitleText.style.fontSize = `${chosenSize}px`"), 'renderer.js must directly scale subtitleText font size');
+    assert(js.includes("document.documentElement.style.setProperty('--sub-font-size', `${chosenSize}px`)"), 'renderer.js must set root CSS variable --sub-font-size');
+
+    // 4. Toast container positioning fix
+    assert(css.includes('top: 68px') && css.includes('.toast-container'), 'styles.css must position .toast-container near top of viewport');
+
+    // 5. Deck footer 2-row layout to prevent clipping
+    assert(html.includes('export-options-row-top') && html.includes('export-options-row-bottom'), 'index.html must organize export options into 2 rows');
+    assert(css.includes('.export-options-row-bottom'), 'styles.css must format .export-options-row-bottom');
+});

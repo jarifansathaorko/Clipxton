@@ -215,6 +215,20 @@ assert(html.includes('id="intel-arc-modal"'), 'index.html must include intel-arc
 assert(css.includes('.arc-modal-backdrop'), 'styles.css must style .arc-modal-backdrop');
 console.log('✓ Brand logo constraints & Intel Arc modal verified');
 
+// 9b. Verify Manual Transcription Start, Custom Genre Input, Subtitle Font Size Scaling, and Layout Overflow Fixes
+assert(html.includes('id="btn-start-transcription"'), 'index.html must include btn-start-transcription');
+assert(html.includes('id="custom-genre-input"'), 'index.html must include custom-genre-input');
+assert(html.includes('class="export-options-row export-options-row-top"'), 'index.html must include export-options-row-top');
+assert(html.includes('class="export-options-row-bottom"'), 'index.html must include export-options-row-bottom');
+
+assert(css.includes('--sub-font-size'), 'styles.css must use --sub-font-size for preview subtitle text');
+assert(css.includes('.export-options-row-bottom'), 'styles.css must style .export-options-row-bottom');
+assert(css.includes('.toast-container') && css.includes('top: 68px'), 'styles.css must position .toast-container at top to avoid covering action buttons');
+
+assert(js.includes('resetTranscriptBoxToPrompt'), 'renderer.js must implement resetTranscriptBoxToPrompt');
+assert(js.includes("setProperty('--sub-font-size'"), 'renderer.js must set --sub-font-size on font size change');
+console.log('✓ Manual transcription start, custom genre input, and subtitle scaling contracts verified');
+
 // 10. Verify HTML DOM Tag Nesting & Layout Integrity
 const openDivs = (html.match(/<div(\s+[^>]*)?>/g) || []).length;
 const closeDivs = (html.match(/<\/div>/g) || []).length;

@@ -245,3 +245,32 @@ def test_burn_in_disabled_flag_omits_subtitles():
     # When burn_in is True
     style_on = SubtitleConfig(burn_in=True)
     assert style_on.burn_in is True
+
+
+def test_custom_style_in_handoff_packet():
+    transcript = TranscriptData(
+        language="en",
+        duration_ms=60000,
+        segments=[
+            TranscriptSegment(
+                id=1,
+                start_ms=0,
+                end_ms=10000,
+                speaker="speaker_0",
+                text="Welcome to the ultimate guide on modern artificial intelligence."
+            )
+        ]
+    )
+
+    custom_text = "Fast-paced punchy hooks with witty dry humor"
+    res = create_manual_handoff_packet(
+        transcript=transcript,
+        genre="comedy",
+        clip_count=5,
+        custom_style=custom_text
+    )
+
+    assert res["custom_style"] == custom_text
+    assert "CUSTOM STYLE & EDITORIAL FOCUS:" in res["packet_text"]
+    assert "Focus specifically on: Fast-paced punchy hooks with witty dry humor" in res["packet_text"]
+    assert "Prioritize highlights, topics, tone, and pacing aligning with this focus." in res["packet_text"]
