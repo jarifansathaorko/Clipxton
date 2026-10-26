@@ -299,6 +299,8 @@ assert(css.includes('.setup-chip'), 'styles.css must style .setup-chip');
 assert(css.includes('.setup-btn-pill'), 'styles.css must style .setup-btn-pill');
 assert(js.includes('function promptClipSetup('), 'renderer.js must implement promptClipSetup');
 assert(js.includes('handleDeckCriteriaChange'), 'renderer.js must implement handleDeckCriteriaChange');
+assert(!html.includes('id="tab-format-list"'), 'Non-functional List View button in Column 3 must be removed');
+assert(!html.includes('List View</button>'), 'List View button text must be removed from Column 3');
 console.log('✓ Video selection prompt modal and deck criteria contracts verified');
 
 console.log('All UI structure assertions passed successfully!');
