@@ -3,6 +3,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
+const { Readable } = require('stream');
 const { pathToFileURL } = require('url');
 const { licensingService } = require('./licensing/licensingService');
 const { updateManager } = require('./updater/updateManager');
@@ -549,10 +550,72 @@ app.whenReady().then(async () => {
       if (process.platform === 'win32' && /^\/[a-zA-Z]:/.test(filePath)) {
         filePath = filePath.slice(1);
       }
-      return net.fetch(pathToFileURL(filePath).toString());
+      filePath = path.normalize(filePath);
+
+      if (!fs.existsSync(filePath)) {
+        console.warn('[Protocol] File not found:', filePath);
+        return new Response('File Not Found', { status: 404 });
+      }
+
+      const stat = fs.statSync(filePath);
+      const fileSize = stat.size;
+      const rangeHeader = request.headers.get('range');
+
+      const ext = path.extname(filePath).toLowerCase();
+      const mimeTypes = {
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+        '.mov': 'video/quicktime',
+        '.mkv': 'video/x-matroska',
+        '.avi': 'video/x-msvideo',
+        '.m4v': 'video/x-m4v',
+        '.mp3': 'audio/mpeg',
+        '.wav': 'audio/wav',
+        '.m4a': 'audio/mp4',
+        '.ogg': 'video/ogg'
+      };
+      const contentType = mimeTypes[ext] || 'video/mp4';
+
+      if (rangeHeader) {
+        const parts = rangeHeader.replace(/bytes=/, '').split('-');
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+
+        if (isNaN(start) || start >= fileSize || (parts[1] && end >= fileSize) || start > end) {
+          return new Response('Requested range not satisfiable', {
+            status: 416,
+            headers: {
+              'Content-Range': `bytes */${fileSize}`,
+              'Accept-Ranges': 'bytes'
+            }
+          });
+        }
+
+        const chunkSize = (end - start) + 1;
+        const fileStream = fs.createReadStream(filePath, { start, end });
+        return new Response(Readable.toWeb(fileStream), {
+          status: 206,
+          headers: {
+            'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': chunkSize.toString(),
+            'Content-Type': contentType
+          }
+        });
+      } else {
+        const fileStream = fs.createReadStream(filePath);
+        return new Response(Readable.toWeb(fileStream), {
+          status: 200,
+          headers: {
+            'Content-Length': fileSize.toString(),
+            'Accept-Ranges': 'bytes',
+            'Content-Type': contentType
+          }
+        });
+      }
     } catch (err) {
-      console.error('[Protocol] Failed to load local media:', err);
-      return new Response('File Not Found', { status: 404 });
+      console.error('[Protocol] Failed to stream local media:', err);
+      return new Response('Error loading media: ' + err.message, { status: 500 });
     }
   });
 

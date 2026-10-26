@@ -186,7 +186,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "status": "ok",
                 "service": "AI Clipper Worker",
-                "version": "1.0.2",
+                "version": "1.0.3",
                 "ffmpeg_available": bool(ffmpeg_path and os.path.exists(ffmpeg_path)),
                 "ffmpeg_path": ffmpeg_path or "",
                 "hardware_acceleration": hw

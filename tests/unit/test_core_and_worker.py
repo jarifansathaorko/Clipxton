@@ -20,6 +20,7 @@ from models import (
     TranscriptSegment,
     WordItem,
     ProjectSettings,
+    SubtitleConfig,
     NormalizedClip,
     ProjectManifest
 )
@@ -314,6 +315,55 @@ def test_subtitles_generation(tmp_path):
         dragged_ass_content = f.read()
         # 0.40 * 1080 = 432, 0.65 * 1920 = 1248
         assert r"\an5\pos(432,1248)" in dragged_ass_content
+
+def test_ass_font_family_clean_and_karaoke_colors(tmp_path):
+    clip = NormalizedClip(
+        id="c_luxury",
+        original_start_ms=0,
+        original_end_ms=5000,
+        start_ms=0,
+        end_ms=5000,
+        title="Luxury Test",
+        rationale="Testing comma font family sanitization"
+    )
+    transcript = TranscriptData(
+        language="en",
+        duration_ms=5000,
+        segments=[
+            TranscriptSegment(
+                id=1,
+                start_ms=0,
+                end_ms=3000,
+                speaker="speaker_0",
+                text="Luxury wealth and finance",
+                words=[
+                    WordItem(word="Luxury", start_ms=0, end_ms=800),
+                    WordItem(word="wealth", start_ms=900, end_ms=1600),
+                    WordItem(word="and", start_ms=1700, end_ms=2100),
+                    WordItem(word="finance", start_ms=2200, end_ms=3000)
+                ]
+            )
+        ]
+    )
+    style = SubtitleConfig(
+        preset="golden_luxury",
+        font_family="Georgia, Times New Roman, serif",
+        font_size=42,
+        burn_in=True,
+        karaoke_effect=True
+    )
+    ass_path = str(tmp_path / "luxury.ass")
+    generate_ass_file(clip, transcript, style, ass_path, target_width=1080, target_height=1920)
+
+    with open(ass_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+    style_line = [line for line in content.splitlines() if line.startswith("Style: Default")][0]
+    fields = style_line.split(",")
+    assert fields[1] == "Georgia", f"Font name should be single Georgia, got {fields[1]}"
+    assert fields[2] == "42", f"Font size should be 42, got {fields[2]}"
+    assert fields[11] == "100", f"ScaleX should be 100, got {fields[11]}"
+    assert fields[12] == "100", f"ScaleY should be 100, got {fields[12]}"
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

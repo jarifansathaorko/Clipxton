@@ -120,7 +120,7 @@ Upon completion of `build-windows.ps1`, the following production artifacts are g
 
 | Artifact | File Format | Approximate Size | Target Audience |
 | :--- | :---: | :---: | :--- |
-| **Optimized Portable App** | `Clipxton-1.0.2-Portable.exe` | ~260 MB | Zero-install standalone executable with instant splash screen and cached extraction architecture. |
+| **Optimized Portable App** | `Clipxton-1.0.3-Portable.exe` | ~260 MB | Zero-install standalone executable with instant splash screen and cached extraction architecture. |
 | **Unpacked Directory** | `win-unpacked/` | ~580 MB | Direct directory layout containing `Clipxton.exe` and `resources/` for developer verification. |
 | **Checksum Manifest** | `SHA256SUMS.txt` | Text | SHA-256 hashes for verifying release integrity. |
 

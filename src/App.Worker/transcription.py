@@ -155,7 +155,7 @@ def transcribe_audio_file_openvino(
 
     total_dur_ms = int(total_audio_sec * 1000)
     result = TranscriptData(
-        version="1.0.2",
+        version="1.0.3",
         language="en",
         duration_ms=total_dur_ms,
         model_used=f"openvino-arc-{model_size}",
@@ -349,7 +349,7 @@ def transcribe_audio_file(
         duration_ms = int(info.duration * 1000) if hasattr(info, "duration") and info.duration else (segments_list[-1].end_ms if segments_list else 0)
 
         result = TranscriptData(
-            version="1.0.2",
+            version="1.0.3",
             language=info.language if hasattr(info, "language") else "en",
             duration_ms=duration_ms,
             model_used=f"faster-whisper-{model_size}",
