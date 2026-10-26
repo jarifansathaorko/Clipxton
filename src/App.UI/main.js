@@ -306,7 +306,11 @@ function setupApplicationMenu() {
   ];
 
   const menu = Menu.buildFromTemplate(template);
-  Menu.setApplicationMenu(menu);
+  if (isMac) {
+    Menu.setApplicationMenu(menu);
+  } else {
+    Menu.setApplicationMenu(null);
+  }
 }
 
 function createWindow() {
@@ -318,8 +322,8 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#070a14',
     show: false,
-    autoHideMenuBar: false,
-    title: 'Clipxton — AI Video Clipper & Subtitler',
+    autoHideMenuBar: true,
+    title: 'Clipxton',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -345,6 +349,7 @@ function createWindow() {
   } catch (_) {}
 
   mainWindow = new BrowserWindow(windowConfig);
+  mainWindow.setMenuBarVisibility(false);
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
