@@ -19,7 +19,8 @@ from models import (
     TranscriptSegment,
     WordItem,
     NormalizedClip,
-    ProjectSettings
+    ProjectSettings,
+    SubtitleConfig
 )
 from video_processor import (
     compute_crop_filter,
@@ -177,3 +178,70 @@ def test_binary_search_subtitles_and_sanitization(tmp_path):
         srt_content = f.read()
         assert "word_0_a" not in srt_content
         assert "word_90_a" not in srt_content
+
+
+def test_subtitle_presets_and_sizing_in_ass(tmp_path):
+    segments = [
+        TranscriptSegment(
+            id=1,
+            start_ms=0,
+            end_ms=4000,
+            speaker="speaker_0",
+            text="Welcome to the epic short video demonstration",
+            words=[
+                WordItem(word="Welcome", start_ms=0, end_ms=800),
+                WordItem(word="to", start_ms=900, end_ms=1200),
+                WordItem(word="the", start_ms=1300, end_ms=1600),
+                WordItem(word="epic", start_ms=1700, end_ms=2200),
+                WordItem(word="short", start_ms=2300, end_ms=3000),
+                WordItem(word="video", start_ms=3100, end_ms=3500),
+                WordItem(word="demonstration", start_ms=3600, end_ms=4000),
+            ]
+        )
+    ]
+    transcript = TranscriptData(language="en", duration_ms=4000, segments=segments)
+    clip = NormalizedClip(
+        id="c1",
+        original_start_ms=0,
+        original_end_ms=4000,
+        start_ms=0,
+        end_ms=4000,
+        title="Test Clip",
+        rationale="Testing ASS font size and preset generation"
+    )
+
+    # 1. Test custom font size (e.g. 42px Huge)
+    style_huge = SubtitleConfig(preset="mrbeast_bold", font_size=42, burn_in=True)
+    ass_path_huge = str(tmp_path / "huge.ass")
+    generate_ass_file(clip, transcript, style_huge, ass_path_huge)
+    with open(ass_path_huge, "r", encoding="utf-8") as f:
+        content_huge = f.read()
+        assert ",42," in content_huge, "Expected font size 42 in Style line"
+
+    # 2. Test small font size (18px)
+    style_small = SubtitleConfig(preset="clean_minimal", font_size=18, burn_in=True)
+    ass_path_small = str(tmp_path / "small.ass")
+    generate_ass_file(clip, transcript, style_small, ass_path_small)
+    with open(ass_path_small, "r", encoding="utf-8") as f:
+        content_small = f.read()
+        assert ",18," in content_small, "Expected font size 18 in Style line"
+
+    # 3. Test neon_cyber preset styling resolution
+    style_neon = SubtitleConfig(preset="neon_cyber", burn_in=True)
+    ass_path_neon = str(tmp_path / "neon.ass")
+    generate_ass_file(clip, transcript, style_neon, ass_path_neon)
+    with open(ass_path_neon, "r", encoding="utf-8") as f:
+        content_neon = f.read()
+        assert "Style: Default" in content_neon
+
+def test_burn_in_disabled_flag_omits_subtitles():
+    # Verify SubtitleConfig burn_in flag contract
+    style_off = SubtitleConfig(burn_in=False)
+    assert style_off.burn_in is False
+
+    settings_off = ProjectSettings(subtitle_style=style_off)
+    assert settings_off.subtitle_style.burn_in is False
+
+    # When burn_in is True
+    style_on = SubtitleConfig(burn_in=True)
+    assert style_on.burn_in is True

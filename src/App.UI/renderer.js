@@ -249,12 +249,125 @@ function renderGeneratorSubviews() {
   updateExportCounts();
 }
 
-// Preferences & Unified Settings Persistence
+// Dirty-State Tracking & Unified Settings Persistence
+function getSettingsFormData() {
+  const clipCountEl = document.getElementById('setting-clip-count');
+  const minDurEl = document.getElementById('setting-min-dur');
+  const maxDurEl = document.getElementById('setting-max-dur');
+  const gpuEl = document.getElementById('setting-gpu');
+  const themeEl = document.getElementById('setting-theme');
+  const trayToggleEl = document.getElementById('toggle-tray');
+  const updatesToggleEl = document.getElementById('toggle-updates');
+  const notifToggleEl = document.getElementById('toggle-notifications');
+  const whisperModelEl = document.getElementById('setting-whisper-model');
+  const defaultGenreEl = document.getElementById('setting-default-genre');
+  const apiProviderEl = document.getElementById('api-provider-select');
+  const apiKeyEl = document.getElementById('api-key-input');
+  const subtitlePresetEl = document.getElementById('settings-preset-select');
+  const subtitleSizeEl = document.getElementById('settings-subtitle-size');
+  const burnInEl = document.getElementById('settings-check-burn-in');
+  const exportSrtEl = document.getElementById('settings-check-export-srt');
+  const ffmpegDirEl = document.getElementById('display-ffmpeg-dir');
+  const whisperDirEl = document.getElementById('display-whisper-dir');
+  const exportDirEl = document.getElementById('display-storage-export-dir') || document.getElementById('export-path-label');
+
+  return {
+    clip_count: clipCountEl ? clipCountEl.value : '10',
+    min_dur: minDurEl ? minDurEl.value : '15',
+    max_dur: maxDurEl ? maxDurEl.value : '60',
+    gpu: gpuEl ? gpuEl.value : 'auto',
+    theme: themeEl ? themeEl.value : 'dark',
+    toggle_tray: trayToggleEl ? trayToggleEl.checked : true,
+    toggle_updates: updatesToggleEl ? updatesToggleEl.checked : true,
+    toggle_notifications: notifToggleEl ? notifToggleEl.checked : true,
+    whisper_model: whisperModelEl ? whisperModelEl.value : 'base.en',
+    default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
+    api_provider: apiProviderEl ? apiProviderEl.value : 'openai',
+    api_key: apiKeyEl ? apiKeyEl.value.trim() : '',
+    subtitle_preset: subtitlePresetEl ? subtitlePresetEl.value : 'tiktok_pop',
+    subtitle_size: subtitleSizeEl ? subtitleSizeEl.value : '28',
+    burn_in: burnInEl ? burnInEl.checked : true,
+    export_srt: exportSrtEl ? exportSrtEl.checked : true,
+    ffmpeg_dir: ffmpegDirEl ? ffmpegDirEl.textContent.trim() : '',
+    whisper_dir: whisperDirEl ? whisperDirEl.textContent.trim() : '',
+    export_dir: exportDirEl ? exportDirEl.textContent.trim() : ''
+  };
+}
+
+function checkSettingsDirty() {
+  const banner = document.getElementById('settings-footer-banner');
+  if (!banner) return false;
+  if (!state.savedSettingsSnapshot) {
+    banner.classList.remove('is-dirty');
+    return false;
+  }
+  const current = JSON.stringify(getSettingsFormData());
+  const isDirty = current !== state.savedSettingsSnapshot;
+  if (isDirty) {
+    banner.classList.add('is-dirty');
+    const statusText = document.getElementById('settings-save-status-text');
+    const dot = document.getElementById('settings-status-dot');
+    if (statusText) statusText.textContent = 'Unsaved changes pending';
+    if (dot) dot.className = 'status-indicator-dot warning';
+  } else {
+    banner.classList.remove('is-dirty');
+    const statusText = document.getElementById('settings-save-status-text');
+    const dot = document.getElementById('settings-status-dot');
+    if (statusText) statusText.textContent = 'All preferences up to date';
+    if (dot) dot.className = 'status-indicator-dot online';
+  }
+  return isDirty;
+}
+
+function captureSettingsSnapshot() {
+  state.savedSettingsSnapshot = JSON.stringify(getSettingsFormData());
+  const banner = document.getElementById('settings-footer-banner');
+  if (banner) {
+    banner.classList.remove('is-dirty');
+    const statusText = document.getElementById('settings-save-status-text');
+    const dot = document.getElementById('settings-status-dot');
+    if (statusText) statusText.textContent = 'All preferences up to date';
+    if (dot) dot.className = 'status-indicator-dot online';
+  }
+}
+
+function discardSettingsChanges() {
+  if (!state.savedSettingsSnapshot) return;
+  try {
+    const saved = JSON.parse(state.savedSettingsSnapshot);
+    if (document.getElementById('setting-clip-count')) document.getElementById('setting-clip-count').value = saved.clip_count;
+    if (document.getElementById('setting-min-dur')) document.getElementById('setting-min-dur').value = saved.min_dur;
+    if (document.getElementById('setting-max-dur')) document.getElementById('setting-max-dur').value = saved.max_dur;
+    if (document.getElementById('setting-gpu')) document.getElementById('setting-gpu').value = saved.gpu;
+    if (document.getElementById('setting-theme')) document.getElementById('setting-theme').value = saved.theme;
+    if (document.getElementById('toggle-tray')) document.getElementById('toggle-tray').checked = saved.toggle_tray;
+    if (document.getElementById('toggle-updates')) document.getElementById('toggle-updates').checked = saved.toggle_updates;
+    if (document.getElementById('toggle-notifications')) document.getElementById('toggle-notifications').checked = saved.toggle_notifications;
+    if (document.getElementById('setting-whisper-model')) document.getElementById('setting-whisper-model').value = saved.whisper_model;
+    if (document.getElementById('setting-default-genre')) document.getElementById('setting-default-genre').value = saved.default_genre;
+    if (document.getElementById('api-provider-select')) document.getElementById('api-provider-select').value = saved.api_provider;
+    if (document.getElementById('api-key-input')) document.getElementById('api-key-input').value = saved.api_key;
+    if (document.getElementById('settings-preset-select')) document.getElementById('settings-preset-select').value = saved.subtitle_preset;
+    if (document.getElementById('preset-select')) document.getElementById('preset-select').value = saved.subtitle_preset;
+    if (document.getElementById('settings-subtitle-size')) document.getElementById('settings-subtitle-size').value = saved.subtitle_size;
+    if (document.getElementById('subtitle-size-select')) document.getElementById('subtitle-size-select').value = saved.subtitle_size;
+    if (document.getElementById('settings-check-burn-in')) document.getElementById('settings-check-burn-in').checked = saved.burn_in;
+    if (document.getElementById('check-burn-in')) document.getElementById('check-burn-in').checked = saved.burn_in;
+    if (document.getElementById('settings-check-export-srt')) document.getElementById('settings-check-export-srt').checked = saved.export_srt;
+    if (document.getElementById('check-export-srt')) document.getElementById('check-export-srt').checked = saved.export_srt;
+
+    applySubtitlePresetStyle();
+    captureSettingsSnapshot();
+    showToast('Discarded unsaved changes.', 'info');
+  } catch (err) {
+    log('error', `Failed to discard settings changes: ${err.message}`);
+  }
+}
+
 async function saveAllPreferences() {
-  const btnTop = document.getElementById('btn-save-all-settings-top');
   const btnBottom = document.getElementById('btn-save-all-settings-bottom');
-  const btnGen = document.getElementById('btn-save-settings');
   const statusText = document.getElementById('settings-save-status-text');
+  const statusDot = document.getElementById('settings-status-dot');
 
   // Gather values across all tabs
   const clipCountEl = document.getElementById('setting-clip-count');
@@ -277,6 +390,7 @@ async function saveAllPreferences() {
   const exportDirEl = document.getElementById('display-storage-export-dir') || document.getElementById('export-path-label');
 
   const subtitlePresetEl = document.getElementById('settings-preset-select');
+  const subtitleSizeEl = document.getElementById('settings-subtitle-size');
   const burnInEl = document.getElementById('settings-check-burn-in');
   const exportSrtEl = document.getElementById('settings-check-export-srt');
 
@@ -285,6 +399,11 @@ async function saveAllPreferences() {
   const cleanFf = (rawFf !== 'Checking...' && !rawFf.includes('Not configured')) ? rawFf : '';
   const cleanWh = (rawWh !== 'Checking...' && !rawWh.includes('Default Hugging Face')) ? rawWh : '';
   const cleanExp = (exportDirEl && exportDirEl.textContent.trim()) ? exportDirEl.textContent.trim() : (state.exportDir || 'exports/');
+
+  const chosenSize = subtitleSizeEl ? parseInt(subtitleSizeEl.value, 10) || 28 : 28;
+  const chosenPreset = subtitlePresetEl ? subtitlePresetEl.value : 'tiktok_pop';
+  const chosenBurnIn = burnInEl ? burnInEl.checked : true;
+  const chosenExportSrt = exportSrtEl ? exportSrtEl.checked : true;
 
   const prefs = {
     clip_count: clipCountEl ? parseInt(clipCountEl.value, 10) || 10 : 10,
@@ -306,17 +425,16 @@ async function saveAllPreferences() {
     whisper_models_dir: cleanWh,
     export_dir: cleanExp,
 
-    subtitle_preset: subtitlePresetEl ? subtitlePresetEl.value : 'tiktok_pop',
-    burn_in: burnInEl ? burnInEl.checked : true,
-    export_srt: exportSrtEl ? exportSrtEl.checked : true
+    subtitle_preset: chosenPreset,
+    font_size: chosenSize,
+    burn_in: chosenBurnIn,
+    export_srt: chosenExportSrt
   };
 
-  [btnTop, btnBottom, btnGen].forEach(b => {
-    if (b) {
-      b.disabled = true;
-      b.innerHTML = '<span>⏳</span> <span>Saving All Settings...</span>';
-    }
-  });
+  if (btnBottom) {
+    btnBottom.disabled = true;
+    btnBottom.innerHTML = '<span>⏳</span> <span>Saving Settings...</span>';
+  }
 
   try {
     localStorage.setItem('clipxton_preferences', JSON.stringify(prefs));
@@ -344,19 +462,37 @@ async function saveAllPreferences() {
       state.currentProject.settings.max_duration_sec = prefs.max_dur;
       state.currentProject.settings.gpu_acceleration = prefs.gpu;
       state.currentProject.settings.export_dir = prefs.export_dir;
-      if (state.currentProject.settings.subtitle_style) {
-        state.currentProject.settings.subtitle_style.preset = prefs.subtitle_preset;
+      if (!state.currentProject.settings.subtitle_style) {
+        state.currentProject.settings.subtitle_style = {};
       }
+      state.currentProject.settings.subtitle_style.preset = prefs.subtitle_preset;
+      state.currentProject.settings.subtitle_style.font_size = prefs.font_size;
+      state.currentProject.settings.subtitle_style.burn_in = prefs.burn_in;
+      state.currentProject.settings.subtitle_style.export_srt = prefs.export_srt;
       debouncedSaveProject();
     }
+
+    // Sync Generator Deck controls
+    const deckPreset = document.getElementById('preset-select');
+    if (deckPreset) deckPreset.value = prefs.subtitle_preset;
+    const deckSize = document.getElementById('subtitle-size-select');
+    if (deckSize) deckSize.value = String(prefs.font_size);
+    const deckBurnIn = document.getElementById('check-burn-in');
+    if (deckBurnIn) deckBurnIn.checked = prefs.burn_in;
+    const deckSrt = document.getElementById('check-export-srt');
+    if (deckSrt) deckSrt.checked = prefs.export_srt;
+
+    applySubtitlePresetStyle();
 
     if (statusText) {
       statusText.textContent = `All settings saved at ${new Date().toLocaleTimeString()} ✓`;
       statusText.style.color = 'var(--success)';
     }
+    if (statusDot) statusDot.className = 'status-indicator-dot online';
 
-    showToast('All settings and storage paths saved successfully!', 'success');
-    log('info', `Saved all preferences: Model=${prefs.whisper_model}, GPU=${prefs.gpu}, Export=${prefs.export_dir}`);
+    captureSettingsSnapshot();
+    showToast('Settings saved successfully!', 'success');
+    log('info', `Saved all preferences: Model=${prefs.whisper_model}, GPU=${prefs.gpu}, Preset=${prefs.subtitle_preset}, Size=${prefs.font_size}`);
 
     await refreshToolsStatus();
   } catch (err) {
@@ -365,13 +501,12 @@ async function saveAllPreferences() {
       statusText.textContent = `Save error: ${err.message}`;
       statusText.style.color = 'var(--danger)';
     }
+    if (statusDot) statusDot.className = 'status-indicator-dot error';
   } finally {
-    [btnTop, btnBottom, btnGen].forEach(b => {
-      if (b) {
-        b.disabled = false;
-        b.innerHTML = '<span class="btn-save-icon">💾</span> <span>Save All Settings</span>';
-      }
-    });
+    if (btnBottom) {
+      btnBottom.disabled = false;
+      btnBottom.innerHTML = '<span class="btn-save-icon">💾</span> <span>Save All Settings</span>';
+    }
   }
 }
 
@@ -379,7 +514,13 @@ async function saveAllPreferences() {
 const savePreferences = saveAllPreferences;
 
 function resetAllPreferences() {
-  if (confirm('Are you sure you want to reset all preferences and storage paths to their defaults?')) {
+  // If there are unsaved changes, discard them first
+  if (checkSettingsDirty()) {
+    discardSettingsChanges();
+    return;
+  }
+
+  if (confirm('Are you sure you want to reset all preferences and storage paths to their factory defaults?')) {
     localStorage.removeItem('clipxton_preferences');
     state.exportDir = 'exports/';
 
@@ -395,8 +536,13 @@ function resetAllPreferences() {
     if (document.getElementById('api-provider-select')) document.getElementById('api-provider-select').value = 'openai';
     if (document.getElementById('api-key-input')) document.getElementById('api-key-input').value = '';
     if (document.getElementById('settings-preset-select')) document.getElementById('settings-preset-select').value = 'tiktok_pop';
+    if (document.getElementById('preset-select')) document.getElementById('preset-select').value = 'tiktok_pop';
+    if (document.getElementById('settings-subtitle-size')) document.getElementById('settings-subtitle-size').value = '28';
+    if (document.getElementById('subtitle-size-select')) document.getElementById('subtitle-size-select').value = '28';
     if (document.getElementById('settings-check-burn-in')) document.getElementById('settings-check-burn-in').checked = true;
+    if (document.getElementById('check-burn-in')) document.getElementById('check-burn-in').checked = true;
     if (document.getElementById('settings-check-export-srt')) document.getElementById('settings-check-export-srt').checked = true;
+    if (document.getElementById('check-export-srt')) document.getElementById('check-export-srt').checked = true;
     if (document.getElementById('export-path-label')) document.getElementById('export-path-label').textContent = 'exports/';
     if (document.getElementById('display-storage-export-dir')) document.getElementById('display-storage-export-dir').textContent = 'exports/';
 
@@ -406,12 +552,9 @@ function resetAllPreferences() {
       });
     }
 
+    applySubtitlePresetStyle();
+    captureSettingsSnapshot();
     showToast('Reset all preferences to default values.', 'info');
-    const statusText = document.getElementById('settings-save-status-text');
-    if (statusText) {
-      statusText.textContent = 'Reset to factory defaults ✓';
-      statusText.style.color = 'var(--text-dim)';
-    }
   }
 }
 
@@ -484,8 +627,28 @@ function loadPreferences() {
       const storageExportLbl = document.getElementById('display-storage-export-dir');
       if (storageExportLbl) storageExportLbl.textContent = prefs.export_dir;
     }
+
+    // Subtitle Font Size
+    if (prefs.font_size) {
+      const sizeStr = String(prefs.font_size);
+      if (document.getElementById('settings-subtitle-size')) document.getElementById('settings-subtitle-size').value = sizeStr;
+      if (document.getElementById('subtitle-size-select')) document.getElementById('subtitle-size-select').value = sizeStr;
+    }
+
+    // Bidirectional sync into Generator Deck controls
+    if (prefs.subtitle_preset && document.getElementById('preset-select')) {
+      document.getElementById('preset-select').value = prefs.subtitle_preset;
+    }
+    if (typeof prefs.burn_in === 'boolean' && document.getElementById('check-burn-in')) {
+      document.getElementById('check-burn-in').checked = prefs.burn_in;
+    }
+    if (typeof prefs.export_srt === 'boolean' && document.getElementById('check-export-srt')) {
+      document.getElementById('check-export-srt').checked = prefs.export_srt;
+    }
   } catch (err) {
     log('warn', `Failed to load preferences: ${err.message}`);
+  } finally {
+    captureSettingsSnapshot();
   }
 }
 
@@ -737,18 +900,19 @@ function setupEventListeners() {
     }
   });
 
-  // Settings Save (Global Save All Settings & Tab Save)
-  const btnSaveSettings = document.getElementById('btn-save-settings');
-  if (btnSaveSettings) btnSaveSettings.addEventListener('click', saveAllPreferences);
-
-  const btnSaveTop = document.getElementById('btn-save-all-settings-top');
-  if (btnSaveTop) btnSaveTop.addEventListener('click', saveAllPreferences);
-
+  // Settings Save (Single Unified Save Button with Dirty-State Display)
   const btnSaveBottom = document.getElementById('btn-save-all-settings-bottom');
   if (btnSaveBottom) btnSaveBottom.addEventListener('click', saveAllPreferences);
 
   const btnResetAll = document.getElementById('btn-reset-all-settings');
   if (btnResetAll) btnResetAll.addEventListener('click', resetAllPreferences);
+
+  // Monitor all Settings form changes for dynamic dirty-state visibility
+  const viewSettings = document.getElementById('view-settings');
+  if (viewSettings) {
+    viewSettings.addEventListener('input', checkSettingsDirty);
+    viewSettings.addEventListener('change', checkSettingsDirty);
+  }
 
   const btnBrowseStorageExport = document.getElementById('btn-browse-storage-export-dir');
   if (btnBrowseStorageExport) btnBrowseStorageExport.addEventListener('click', handleChangeExportDir);
@@ -927,16 +1091,68 @@ function setupEventListeners() {
   // Change Export Directory
   document.getElementById('btn-change-export-dir').addEventListener('click', handleChangeExportDir);
 
-  // Subtitle preset changes
+  // Subtitle Controls Sync & Interactivity
   const presetSelect = document.getElementById('preset-select');
-  if (presetSelect) {
-    presetSelect.addEventListener('change', (e) => {
-      if (state.currentProject) {
-        state.currentProject.settings.subtitle_style.preset = e.target.value;
-      }
-      applySubtitlePresetStyle();
-    });
+  const settingsPresetSelect = document.getElementById('settings-preset-select');
+  const subtitleSizeSelect = document.getElementById('subtitle-size-select');
+  const settingsSubtitleSize = document.getElementById('settings-subtitle-size');
+  const checkBurnIn = document.getElementById('check-burn-in');
+  const settingsCheckBurnIn = document.getElementById('settings-check-burn-in');
+  const checkExportSrt = document.getElementById('check-export-srt');
+  const settingsCheckExportSrt = document.getElementById('settings-check-export-srt');
+
+  function handlePresetChange(val) {
+    if (presetSelect && presetSelect.value !== val) presetSelect.value = val;
+    if (settingsPresetSelect && settingsPresetSelect.value !== val) settingsPresetSelect.value = val;
+    if (state.currentProject && state.currentProject.settings) {
+      if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
+      state.currentProject.settings.subtitle_style.preset = val;
+    }
+    applySubtitlePresetStyle();
+    checkSettingsDirty();
   }
+
+  function handleFontSizeChange(val) {
+    const num = parseInt(val, 10) || 28;
+    if (subtitleSizeSelect && subtitleSizeSelect.value !== String(num)) subtitleSizeSelect.value = String(num);
+    if (settingsSubtitleSize && settingsSubtitleSize.value !== String(num)) settingsSubtitleSize.value = String(num);
+    if (state.currentProject && state.currentProject.settings) {
+      if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
+      state.currentProject.settings.subtitle_style.font_size = num;
+    }
+    applySubtitlePresetStyle();
+    checkSettingsDirty();
+  }
+
+  function handleBurnInChange(val) {
+    if (checkBurnIn) checkBurnIn.checked = val;
+    if (settingsCheckBurnIn) settingsCheckBurnIn.checked = val;
+    if (state.currentProject && state.currentProject.settings) {
+      if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
+      state.currentProject.settings.subtitle_style.burn_in = val;
+    }
+    applySubtitlePresetStyle();
+    checkSettingsDirty();
+  }
+
+  function handleExportSrtChange(val) {
+    if (checkExportSrt) checkExportSrt.checked = val;
+    if (settingsCheckExportSrt) settingsCheckExportSrt.checked = val;
+    if (state.currentProject && state.currentProject.settings) {
+      if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
+      state.currentProject.settings.subtitle_style.export_srt = val;
+    }
+    checkSettingsDirty();
+  }
+
+  if (presetSelect) presetSelect.addEventListener('change', (e) => handlePresetChange(e.target.value));
+  if (settingsPresetSelect) settingsPresetSelect.addEventListener('change', (e) => handlePresetChange(e.target.value));
+  if (subtitleSizeSelect) subtitleSizeSelect.addEventListener('change', (e) => handleFontSizeChange(e.target.value));
+  if (settingsSubtitleSize) settingsSubtitleSize.addEventListener('change', (e) => handleFontSizeChange(e.target.value));
+  if (checkBurnIn) checkBurnIn.addEventListener('change', (e) => handleBurnInChange(e.target.checked));
+  if (settingsCheckBurnIn) settingsCheckBurnIn.addEventListener('change', (e) => handleBurnInChange(e.target.checked));
+  if (checkExportSrt) checkExportSrt.addEventListener('change', (e) => handleExportSrtChange(e.target.checked));
+  if (settingsCheckExportSrt) settingsCheckExportSrt.addEventListener('change', (e) => handleExportSrtChange(e.target.checked));
 
   // New Project Button in Projects View
   document.getElementById('btn-new-project-page').addEventListener('click', resetToNewProject);
@@ -1081,20 +1297,27 @@ async function loadVideoFile(filePath) {
         clip_count: prefClipCount,
         min_duration_sec: prefMinDur,
         max_duration_sec: prefMaxDur,
-        subtitle_style: {
-          preset: 'tiktok_pop',
-          burn_in: true,
-          export_srt: true,
-          font_family: 'Arial',
-          font_size: 28,
-          primary_color: '#FFFFFF',
-          highlight_color: '#FFE600',
-          stroke_color: '#000000',
-          stroke_width: 4,
-          position: 'bottom',
-          margin_bottom: 80,
-          karaoke_effect: true
-        },
+        subtitle_style: (() => {
+          const pKey = document.getElementById('preset-select')?.value || 'tiktok_pop';
+          const pObj = (state.presets && state.presets[pKey]) ? state.presets[pKey] : {};
+          const pSize = parseInt(document.getElementById('subtitle-size-select')?.value, 10) || pObj.font_size || 28;
+          const pBurn = document.getElementById('check-burn-in') ? document.getElementById('check-burn-in').checked : true;
+          const pSrt = document.getElementById('check-export-srt') ? document.getElementById('check-export-srt').checked : true;
+          return {
+            preset: pKey,
+            burn_in: pBurn,
+            export_srt: pSrt,
+            font_size: pSize,
+            font_family: pObj.font_family || 'Arial',
+            primary_color: pObj.primary_color || '#FFFFFF',
+            highlight_color: pObj.highlight_color || '#FFE600',
+            stroke_color: pObj.stroke_color || '#000000',
+            stroke_width: pObj.stroke_width ?? 4,
+            position: pObj.position || 'bottom',
+            margin_bottom: pObj.margin_bottom ?? 80,
+            karaoke_effect: pObj.karaoke_effect ?? true
+          };
+        })(),
         gpu_acceleration: prefGpu,
         output_directory: state.exportDir
       },
@@ -1782,28 +2005,54 @@ function renderActiveSubtitles(curMs) {
 
 function applySubtitlePresetStyle() {
   const presetSelect = document.getElementById('preset-select');
-  if (!presetSelect) return;
-  const presetKey = presetSelect.value;
-  const preset = state.presets[presetKey];
-  if (!preset) return;
+  const presetKey = presetSelect ? presetSelect.value : 'tiktok_pop';
+  const preset = (state.presets && state.presets[presetKey]) ? state.presets[presetKey] : {
+    font_family: 'Arial, sans-serif',
+    font_size: 28,
+    primary_color: '#FFFFFF',
+    highlight_color: '#FFE600',
+    stroke_color: '#000000',
+    stroke_width: 4,
+    position: 'bottom',
+    margin_bottom: 80
+  };
 
-  subtitleOverlay.style.fontFamily = preset.font_family || 'Arial, sans-serif';
-  subtitleOverlay.style.fontSize = `${preset.font_size || 26}px`;
+  const sizeSelect = document.getElementById('subtitle-size-select');
+  const settingsSizeSelect = document.getElementById('settings-subtitle-size');
+  const chosenSize = (sizeSelect && parseInt(sizeSelect.value, 10)) ||
+                     (settingsSizeSelect && parseInt(settingsSizeSelect.value, 10)) ||
+                     state.currentProject?.settings?.subtitle_style?.font_size ||
+                     preset.font_size || 28;
 
-  if (preset.position === 'center') {
-    subtitleOverlay.style.bottom = '45%';
-  } else if (preset.position === 'top') {
-    subtitleOverlay.style.bottom = 'auto';
-    subtitleOverlay.style.top = '10%';
-  } else {
-    subtitleOverlay.style.bottom = `${preset.margin_bottom || 60}px`;
-    subtitleOverlay.style.top = 'auto';
+  if (subtitleOverlay) {
+    subtitleOverlay.style.fontFamily = preset.font_family || 'Arial, sans-serif';
+    subtitleOverlay.style.fontSize = `${chosenSize}px`;
+
+    if (preset.position === 'center') {
+      subtitleOverlay.style.bottom = '45%';
+      subtitleOverlay.style.top = 'auto';
+    } else if (preset.position === 'top') {
+      subtitleOverlay.style.bottom = 'auto';
+      subtitleOverlay.style.top = '10%';
+    } else {
+      subtitleOverlay.style.bottom = `${preset.margin_bottom || 60}px`;
+      subtitleOverlay.style.top = 'auto';
+    }
+
+    // Toggle visual visibility based on burn-in checkbox
+    const burnInEl = document.getElementById('check-burn-in');
+    const isBurnIn = burnInEl ? burnInEl.checked : true;
+    if (isBurnIn) {
+      subtitleOverlay.classList.remove('burn-in-disabled');
+    } else {
+      subtitleOverlay.classList.add('burn-in-disabled');
+    }
   }
 
   document.documentElement.style.setProperty('--sub-active-color', preset.highlight_color || '#FFE600');
   document.documentElement.style.setProperty('--sub-primary-color', preset.primary_color || '#FFFFFF');
   document.documentElement.style.setProperty('--sub-stroke-color', preset.stroke_color || '#000000');
-  document.documentElement.style.setProperty('--sub-stroke-width', `${preset.stroke_width || 4}px`);
+  document.documentElement.style.setProperty('--sub-stroke-width', `${preset.stroke_width ?? 4}px`);
 }
 
 function updateCropOverlay() {
@@ -1847,6 +2096,47 @@ function togglePlayPause() {
 }
 
 // ==================== EXPORT OPERATIONS ====================
+function getEffectiveExportSettings() {
+  if (!state.currentProject) return {};
+  const s = JSON.parse(JSON.stringify(state.currentProject.settings || {}));
+
+  const deckBurnIn = document.getElementById('check-burn-in');
+  const settingsBurnIn = document.getElementById('settings-check-burn-in');
+  const isBurnIn = deckBurnIn ? deckBurnIn.checked : (settingsBurnIn ? settingsBurnIn.checked : (s.subtitle_style?.burn_in ?? true));
+
+  const deckSrt = document.getElementById('check-export-srt');
+  const settingsSrt = document.getElementById('settings-check-export-srt');
+  const isExportSrt = deckSrt ? deckSrt.checked : (settingsSrt ? settingsSrt.checked : (s.subtitle_style?.export_srt ?? true));
+
+  const deckPreset = document.getElementById('preset-select')?.value;
+  const settingsPreset = document.getElementById('settings-preset-select')?.value;
+  const presetKey = deckPreset || settingsPreset || s.subtitle_style?.preset || 'tiktok_pop';
+
+  const deckSize = parseInt(document.getElementById('subtitle-size-select')?.value, 10);
+  const settingsSize = parseInt(document.getElementById('settings-subtitle-size')?.value, 10);
+  const fontSize = deckSize || settingsSize || s.subtitle_style?.font_size || 28;
+
+  const presetObj = (state.presets && state.presets[presetKey]) ? state.presets[presetKey] : {};
+
+  s.subtitle_style = {
+    preset: presetKey,
+    burn_in: isBurnIn,
+    export_srt: isExportSrt,
+    font_size: fontSize,
+    font_family: presetObj.font_family || s.subtitle_style?.font_family || 'Arial',
+    primary_color: presetObj.primary_color || s.subtitle_style?.primary_color || '#FFFFFF',
+    highlight_color: presetObj.highlight_color || s.subtitle_style?.highlight_color || '#FFE600',
+    stroke_color: presetObj.stroke_color || s.subtitle_style?.stroke_color || '#000000',
+    stroke_width: presetObj.stroke_width ?? s.subtitle_style?.stroke_width ?? 4,
+    position: presetObj.position || s.subtitle_style?.position || 'bottom',
+    margin_bottom: presetObj.margin_bottom ?? s.subtitle_style?.margin_bottom ?? 80,
+    karaoke_effect: presetObj.karaoke_effect ?? s.subtitle_style?.karaoke_effect ?? true
+  };
+
+  state.currentProject.settings.subtitle_style = Object.assign({}, s.subtitle_style);
+  return s;
+}
+
 async function exportSingleClip(clip) {
   if (!state.currentProject) return;
   if (state.isExporting) {
@@ -1862,11 +2152,12 @@ async function exportSingleClip(clip) {
   });
 
   try {
+    const activeSettings = getEffectiveExportSettings();
     const res = await window.api.exportClip({
       source_media: state.currentProject.source_media,
       clip: clip,
       transcript: state.currentTranscript,
-      settings: state.currentProject.settings,
+      settings: activeSettings,
       output_dir: state.exportDir
     });
 
@@ -1927,11 +2218,12 @@ async function handleExportAllAcceptedClips() {
       });
 
       try {
+        const batchSettings = getEffectiveExportSettings();
         const res = await window.api.exportClip({
           source_media: state.currentProject.source_media,
           clip: clip,
           transcript: state.currentTranscript,
-          settings: state.currentProject.settings,
+          settings: batchSettings,
           output_dir: state.exportDir
         });
 
