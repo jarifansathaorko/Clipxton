@@ -30,14 +30,17 @@ const stepperElements = [
   'generator-stepper',
   'step-btn-1',
   'step-btn-2',
-  'step-btn-3',
   'deck-steps-1-and-2',
   'deck-step-3-clips'
 ];
 stepperElements.forEach(s => {
   assert(html.includes(`id="${s}"`), `Missing stepper element: ${s}`);
 });
-console.log('✓ All Clip Generator stepper elements and subviews are present');
+assert(!html.includes('Transcript & Request'), 'Duplicate Transcript & Request stepper label must be removed');
+assert(!html.includes('AI Response</span>'), 'Duplicate AI Response stepper label must be removed');
+assert(html.includes('AI Clip Generation'), 'Stepper step 1 must be titled AI Clip Generation');
+assert(html.includes('Generated Clips'), 'Stepper step 2 must be titled Generated Clips');
+console.log('✓ All Clip Generator stepper elements, simplified 2-step flow, and subviews verified');
 
 // 3. Verify Persistent Bottom Bar Elements
 const bottomBarElements = [

@@ -21,7 +21,7 @@ function applyTheme(themeName) {
 
 let state = {
   currentView: 'view-home',
-  currentGenStep: 1, // 1: Transcript & Request, 2: AI Response, 3: Generated Clips
+  currentGenStep: 1, // 1: AI Clip Generation, 2: Generated Clips
   currentProject: null,
   currentTranscript: null,
   activeClipId: null,
@@ -241,14 +241,16 @@ function switchView(viewId) {
 }
 
 function setGeneratorStep(stepNum) {
-  state.currentGenStep = stepNum;
+  // Normalize step: 1 is AI Clip Generation, 2 (or 3) is Generated Clips
+  const targetStep = (stepNum >= 2) ? 2 : 1;
+  state.currentGenStep = targetStep;
 
-  // Update Stepper buttons
-  [1, 2, 3].forEach(n => {
+  // Update Stepper buttons (1 and 2)
+  [1, 2].forEach(n => {
     const btn = document.getElementById(`step-btn-${n}`);
     if (btn) {
-      btn.classList.toggle('active', n === stepNum);
-      btn.classList.toggle('completed', n < stepNum);
+      btn.classList.toggle('active', n === targetStep);
+      btn.classList.toggle('completed', n < targetStep);
     }
   });
 
@@ -256,7 +258,7 @@ function setGeneratorStep(stepNum) {
 }
 
 function renderGeneratorSubviews() {
-  if (state.currentGenStep === 1 || state.currentGenStep === 2) {
+  if (state.currentGenStep === 1) {
     if (deckSteps12) deckSteps12.style.display = 'grid';
     if (deckStep3) deckStep3.style.display = 'none';
   } else {
@@ -756,17 +758,18 @@ function setupEventListeners() {
   document.getElementById('btn-quick-settings').addEventListener('click', () => switchView('view-settings'));
   document.getElementById('btn-home-view-all-projects').addEventListener('click', () => switchView('view-projects'));
 
-  // Stepper buttons
-  [1, 2, 3].forEach(n => {
+  // Stepper buttons (1: AI Clip Generation, 2: Generated Clips)
+  [1, 2].forEach(n => {
     const btn = document.getElementById(`step-btn-${n}`);
     if (btn) {
       btn.addEventListener('click', () => setGeneratorStep(n));
     }
   });
 
+  // Back to handoff button in Generated Clips deck
   const btnBackToHandoff = document.getElementById('btn-back-to-handoff');
   if (btnBackToHandoff) {
-    btnBackToHandoff.addEventListener('click', () => setGeneratorStep(2));
+    btnBackToHandoff.addEventListener('click', () => setGeneratorStep(1));
   }
 
   // Settings Sub-Navigation Tabs
@@ -1783,7 +1786,7 @@ async function handleValidateAndApplyClips() {
     }
 
     // Auto transition to Step 3: Generated Clips!
-    setGeneratorStep(3);
+    setGeneratorStep(2);
 
     showToast(`Successfully validated and loaded ${res.clips.length} viral clips!`, 'success');
     log('info', `Loaded ${res.clips.length} clips into review deck.`);
@@ -1929,7 +1932,7 @@ function updateExportCounts() {
   if (globalAcceptedCount) globalAcceptedCount.textContent = countStr;
 
   const totalMs = accepted.reduce((sum, c) => sum + (c.end_ms - c.start_ms), 0);
-  const isStep3InGenerator = (state.currentView === 'view-generator' && state.currentGenStep === 3);
+  const isStep3InGenerator = (state.currentView === 'view-generator' && state.currentGenStep >= 2);
 
   if (isStep3InGenerator && accepted.length > 0 && !state.isExporting) {
     updateBottomBar({
@@ -2618,7 +2621,7 @@ async function loadProjectById(id) {
     switchView('view-generator');
 
     if (state.currentProject.clips && state.currentProject.clips.length > 0) {
-      setGeneratorStep(3);
+      setGeneratorStep(2);
       selectClip(state.currentProject.clips[0].id);
     } else {
       setGeneratorStep(1);
