@@ -69,6 +69,10 @@
       {
         "from": "../../build/worker",
         "to": "worker"
+      },
+      {
+        "from": "app-update.yml",
+        "to": "app-update.yml"
       }
     ],
     "win": {
