@@ -397,7 +397,8 @@ def validate_and_normalize_ai_response(
             score=round(score, 2),
             status="suggested",
             export_status="idle",
-            crop_x_percent=0.5
+            crop_x_percent=0.5,
+            crop_mode="crop"
         ))
 
     return normalized_result

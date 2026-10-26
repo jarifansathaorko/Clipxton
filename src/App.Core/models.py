@@ -62,6 +62,7 @@ class NormalizedClip(BaseModel):
     export_status: str = "idle" # "idle", "queued", "exporting", "completed", "failed"
     exported_file_path: Optional[str] = None
     crop_x_percent: Optional[float] = 0.5 # 0.0=left, 0.5=center, 1.0=right
+    crop_mode: Optional[str] = "crop" # "crop" (fill/pan) or "fit" (letterbox)
     custom_subtitle_text: Optional[str] = None
 
 class MediaMetadata(BaseModel):
@@ -96,6 +97,7 @@ class ProjectSettings(BaseModel):
     aspect_ratio: str = "9:16"  # "9:16", "16:9", "1:1"
     resolution: str = "1080p"   # "1080p", "720p", "source"
     crop_x_percent: float = 0.5 # center crop by default
+    crop_mode: str = "crop"     # "crop" (fill/pan) or "fit" (letterbox fit to screen)
     genre: str = "general"
     clip_count: int = 10
     min_duration_sec: int = 15
