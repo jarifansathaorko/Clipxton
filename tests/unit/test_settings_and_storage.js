@@ -143,6 +143,14 @@ test('6. Dual Theme Contracts — Neon Black & White Cream', () => {
 
     const normalizedDefault = (null?.theme === 'white_cream') ? 'white_cream' : 'neon_black';
     assert.strictEqual(normalizedDefault, 'neon_black');
+
+    // White Cream top header theme bug fix and polish contracts
+    assert(css.includes('--bg-top-header: rgba(12, 18, 41, 0.7);'), 'CSS must define dark header background token in neon black');
+    assert(css.includes('--bg-top-header: rgba(251, 249, 244, 0.95);'), 'CSS must define light cream header background token in white cream');
+    assert(css.includes('[data-theme="white_cream"] .app-top-header'), 'CSS must include [data-theme="white_cream"] .app-top-header override');
+    assert(css.includes('[data-theme="white_cream"] .project-pill-dropdown'), 'CSS must include [data-theme="white_cream"] .project-pill-dropdown override');
+    assert(css.includes('[data-theme="white_cream"] .home-dropzone-panel'), 'CSS must include [data-theme="white_cream"] .home-dropzone-panel override');
+    assert(js.includes('window.api.setNativeTheme(normalized)'), 'renderer.js must synchronize native window theme via IPC');
 });
 
 
