@@ -106,3 +106,25 @@ def test_intel_arc_gpu_detection_and_openvino_catalog():
     model_st = check_openvino_whisper_status("base.en")
     assert model_st["id"] == "base.en"
     assert model_st["installed"] is True
+
+def test_change_ffmpeg_storage_path_provisions_and_updates(tmp_path):
+    custom_ffmpeg_dir = str(tmp_path / "custom_ffmpeg_bin")
+
+    # User selects new folder
+    save_tool_config(ffmpeg_dir=custom_ffmpeg_dir)
+
+    # Verify binaries were provisioned and config updated
+    cfg = load_tool_config()
+    assert cfg["ffmpeg_dir"] == custom_ffmpeg_dir
+
+    status = check_ffmpeg_status()
+    assert status["directory"] == custom_ffmpeg_dir
+    assert status["installed"] is True
+    assert status["is_custom"] is True
+    assert os.path.exists(os.path.join(custom_ffmpeg_dir, "ffmpeg.exe"))
+
+    # Reset to default
+    save_tool_config(ffmpeg_dir="")
+    reset_st = check_ffmpeg_status()
+    assert reset_st["is_custom"] is False
+    assert reset_st["installed"] is True

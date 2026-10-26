@@ -145,52 +145,14 @@ _active_downloads: Dict[str, Dict[str, Any]] = {
     }
 }
 
-def load_tool_config() -> Dict[str, Any]:
-    """Reads persistent tool configuration from disk."""
-    default_config = {
-        "ffmpeg_dir": "",
-        "whisper_models_dir": ""
-    }
-    if os.path.exists(CONFIG_FILE):
-        try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return {**default_config, **data}
-        except Exception:
-            return default_config
-    return default_config
-
-def save_tool_config(ffmpeg_dir: Optional[str] = None, whisper_models_dir: Optional[str] = None) -> Dict[str, Any]:
-    """Saves updated tool paths to persistent config."""
-    cfg = load_tool_config()
-    if ffmpeg_dir is not None:
-        cfg["ffmpeg_dir"] = os.path.abspath(ffmpeg_dir) if ffmpeg_dir.strip() else ""
-    if whisper_models_dir is not None:
-        cfg["whisper_models_dir"] = os.path.abspath(whisper_models_dir) if whisper_models_dir.strip() else ""
-
-    try:
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-    except Exception as e:
-        sys.stderr.write(f"[ToolManager] Failed to write tool config: {e}\n")
-    return cfg
-
-def get_active_ffmpeg_dir() -> str:
-    """Returns the effective active FFmpeg directory."""
-    cfg = load_tool_config()
-    if cfg.get("ffmpeg_dir") and os.path.isdir(cfg["ffmpeg_dir"]):
-        for candidate in ["ffmpeg.exe", "ffmpeg"]:
-            if os.path.exists(os.path.join(cfg["ffmpeg_dir"], candidate)):
-                return cfg["ffmpeg_dir"]
-
-    # Check environment variable set by Electron in packaged/prod mode
+def get_default_bundled_ffmpeg_dir() -> str:
+    """Returns the primary bundled/installed fallback FFmpeg directory."""
     env_ffmpeg = os.environ.get("CLIPXTON_FFMPEG_DIR")
     if env_ffmpeg and os.path.isdir(env_ffmpeg):
         for candidate in ["ffmpeg.exe", "ffmpeg"]:
             if os.path.exists(os.path.join(env_ffmpeg, candidate)):
                 return env_ffmpeg
 
-    # Check Electron extraResources relative path when frozen with PyInstaller
     if getattr(sys, 'frozen', False):
         exe_dir = os.path.dirname(sys.executable)
         for rel_candidate in [
@@ -201,12 +163,80 @@ def get_active_ffmpeg_dir() -> str:
             if os.path.isdir(rel_candidate) and os.path.exists(os.path.join(rel_candidate, "ffmpeg.exe")):
                 return rel_candidate
 
-    # Fallback to project bundled bin/ffmpeg (development mode)
     bundled = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin", "ffmpeg"))
     if os.path.isdir(bundled) and os.path.exists(os.path.join(bundled, "ffmpeg.exe")):
         return bundled
 
     return ""
+
+def load_tool_config() -> Dict[str, Any]:
+    """Reads persistent tool configuration from disk."""
+    default_config = {
+        "ffmpeg_dir": "",
+        "whisper_models_dir": ""
+    }
+    config_file = get_tool_config_path()
+    if os.path.exists(config_file):
+        try:
+            with open(config_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return {**default_config, **data}
+        except Exception:
+            return default_config
+    return default_config
+
+def save_tool_config(ffmpeg_dir: Optional[str] = None, whisper_models_dir: Optional[str] = None) -> Dict[str, Any]:
+    """Saves updated tool paths to persistent config, automatically provisioning binaries if needed."""
+    cfg = load_tool_config()
+    if ffmpeg_dir is not None:
+        clean_ff = ffmpeg_dir.strip()
+        if clean_ff:
+            target_ff = os.path.abspath(clean_ff)
+            os.makedirs(target_ff, exist_ok=True)
+            has_bins = any(os.path.exists(os.path.join(target_ff, f)) for f in ["ffmpeg.exe", "ffmpeg"])
+            if not has_bins:
+                default_dir = get_default_bundled_ffmpeg_dir()
+                if default_dir and os.path.isdir(default_dir):
+                    for bin_name in ["ffmpeg.exe", "ffprobe.exe", "ffplay.exe"]:
+                        src = os.path.join(default_dir, bin_name)
+                        dst = os.path.join(target_ff, bin_name)
+                        if os.path.exists(src) and not os.path.exists(dst):
+                            try:
+                                shutil.copy2(src, dst)
+                            except Exception as copy_err:
+                                sys.stderr.write(f"[ToolManager] Failed to copy {bin_name} to {target_ff}: {copy_err}\n")
+            cfg["ffmpeg_dir"] = target_ff
+        else:
+            cfg["ffmpeg_dir"] = ""
+
+    if whisper_models_dir is not None:
+        clean_wh = whisper_models_dir.strip()
+        if clean_wh:
+            target_wh = os.path.abspath(clean_wh)
+            os.makedirs(target_wh, exist_ok=True)
+            cfg["whisper_models_dir"] = target_wh
+        else:
+            cfg["whisper_models_dir"] = ""
+
+    config_file = get_tool_config_path()
+    try:
+        with open(config_file, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+    except Exception as e:
+        sys.stderr.write(f"[ToolManager] Failed to write tool config: {e}\n")
+    return cfg
+
+def get_active_ffmpeg_dir() -> str:
+    """Returns the effective active FFmpeg directory."""
+    cfg = load_tool_config()
+    custom_dir = cfg.get("ffmpeg_dir", "").strip()
+    if custom_dir and os.path.isdir(custom_dir):
+        for candidate in ["ffmpeg.exe", "ffmpeg"]:
+            if os.path.exists(os.path.join(custom_dir, candidate)):
+                return custom_dir
+        return custom_dir
+
+    return get_default_bundled_ffmpeg_dir()
 
 def get_active_whisper_models_dir() -> Optional[str]:
     """
@@ -229,7 +259,9 @@ def get_active_whisper_models_dir() -> Optional[str]:
 
 def check_ffmpeg_status(custom_dir: Optional[str] = None) -> Dict[str, Any]:
     """Inspects FFmpeg availability, version, and binaries."""
-    search_dir = custom_dir or get_active_ffmpeg_dir()
+    cfg = load_tool_config()
+    user_configured_dir = cfg.get("ffmpeg_dir", "").strip()
+    search_dir = custom_dir or (user_configured_dir if user_configured_dir else get_active_ffmpeg_dir())
     ffmpeg_exe = None
     ffprobe_exe = None
 
@@ -245,7 +277,21 @@ def check_ffmpeg_status(custom_dir: Optional[str] = None) -> Dict[str, Any]:
                 ffprobe_exe = p
                 break
 
-    # If still not found, check system PATH
+    if not ffmpeg_exe and not user_configured_dir:
+        fallback_dir = get_default_bundled_ffmpeg_dir()
+        if fallback_dir and os.path.isdir(fallback_dir):
+            for name in ["ffmpeg.exe", "ffmpeg"]:
+                p = os.path.join(fallback_dir, name)
+                if os.path.exists(p):
+                    ffmpeg_exe = p
+                    search_dir = fallback_dir
+                    break
+            for name in ["ffprobe.exe", "ffprobe"]:
+                p = os.path.join(fallback_dir, name)
+                if os.path.exists(p):
+                    ffprobe_exe = p
+                    break
+
     if not ffmpeg_exe:
         ffmpeg_exe = shutil.which("ffmpeg")
     if not ffprobe_exe:
@@ -273,9 +319,13 @@ def check_ffmpeg_status(custom_dir: Optional[str] = None) -> Dict[str, Any]:
         except Exception as e:
             version_str = f"Error querying version: {e}"
 
+    effective_dir = user_configured_dir if user_configured_dir else (os.path.dirname(ffmpeg_exe) if ffmpeg_exe else (search_dir or ""))
+
     return {
         "installed": installed,
-        "directory": os.path.dirname(ffmpeg_exe) if ffmpeg_exe else (search_dir or ""),
+        "directory": effective_dir,
+        "configured_dir": user_configured_dir,
+        "is_custom": bool(user_configured_dir),
         "ffmpeg_path": ffmpeg_exe or "",
         "ffprobe_path": ffprobe_exe or "",
         "ffprobe_available": bool(ffprobe_exe and os.path.exists(ffprobe_exe)),

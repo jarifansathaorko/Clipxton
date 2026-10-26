@@ -92,12 +92,20 @@ const settingsElements = [
   'btn-deactivate-device',
   'btn-run-easy-setup',
   'btn-install-ffmpeg',
-  'whisper-models-list'
+  'whisper-models-list',
+  'btn-save-all-settings-top',
+  'btn-save-all-settings-bottom',
+  'btn-reset-all-settings',
+  'display-storage-export-dir',
+  'ffmpeg-storage-status-tag',
+  'whisper-storage-status-tag'
 ];
 settingsElements.forEach(se => {
   assert(html.includes(`id="${se}"`), `Missing settings/installation element: ${se}`);
 });
-console.log('✓ Settings tabs, Easy Setup, and Tools management verified');
+assert(js.includes('saveAllPreferences'), 'renderer.js must implement saveAllPreferences');
+assert(js.includes('resetAllPreferences'), 'renderer.js must implement resetAllPreferences');
+console.log('✓ Settings tabs, Easy Setup, Unified Save Settings, and Storage Paths verified');
 
 // 5b. Verify Offline Licensing Preload & Renderer Contracts
 const preloadPath = path.join(__dirname, 'preload.js');

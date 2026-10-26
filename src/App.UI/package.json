@@ -6,7 +6,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_licensing.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js",
+    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_licensing.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js && node ../../tests/unit/test_settings_and_storage.js",
     "test:licensing": "node ../../tests/unit/test_licensing.js",
     "test:online": "node ../../tests/unit/test_online_licensing.js",
     "test:updater": "node ../../tests/unit/test_updater.js",

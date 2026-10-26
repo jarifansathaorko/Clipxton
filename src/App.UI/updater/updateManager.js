@@ -151,6 +151,12 @@ class UpdateManager {
 
     autoUpdater.on('error', (err) => {
       const errMsg = err == null ? 'Unknown updater error' : (err.message || String(err));
+      if (errMsg.includes('app-update.yml')) {
+        this.log('info', 'Unpacked directory build detected without app-update.yml. Updater is idle.');
+        this.state.status = 'idle';
+        this._notifyRenderer();
+        return;
+      }
       this.state.status = 'error';
       this.state.error = this._humanizeError(errMsg);
       this.log('error', `Updater encountered an error: ${errMsg}`);
