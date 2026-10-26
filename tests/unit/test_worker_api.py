@@ -204,3 +204,8 @@ def test_api_cancellation_endpoints(server_port):
     assert cancel_e["success"] is True
     assert cancel_e["cancelled"] is True
 
+    # Test export status reflects cancellation
+    exp_data, s_exp = http_get(server_port, "/api/export/status")
+    assert s_exp == 200
+    assert exp_data["status"] == "cancelled"
+

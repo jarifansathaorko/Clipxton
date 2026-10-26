@@ -743,3 +743,19 @@ test('18. Select All Clips Checkbox Default State & Dynamic Synchronization Cont
     assert.strictEqual(partState.checked, false);
     assert.strictEqual(partState.indeterminate, true, 'Partial selection must set indeterminate');
 });
+test('19. Live Export Progress & Status Polling Contracts', () => {
+    const mainJs = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'App.UI', 'main.js'), 'utf8');
+    const preloadJs = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'App.UI', 'preload.js'), 'utf8');
+    const freshJs = fs.readFileSync(jsPath, 'utf8');
+
+    // 1. Main process IPC registration
+    assert(mainJs.includes("'worker:exportStatus'"), 'main.js must register worker:exportStatus handler');
+    assert(mainJs.includes("executeWorkerRequest('/api/export/status')"), 'worker:exportStatus must query /api/export/status');
+
+    // 2. Preload bridge exposure
+    assert(preloadJs.includes("getExportStatus: () => ipcRenderer.invoke('worker:exportStatus')"), 'preload.js must expose getExportStatus');
+
+    // 3. Renderer polling logic
+    assert(freshJs.includes('window.api.getExportStatus()'), 'renderer.js must poll getExportStatus during export');
+    assert(freshJs.includes('clearInterval(exportPollTimer)'), 'exportPollTimer must be cleared in finally block');
+});

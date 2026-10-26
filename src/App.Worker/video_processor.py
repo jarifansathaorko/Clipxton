@@ -11,7 +11,7 @@ import re
 import math
 import json
 import threading
-from typing import Optional, Callable, Dict, Any, List
+from typing import Optional, Callable, Dict, Any, List, Tuple
 
 _active_export_proc = None
 _export_cancelled = False
@@ -23,8 +23,13 @@ def cancel_export():
         _export_cancelled = True
         if _active_export_proc and _active_export_proc.poll() is None:
             try:
-                _active_export_proc.terminate()
-                _active_export_proc.kill()
+                if os.name == 'nt' and _active_export_proc.pid:
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(_active_export_proc.pid)],
+                        capture_output=True
+                    )
+                else:
+                    _active_export_proc.kill()
             except Exception:
                 pass
 
@@ -818,6 +823,79 @@ def compute_crop_filter(
 
         return filter_str, target_w, target_h
 
+def _run_ffmpeg_export_process(
+    cmd: List[str],
+    cwd: str,
+    duration_sec: float,
+    clip_title: str,
+    progress_callback: Optional[Callable[[float, str], None]] = None,
+    startupinfo = None
+) -> Tuple[int, str]:
+    """
+    Executes FFmpeg with real-time progress parsing and thread-safe cancellation.
+    Returns (returncode, stderr_output).
+    """
+    stderr_lines = []
+
+    def _capture_stderr(pipe):
+        try:
+            for l in pipe:
+                stderr_lines.append(l)
+        except Exception:
+            pass
+
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        startupinfo=startupinfo,
+        bufsize=1
+    )
+
+    with _export_lock:
+        global _active_export_proc
+        _active_export_proc = proc
+
+    err_thread = threading.Thread(target=_capture_stderr, args=(proc.stderr,), daemon=True)
+    err_thread.start()
+
+    last_reported_pct = 10.0
+    try:
+        if proc.stdout:
+            for line in proc.stdout:
+                if is_export_cancelled():
+                    break
+                line_str = line.strip()
+                if line_str.startswith("out_time_us="):
+                    try:
+                        raw_us = line_str.split("=", 1)[1]
+                        us_val = int(raw_us)
+                        if us_val > 0 and duration_sec > 0:
+                            current_sec = us_val / 1000000.0
+                            pct = min(98.0, max(10.0, 10.0 + (current_sec / duration_sec) * 88.0))
+                            if pct - last_reported_pct >= 2.0 or pct >= 98.0:
+                                last_reported_pct = pct
+                                if progress_callback:
+                                    progress_callback(pct, f"Rendering video & captions ({pct:.0f}%)...")
+                    except Exception:
+                        pass
+                elif line_str.startswith("progress=end"):
+                    if progress_callback:
+                        progress_callback(99.0, "Finalizing container metadata...")
+    finally:
+        proc.wait()
+        err_thread.join(timeout=1.0)
+        with _export_lock:
+            _active_export_proc = None
+
+    stderr_text = "".join(stderr_lines)
+    return proc.returncode, stderr_text
+
+
 def export_clip(
     source_media: MediaMetadata,
     clip: NormalizedClip,
@@ -951,6 +1029,8 @@ def export_clip(
         "-ac", "2",
         "-ar", "48000",
         "-movflags", "+faststart",
+        "-progress", "pipe:1",
+        "-nostats",
         output_filename
     ])
 
@@ -960,28 +1040,23 @@ def export_clip(
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 
     reset_export_cancellation()
+    retcode = -1
+    last_stderr = ""
     try:
-        proc = subprocess.Popen(
-            cmd,
+        retcode, last_stderr = _run_ffmpeg_export_process(
+            cmd=cmd,
             cwd=output_dir,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            duration_sec=duration_sec,
+            clip_title=clip.title,
+            progress_callback=progress_callback,
             startupinfo=startupinfo
         )
-        with _export_lock:
-            _active_export_proc = proc
-        stdout, stderr = proc.communicate()
-        with _export_lock:
-            _active_export_proc = None
 
         if is_export_cancelled():
             raise RuntimeError("Export cancelled by user.")
 
         # Fallback to CPU if hardware encoder or decoder fails
-        if proc.returncode != 0 and encoder != "libx264":
+        if retcode != 0 and encoder != "libx264":
             if is_export_cancelled():
                 raise RuntimeError("Export cancelled by user.")
             if progress_callback:
@@ -1007,27 +1082,21 @@ def export_clip(
                 "-ac", "2",
                 "-ar", "48000",
                 "-movflags", "+faststart",
+                "-progress", "pipe:1",
+                "-nostats",
                 output_filename
             ]
-            fallback_proc = subprocess.Popen(
-                cmd_fallback,
+            retcode, last_stderr = _run_ffmpeg_export_process(
+                cmd=cmd_fallback,
                 cwd=output_dir,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+                duration_sec=duration_sec,
+                clip_title=clip.title,
+                progress_callback=progress_callback,
                 startupinfo=startupinfo
             )
-            with _export_lock:
-                _active_export_proc = fallback_proc
-            stdout, stderr = fallback_proc.communicate()
-            with _export_lock:
-                _active_export_proc = None
 
             if is_export_cancelled():
                 raise RuntimeError("Export cancelled by user.")
-            proc = fallback_proc
     finally:
         # Guarantee cleanup of temporary subtitle file in all exit paths
         if ass_filename:
@@ -1038,8 +1107,8 @@ def export_clip(
                 except OSError:
                     pass
 
-    if proc.returncode != 0 or not os.path.exists(output_path):
-        err_msg = proc.stderr.strip() or "Unknown FFmpeg export error"
+    if retcode != 0 or not os.path.exists(output_path):
+        err_msg = last_stderr.strip() or "Unknown FFmpeg export error"
         raise RuntimeError(f"ERR_EXPORT_FAILED: Export failed for clip '{clip.id}': {err_msg}")
 
     file_size = os.path.getsize(output_path)

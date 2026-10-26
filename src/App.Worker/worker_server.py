@@ -22,6 +22,12 @@ _worker_tasks = {
         "percent": 0.0,
         "message": "Idle",
         "error": None
+    },
+    "export": {
+        "status": "idle",
+        "percent": 0.0,
+        "message": "Idle",
+        "error": None
     }
 }
 _task_lock = threading.Lock()
@@ -186,7 +192,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "status": "ok",
                 "service": "AI Clipper Worker",
-                "version": "1.0.3",
+                "version": "1.0.4",
                 "ffmpeg_available": bool(ffmpeg_path and os.path.exists(ffmpeg_path)),
                 "ffmpeg_path": ffmpeg_path or "",
                 "hardware_acceleration": hw
@@ -215,6 +221,11 @@ class WorkerHandler(BaseHTTPRequestHandler):
         elif path in ["/api/transcribe/status", "/api/transcribe-status"]:
             with _task_lock:
                 task_data = dict(_worker_tasks["transcription"])
+            self._send_json(task_data)
+
+        elif path in ["/api/export/status", "/api/export-status"]:
+            with _task_lock:
+                task_data = dict(_worker_tasks["export"])
             self._send_json(task_data)
 
         elif path == "/api/tools/status":
@@ -335,6 +346,9 @@ class WorkerHandler(BaseHTTPRequestHandler):
             elif path == "/api/export/cancel":
                 from video_processor import cancel_export
                 cancel_export()
+                with _task_lock:
+                    _worker_tasks["export"]["status"] = "cancelled"
+                    _worker_tasks["export"]["message"] = "Export cancelled by user."
                 self._send_json({"success": True, "cancelled": True})
 
             elif path == "/api/ai/manual-packet":
@@ -425,17 +439,42 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 if not output_dir:
                     output_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "exports"))
 
+                with _task_lock:
+                    _worker_tasks["export"] = {
+                        "status": "exporting",
+                        "percent": 5.0,
+                        "message": f"Initializing export for {clip.title}...",
+                        "error": None
+                    }
+
+                def export_progress_cb(pct: float, msg: str):
+                    with _task_lock:
+                        _worker_tasks["export"]["percent"] = round(pct, 1)
+                        _worker_tasks["export"]["message"] = msg
+                        _worker_tasks["export"]["status"] = "exporting" if pct < 100 else "completed"
+
                 try:
                     out_file = export_clip(
                         source_media=source_media,
                         clip=clip,
                         transcript=transcript,
                         settings=settings,
-                        output_dir=output_dir
+                        output_dir=output_dir,
+                        progress_callback=export_progress_cb
                     )
+                    with _task_lock:
+                        _worker_tasks["export"]["status"] = "completed"
+                        _worker_tasks["export"]["percent"] = 100.0
+                        _worker_tasks["export"]["message"] = "Export complete!"
                     self._send_json({"exported_file_path": out_file, "success": True})
                 except Exception as ex:
-                    if "cancelled" in str(ex).lower():
+                    is_cancelled = "cancelled" in str(ex).lower()
+                    with _task_lock:
+                        _worker_tasks["export"]["status"] = "cancelled" if is_cancelled else "error"
+                        _worker_tasks["export"]["percent"] = 0.0
+                        _worker_tasks["export"]["error"] = str(ex)
+                        _worker_tasks["export"]["message"] = "Export cancelled by user." if is_cancelled else f"Export failed: {str(ex)}"
+                    if is_cancelled:
                         self._send_json({"success": False, "cancelled": True, "message": "Export cancelled by user."})
                     else:
                         raise

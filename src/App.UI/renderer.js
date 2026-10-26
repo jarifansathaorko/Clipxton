@@ -2012,7 +2012,7 @@ async function loadVideoFile(filePath) {
     if (customGenreInput && setupChoices.custom_style !== undefined) customGenreInput.value = setupChoices.custom_style;
 
     state.currentProject = {
-      version: '1.0.3',
+      version: '1.0.4',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -3466,11 +3466,27 @@ async function exportSingleClip(clip) {
   state.isExporting = true;
   updateBottomBar({
     title: `Exporting "${clip.title}"`,
-    detail: 'Rendering vertical video and captions...',
-    percent: 25,
+    detail: 'Initializing video encoding & subtitles...',
+    percent: 5,
     status: 'busy',
     showCancel: true
   });
+
+  const exportPollTimer = setInterval(async () => {
+    try {
+      if (!state.isExporting) return;
+      const statusRes = await window.api.getExportStatus();
+      if (statusRes && statusRes.status === 'exporting' && statusRes.percent !== undefined) {
+        updateBottomBar({
+          title: `Exporting "${clip.title}"`,
+          detail: statusRes.message || 'Rendering vertical video and captions...',
+          percent: Math.round(statusRes.percent),
+          status: 'busy',
+          showCancel: true
+        });
+      }
+    } catch (e) {}
+  }, 400);
 
   try {
     const activeSettings = getEffectiveExportSettings();
@@ -3532,6 +3548,7 @@ async function exportSingleClip(clip) {
       updateBottomBar({ title: 'Export Failed', detail: err.message, status: 'error', showCancel: false });
     }
   } finally {
+    clearInterval(exportPollTimer);
     state.isExporting = false;
     if (btnGlobalCancel) {
       btnGlobalCancel.disabled = false;
@@ -3570,6 +3587,24 @@ async function handleExportAllAcceptedClips() {
         showCancel: true
       });
 
+      const clipPollTimer = setInterval(async () => {
+        try {
+          if (!state.isExporting) return;
+          const statusRes = await window.api.getExportStatus();
+          if (statusRes && statusRes.status === 'exporting' && statusRes.percent !== undefined) {
+            const clipPct = statusRes.percent / 100.0;
+            const overallPct = Math.round(((i + clipPct) / accepted.length) * 100);
+            updateBottomBar({
+              title: `Exporting Clip ${i + 1} of ${accepted.length}`,
+              detail: statusRes.message || `"${clip.title}"`,
+              percent: overallPct,
+              status: 'busy',
+              showCancel: true
+            });
+          }
+        } catch (e) {}
+      }, 400);
+
       try {
         const batchSettings = getEffectiveExportSettings();
         const res = await window.api.exportClip({
@@ -3603,6 +3638,8 @@ async function handleExportAllAcceptedClips() {
           break;
         }
         log('error', `Batch export failed on clip ${clip.id}: ${err.message}`);
+      } finally {
+        clearInterval(clipPollTimer);
       }
     }
 
@@ -4768,7 +4805,7 @@ async function handleDeactivateLicense() {
 
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '1.0.3';
+let currentAppVersion = '1.0.4';
 
 async function initUpdater() {
   const versionBadge = document.getElementById('app-version-badge');

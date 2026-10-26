@@ -1,7 +1,7 @@
 {
   "name": "clipxton",
   "productName": "Clipxton",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "AI-Powered Video Clipper & Subtitler Desktop Application",
   "main": "main.js",
   "scripts": {

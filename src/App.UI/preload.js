@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('api', {
   generateWithAPI: (options) => ipcRenderer.invoke('worker:generateAPI', options),
   exportClip: (options) => ipcRenderer.invoke('worker:exportClip', options),
   cancelExport: () => ipcRenderer.invoke('worker:cancelExport'),
+  getExportStatus: () => ipcRenderer.invoke('worker:exportStatus'),
   saveProject: (manifest, transcript) => ipcRenderer.invoke('worker:saveProject', { manifest, transcript }),
   loadProject: (projectId) => ipcRenderer.invoke('worker:loadProject', projectId),
   listProjects: () => ipcRenderer.invoke('worker:listProjects'),
