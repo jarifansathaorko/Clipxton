@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu, nativeTheme } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
@@ -333,6 +333,17 @@ function createWindow() {
     windowConfig.icon = iconPath;
   }
 
+  try {
+    const prefsPath = path.join(app.getPath('userData'), 'clipxton_preferences.json');
+    if (fs.existsSync(prefsPath)) {
+      const prefs = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
+      if (prefs && prefs.theme === 'white_cream') {
+        windowConfig.backgroundColor = '#fbf9f4';
+        if (nativeTheme) nativeTheme.themeSource = 'light';
+      }
+    }
+  } catch (_) {}
+
   mainWindow = new BrowserWindow(windowConfig);
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
@@ -502,6 +513,26 @@ ipcMain.handle('license:deactivateDevice', () => {
 
 ipcMain.handle('app:quit', () => {
   app.quit();
+});
+
+ipcMain.handle('app:setTheme', (_, themeName) => {
+  const isLight = (themeName === 'white_cream');
+  if (nativeTheme) {
+    nativeTheme.themeSource = isLight ? 'light' : 'dark';
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor(isLight ? '#fbf9f4' : '#070a14');
+  }
+  try {
+    const prefsPath = path.join(app.getPath('userData'), 'clipxton_preferences.json');
+    let prefs = {};
+    if (fs.existsSync(prefsPath)) {
+      prefs = JSON.parse(fs.readFileSync(prefsPath, 'utf8')) || {};
+    }
+    prefs.theme = themeName;
+    fs.writeFileSync(prefsPath, JSON.stringify(prefs, null, 2), 'utf8');
+  } catch (_) {}
+  return true;
 });
 
 app.whenReady().then(async () => {

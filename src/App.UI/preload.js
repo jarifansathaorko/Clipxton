@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('api', {
   validateOnlineLicense: (force) => ipcRenderer.invoke('license:validateOnline', force),
   deactivateDevice: () => ipcRenderer.invoke('license:deactivateDevice'),
   quitApp: () => ipcRenderer.invoke('app:quit'),
+  setNativeTheme: (theme) => ipcRenderer.invoke('app:setTheme', theme),
 
   // Automatic Updates APIs
   checkForUpdates: (manual = true) => ipcRenderer.invoke('updater:check', manual),

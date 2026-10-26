@@ -14,6 +14,9 @@ function applyTheme(themeName) {
   if (themeSelect && themeSelect.value !== normalized) {
     themeSelect.value = normalized;
   }
+  if (window.api && typeof window.api.setNativeTheme === 'function') {
+    window.api.setNativeTheme(normalized).catch(() => {});
+  }
 }
 
 // Clipxton — Frontend Application Controller (renderer.js)
@@ -230,7 +233,7 @@ function switchView(viewId) {
     if (!state.isExporting && !state.isTranscribing) {
       updateBottomBar({
         title: 'Engine Ready',
-        detail: state.currentProject ? `Project: ${state.currentProject.title}` : 'Drop or browse video to begin',
+        detail: state.currentProject ? `Project: ${state.currentProject.title || state.currentProject.name || 'Untitled'}` : 'Drop or browse video to begin',
         status: 'online',
         showExport: false
       });
