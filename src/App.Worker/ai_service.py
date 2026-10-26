@@ -126,14 +126,17 @@ def create_manual_handoff_packet(
     safe_chunk_idx = min(max(0, chunk_index), total_chunks - 1)
     chunk_transcript_text = chunks[safe_chunk_idx]
 
+    genre_display_name = genre_data.get("name", genre.replace("_", " ").title())
+    style_info_line = f"STYLE / FOCUS: {custom_style.strip()} ({genre_display_name})\n" if (custom_style and custom_style.strip()) else f"STYLE / GENRE: {genre_display_name}\n"
+
     part_header = f" (Part {safe_chunk_idx + 1} of {total_chunks})" if total_chunks > 1 else ""
 
     full_packet = f"""================================================================================
 AI CLIPPER — VIRAL SHORT CLIPS SELECTION REQUEST{part_header}
-================================================================================
-
-{prompt_text}
+{style_info_line}================================================================================
 {custom_style_block}
+{prompt_text}
+
 CRITICAL RULES:
 1. Every clip start_sec and end_sec MUST be expressed in DECIMAL SECONDS (e.g. 15.4, 45.0) relative to the source.
 2. Return between {max(1, clip_count - 2)} and {clip_count} clips.

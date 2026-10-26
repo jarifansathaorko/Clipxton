@@ -274,6 +274,8 @@ def test_custom_style_in_handoff_packet():
     assert "CUSTOM STYLE & EDITORIAL FOCUS:" in res["packet_text"]
     assert "Focus specifically on: Fast-paced punchy hooks with witty dry humor" in res["packet_text"]
     assert "Prioritize highlights, topics, tone, and pacing aligning with this focus." in res["packet_text"]
+    assert "STYLE / FOCUS: Fast-paced punchy hooks with witty dry humor" in res["packet_text"]
+    assert res["packet_text"].find("CUSTOM STYLE") < res["packet_text"].find("CRITICAL RULES")
 
 
 def test_compute_crop_filter_fit_to_screen():
