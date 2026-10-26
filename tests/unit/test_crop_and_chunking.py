@@ -332,3 +332,63 @@ def test_compute_crop_filter_fit_to_screen():
     assert tw_crop == 1080
     assert th_crop == 1920
     assert "crop=" in filter_crop
+
+
+def test_validate_and_normalize_ai_response_chatgpt_unquoted_timecodes():
+    from ai_service import validate_and_normalize_ai_response
+
+    sample_chatgpt = '''{
+      "clips": [
+        {
+          "id": 1,
+          "start_sec": 57.979,
+          "end_sec": 01:13.760,
+          "title": "The Real Tony Hawk Challenge",
+          "rationale": "High tension skate off challenge",
+          "tags": ["comedy", "challenge"],
+          "score": 0.97
+        },
+        {
+          "id": 2,
+          "start_sec": 00:01.480,
+          "end_sec": 00:31.479,
+          "title": "Tony Hawk Takes Over Wall Street",
+          "rationale": "Energetic intro on the floor",
+          "tags": ["celebrity", "comedy"],
+          "score": 0.93
+        },
+        {
+          "id": 3,
+          "start_sec": 01:19.199,
+          "end_sec": 01:52.199,
+          "title": "Progress Is A Ramp",
+          "rationale": "Impromptu skate off closing line",
+          "tags": ["motivation", "skateboarding"],
+          "score": 0.91
+        }
+      ]
+    }'''
+
+    clips = validate_and_normalize_ai_response(
+        raw_response_text=sample_chatgpt,
+        media_duration_ms=200000,
+        min_duration_sec=15,
+        max_duration_sec=60
+    )
+
+    assert len(clips) == 3
+    # Check that MM:SS timecodes were converted accurately to milliseconds/seconds
+    # 00:01.480 -> 1.480s (1480ms)
+    assert abs(clips[0].start_ms - 1480) <= 20
+    assert abs(clips[0].end_ms - 31479) <= 20
+    assert clips[0].title == "Tony Hawk Takes Over Wall Street"
+
+    # 57.979s -> 01:13.760 (73.760s = 73760ms)
+    assert abs(clips[1].start_ms - 57979) <= 20
+    assert abs(clips[1].end_ms - 73760) <= 20
+    assert clips[1].title == "The Real Tony Hawk Challenge"
+
+    # 01:19.199 (79.199s) -> 01:52.199 (112.199s)
+    assert abs(clips[2].start_ms - 79199) <= 20
+    assert abs(clips[2].end_ms - 112199) <= 20
+    assert clips[2].title == "Progress Is A Ramp"

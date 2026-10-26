@@ -138,7 +138,8 @@ AI CLIPPER — VIRAL SHORT CLIPS SELECTION REQUEST{part_header}
 {prompt_text}
 
 CRITICAL RULES:
-1. Every clip start_sec and end_sec MUST be expressed in DECIMAL SECONDS (e.g. 15.4, 45.0) relative to the source.
+1. Every clip start_sec and end_sec MUST be expressed as plain numbers in DECIMAL SECONDS (e.g. 14.5, 73.7, 112.2).
+   CRITICAL: DO NOT use MM:SS timecodes (like 01:13.76). Convert all timestamps to total seconds (e.g. 1 minute 13 seconds = 73.0).
 2. Return between {max(1, clip_count - 2)} and {clip_count} clips.
 3. You must respond ONLY with the JSON object. Do not include introductory text, explanations, or markdown code blocks.
 
@@ -177,8 +178,10 @@ TRANSCRIPT:
 
 def clean_json_string(raw_text: str) -> str:
     """
-    Strips markdown fences, removes JS-style comments, removes trailing commas,
-    and isolates JSON payload (handles both objects and arrays).
+    Strips markdown fences, removes JS-style comments, repairs unquoted timecodes
+    (e.g. 01:13.760, 00:01.480 commonly emitted by ChatGPT), normalizes unquoted numbers
+    with leading zeros, removes trailing commas, and isolates valid JSON payload
+    (handles both objects and arrays).
     """
     text = raw_text.strip()
     if "```" in text:
@@ -186,12 +189,24 @@ def clean_json_string(raw_text: str) -> str:
         if match:
             text = match.group(1).strip()
 
-    # Strip JS comments // ... (common LLM artifact)
-    text = re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE)
-    text = re.sub(r"(?<=[,\{\}\[\]\s])//.*$", "", text, flags=re.MULTILINE)
+    def sanitize(s: str) -> str:
+        # Strip JS comments // ... (common LLM artifact)
+        s = re.sub(r"^\s*//.*$", "", s, flags=re.MULTILINE)
+        s = re.sub(r"(?<=[,\{\}\[\]\s])//.*$", "", s, flags=re.MULTILINE)
 
-    # Strip trailing commas before closing braces/brackets
-    text = re.sub(r",\s*([\]}])", r"\1", text)
+        # Wrap unquoted timecodes like 01:13.760 or 00:01.480 into valid JSON string values
+        pattern_timecode = r'(?<!")([:\s,\[])\s*([0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]+)?)(?=\s*[,}\]\n\r])'
+        s = re.sub(pattern_timecode, r'\1 "\2"', s)
+
+        # Normalize unquoted numbers with leading zeroes (e.g. 05.28 -> 5.28)
+        pattern_leading_zero = r'(?<!")([:\s,\[])\s*0+([0-9]+(?:\.[0-9]+)?)(?=\s*[,}\]\n\r])'
+        s = re.sub(pattern_leading_zero, r'\1 \2', s)
+
+        # Strip trailing commas before closing braces/brackets
+        s = re.sub(r",\s*([\]}])", r"\1", s)
+        return s
+
+    text = sanitize(text)
 
     # Try direct parse
     try:
@@ -214,10 +229,7 @@ def clean_json_string(raw_text: str) -> str:
     else:
         extracted = text
 
-    # Strip JS comments and trailing commas on the extracted substring as well
-    extracted = re.sub(r"^\s*//.*$", "", extracted, flags=re.MULTILINE)
-    extracted = re.sub(r"(?<=[,\{\}\[\]\s])//.*$", "", extracted, flags=re.MULTILINE)
-    extracted = re.sub(r",\s*([\]}])", r"\1", extracted)
+    extracted = sanitize(extracted)
     return extracted
 
 def parse_time_to_seconds(val: Any) -> float:
