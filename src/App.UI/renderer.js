@@ -1051,6 +1051,29 @@ function setupEventListeners() {
     isScrubbing = false;
   });
 
+
+  // Live listener for Deck Clip Criteria (Clips, Min Duration, Max Duration)
+  const deckClipCountEl = document.getElementById('deck-clip-count');
+  const deckMinDurEl = document.getElementById('deck-min-dur');
+  const deckMaxDurEl = document.getElementById('deck-max-dur');
+
+  function handleDeckCriteriaChange() {
+    if (!state.currentProject || !state.currentProject.settings) return;
+    const cVal = parseInt(deckClipCountEl?.value, 10) || 1;
+    const minVal = parseInt(deckMinDurEl?.value, 10) || 15;
+    const maxVal = parseInt(deckMaxDurEl?.value, 10) || 60;
+    state.currentProject.settings.clip_count = cVal;
+    state.currentProject.settings.min_duration_sec = minVal;
+    state.currentProject.settings.max_duration_sec = maxVal;
+    if (state.currentTranscript && state.currentTranscript.length > 0) {
+      generatePromptPacket(state.currentChunkIndex || 0);
+    }
+  }
+
+  deckClipCountEl?.addEventListener('input', handleDeckCriteriaChange);
+  deckMinDurEl?.addEventListener('input', handleDeckCriteriaChange);
+  deckMaxDurEl?.addEventListener('input', handleDeckCriteriaChange);
+
   // Aspect ratio switchers
   document.querySelectorAll('.aspect-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
@@ -1439,6 +1462,199 @@ async function handleSelectVideo() {
   }
 }
 
+function promptClipSetup(meta) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('clip-setup-modal');
+    if (!modal) {
+      const count = parseInt(document.getElementById('setting-clip-count')?.value, 10) || 1;
+      const minDur = parseInt(document.getElementById('setting-min-dur')?.value, 10) || 15;
+      const maxDur = parseInt(document.getElementById('setting-max-dur')?.value, 10) || 60;
+      return resolve({
+        clip_count: count,
+        min_duration_sec: minDur,
+        max_duration_sec: maxDur,
+        aspect_ratio: '9:16',
+        crop_mode: 'crop',
+        genre: document.getElementById('genre-select')?.value || 'general',
+        custom_style: document.getElementById('custom-genre-input')?.value || '',
+        save_defaults: false
+      });
+    }
+
+    const elName = document.getElementById('clip-meta-filename');
+    const elSpecs = document.getElementById('clip-meta-specs');
+    const elDur = document.getElementById('clip-meta-duration');
+    const elSize = document.getElementById('clip-meta-size');
+    if (elName) elName.textContent = meta.file_name || 'video.mp4';
+    if (elSpecs) elSpecs.textContent = `${meta.width || 1920}x${meta.height || 1080} • ${meta.fps || 30}fps`;
+    if (elDur) elDur.textContent = formatShortTime(meta.duration_ms || 0);
+    if (elSize) elSize.textContent = `${((meta.file_size_bytes || 0) / (1024 * 1024)).toFixed(1)} MB`;
+
+    const defaultCount = parseInt(document.getElementById('setting-clip-count')?.value, 10) || 1;
+    const defaultMinDur = parseInt(document.getElementById('setting-min-dur')?.value, 10) || 15;
+    const defaultMaxDur = parseInt(document.getElementById('setting-max-dur')?.value, 10) || 60;
+    const defaultGenre = document.getElementById('genre-select')?.value || 'general';
+    const defaultCustom = document.getElementById('custom-genre-input')?.value || '';
+
+    const inputCount = document.getElementById('prompt-clip-count');
+    const inputMinDur = document.getElementById('prompt-min-dur');
+    const inputMaxDur = document.getElementById('prompt-max-dur');
+    const selectGenre = document.getElementById('prompt-genre-select');
+    const inputCustom = document.getElementById('prompt-custom-style');
+    const checkDefaults = document.getElementById('prompt-save-as-defaults');
+
+    if (inputCount) inputCount.value = defaultCount;
+    if (inputMinDur) inputMinDur.value = defaultMinDur;
+    if (inputMaxDur) inputMaxDur.value = defaultMaxDur;
+    if (selectGenre) selectGenre.value = defaultGenre;
+    if (inputCustom) inputCustom.value = defaultCustom;
+    if (checkDefaults) checkDefaults.checked = false;
+
+    let selectedRatio = '9:16';
+    let selectedMode = 'crop';
+
+    const countChips = document.querySelectorAll('#clip-count-chips .setup-chip');
+    const syncCountChips = (val) => {
+      countChips.forEach(c => {
+        c.classList.toggle('active', parseInt(c.getAttribute('data-count'), 10) === val);
+      });
+    };
+    syncCountChips(defaultCount);
+
+    const durChips = document.querySelectorAll('#clip-duration-chips .setup-chip');
+    const syncDurChips = (min, max) => {
+      durChips.forEach(c => {
+        const cMin = parseInt(c.getAttribute('data-min'), 10);
+        const cMax = parseInt(c.getAttribute('data-max'), 10);
+        c.classList.toggle('active', cMin === min && cMax === max);
+      });
+    };
+    syncDurChips(defaultMinDur, defaultMaxDur);
+
+    const ratioPills = document.querySelectorAll('#prompt-ratio-group .setup-btn-pill');
+    ratioPills.forEach(p => {
+      p.classList.toggle('active', p.getAttribute('data-ratio') === selectedRatio);
+    });
+
+    const modePills = document.querySelectorAll('#prompt-mode-group .setup-btn-pill');
+    modePills.forEach(p => {
+      p.classList.toggle('active', p.getAttribute('data-mode') === selectedMode);
+    });
+
+    modal.style.display = 'flex';
+
+    function cleanup() {
+      modal.style.display = 'none';
+      btnProceed?.removeEventListener('click', onProceed);
+      btnSkip?.removeEventListener('click', onSkip);
+      btnClose?.removeEventListener('click', onClose);
+      countChips.forEach(c => c.removeEventListener('click', onCountChipClick));
+      durChips.forEach(c => c.removeEventListener('click', onDurChipClick));
+      ratioPills.forEach(p => p.removeEventListener('click', onRatioClick));
+      modePills.forEach(p => p.removeEventListener('click', onModeClick));
+      inputCount?.removeEventListener('input', onCountInputChange);
+      inputMinDur?.removeEventListener('input', onDurInputChange);
+      inputMaxDur?.removeEventListener('input', onDurInputChange);
+    }
+
+    function onCountChipClick(e) {
+      const cnt = parseInt(e.currentTarget.getAttribute('data-count'), 10);
+      if (inputCount) inputCount.value = cnt;
+      syncCountChips(cnt);
+    }
+    countChips.forEach(c => c.addEventListener('click', onCountChipClick));
+
+    function onCountInputChange() {
+      const cnt = parseInt(inputCount.value, 10) || 1;
+      syncCountChips(cnt);
+    }
+    inputCount?.addEventListener('input', onCountInputChange);
+
+    function onDurChipClick(e) {
+      const min = parseInt(e.currentTarget.getAttribute('data-min'), 10);
+      const max = parseInt(e.currentTarget.getAttribute('data-max'), 10);
+      if (inputMinDur) inputMinDur.value = min;
+      if (inputMaxDur) inputMaxDur.value = max;
+      syncDurChips(min, max);
+    }
+    durChips.forEach(c => c.addEventListener('click', onDurChipClick));
+
+    function onDurInputChange() {
+      const min = parseInt(inputMinDur.value, 10) || 15;
+      const max = parseInt(inputMaxDur.value, 10) || 60;
+      syncDurChips(min, max);
+    }
+    inputMinDur?.addEventListener('input', onDurInputChange);
+    inputMaxDur?.addEventListener('input', onDurInputChange);
+
+    function onRatioClick(e) {
+      selectedRatio = e.currentTarget.getAttribute('data-ratio');
+      ratioPills.forEach(p => p.classList.toggle('active', p === e.currentTarget));
+    }
+    ratioPills.forEach(p => p.addEventListener('click', onRatioClick));
+
+    function onModeClick(e) {
+      selectedMode = e.currentTarget.getAttribute('data-mode');
+      modePills.forEach(p => p.classList.toggle('active', p === e.currentTarget));
+    }
+    modePills.forEach(p => p.addEventListener('click', onModeClick));
+
+    function onProceed() {
+      let count = parseInt(inputCount?.value, 10) || 1;
+      let minDur = parseInt(inputMinDur?.value, 10) || 15;
+      let maxDur = parseInt(inputMaxDur?.value, 10) || 60;
+
+      if (count < 1) count = 1;
+      if (count > 50) count = 50;
+      if (minDur < 5) minDur = 5;
+      if (maxDur < minDur) maxDur = minDur + 15;
+
+      const genre = selectGenre?.value || 'general';
+      const customStyle = inputCustom?.value?.trim() || '';
+      const saveDefaults = checkDefaults ? checkDefaults.checked : false;
+
+      cleanup();
+      resolve({
+        clip_count: count,
+        min_duration_sec: minDur,
+        max_duration_sec: maxDur,
+        aspect_ratio: selectedRatio,
+        crop_mode: selectedMode,
+        genre: genre,
+        custom_style: customStyle,
+        save_defaults: saveDefaults
+      });
+    }
+
+    function onSkip() {
+      cleanup();
+      resolve({
+        clip_count: defaultCount,
+        min_duration_sec: defaultMinDur,
+        max_duration_sec: defaultMaxDur,
+        aspect_ratio: '9:16',
+        crop_mode: 'crop',
+        genre: defaultGenre,
+        custom_style: defaultCustom,
+        save_defaults: false
+      });
+    }
+
+    function onClose() {
+      cleanup();
+      resolve(null);
+    }
+
+    const btnProceed = document.getElementById('btn-clip-setup-proceed');
+    const btnSkip = document.getElementById('btn-clip-setup-skip');
+    const btnClose = document.getElementById('btn-clip-setup-close');
+
+    btnProceed?.addEventListener('click', onProceed);
+    btnSkip?.addEventListener('click', onSkip);
+    btnClose?.addEventListener('click', onClose);
+  });
+}
+
 async function loadVideoFile(filePath) {
   if (!filePath || typeof filePath !== 'string' || !filePath.trim()) {
     showToast('Please select a valid video file.', 'warning');
@@ -1459,11 +1675,36 @@ async function loadVideoFile(filePath) {
 
     if (videoPlayer) videoPlayer.pause();
 
+    // Prompt user with interactive Clip Setup modal
+    const setupChoices = await promptClipSetup(meta);
+    if (!setupChoices) {
+      showToast('Video setup cancelled.', 'info');
+      updateBottomBar({ title: 'Engine Ready', detail: 'Ready for video import', status: 'idle' });
+      return;
+    }
+
     const projectName = meta.file_name.replace(/\.[^/.]+$/, "");
-    const prefClipCount = parseInt(document.getElementById('setting-clip-count').value, 10) || 10;
-    const prefMinDur = parseInt(document.getElementById('setting-min-dur').value, 10) || 15;
-    const prefMaxDur = parseInt(document.getElementById('setting-max-dur').value, 10) || 60;
     const prefGpu = document.getElementById('setting-gpu').value || 'auto';
+
+    // If user checked "Remember as default preferences", persist immediately
+    if (setupChoices.save_defaults) {
+      if (document.getElementById('setting-clip-count')) document.getElementById('setting-clip-count').value = setupChoices.clip_count;
+      if (document.getElementById('setting-min-dur')) document.getElementById('setting-min-dur').value = setupChoices.min_duration_sec;
+      if (document.getElementById('setting-max-dur')) document.getElementById('setting-max-dur').value = setupChoices.max_duration_sec;
+      saveAllPreferences().catch(err => console.warn('Could not save default preferences:', err));
+    }
+
+    // Populate Column 2 quick-edit deck inputs
+    const deckCountEl = document.getElementById('deck-clip-count');
+    if (deckCountEl) deckCountEl.value = setupChoices.clip_count;
+    const deckMinEl = document.getElementById('deck-min-dur');
+    if (deckMinEl) deckMinEl.value = setupChoices.min_duration_sec;
+    const deckMaxEl = document.getElementById('deck-max-dur');
+    if (deckMaxEl) deckMaxEl.value = setupChoices.max_duration_sec;
+    const genreSelect = document.getElementById('genre-select');
+    if (genreSelect && setupChoices.genre) genreSelect.value = setupChoices.genre;
+    const customGenreInput = document.getElementById('custom-genre-input');
+    if (customGenreInput && setupChoices.custom_style !== undefined) customGenreInput.value = setupChoices.custom_style;
 
     state.currentProject = {
       version: '1.0.0',
@@ -1473,13 +1714,15 @@ async function loadVideoFile(filePath) {
       last_modified: new Date().toISOString(),
       source_media: meta,
       settings: {
-        aspect_ratio: '9:16',
+        aspect_ratio: setupChoices.aspect_ratio || '9:16',
+        crop_mode: setupChoices.crop_mode || 'crop',
         resolution: '1080p',
         crop_x_percent: 0.5,
-        genre: document.getElementById('genre-select').value || 'general',
-        clip_count: prefClipCount,
-        min_duration_sec: prefMinDur,
-        max_duration_sec: prefMaxDur,
+        genre: setupChoices.genre || 'general',
+        custom_style: setupChoices.custom_style || '',
+        clip_count: setupChoices.clip_count,
+        min_duration_sec: setupChoices.min_duration_sec,
+        max_duration_sec: setupChoices.max_duration_sec,
         subtitle_style: (() => {
           const pKey = document.getElementById('preset-select')?.value || 'tiktok_pop';
           const pObj = (state.presets && state.presets[pKey]) ? state.presets[pKey] : {};
@@ -1528,7 +1771,8 @@ async function loadVideoFile(filePath) {
     updateCropOverlay();
     applySubtitlePresetStyle();
     resetTranscriptBoxToPrompt();
-    showToast(`Loaded ${meta.file_name} (${formatShortTime(meta.duration_ms)}). Click "Start Transcription" to begin.`, 'info');
+    setActiveCropMode(setupChoices.crop_mode || 'crop');
+    showToast(`Loaded ${meta.file_name} (${formatShortTime(meta.duration_ms)}). Configured for ${setupChoices.clip_count} clip(s) (${setupChoices.min_duration_sec}s–${setupChoices.max_duration_sec}s, ${setupChoices.aspect_ratio}). Click "Start Transcription" to begin.`, 'info');
 
   } catch (err) {
     log('error', `Media probe failed: ${err.message}`);
@@ -1833,10 +2077,16 @@ async function fetchAndDisplayChunk(chunkIdx) {
   if (!state.currentTranscript) return;
   const genre = document.getElementById('genre-select').value;
   const customGenreEl = document.getElementById('custom-genre-input');
-  const customStyle = customGenreEl ? customGenreEl.value.trim() : '';
-  const clipCount = parseInt(document.getElementById('setting-clip-count').value, 10) || 10;
-  const minDur = parseInt(document.getElementById('setting-min-dur').value, 10) || 15;
-  const maxDur = parseInt(document.getElementById('setting-max-dur').value, 10) || 60;
+  const customStyle = customGenreEl ? customGenreEl.value.trim() : (state.currentProject?.settings?.custom_style || '');
+  const clipCount = parseInt(document.getElementById('deck-clip-count')?.value, 10) || 
+                    state.currentProject?.settings?.clip_count || 
+                    parseInt(document.getElementById('setting-clip-count')?.value, 10) || 1;
+  const minDur = parseInt(document.getElementById('deck-min-dur')?.value, 10) || 
+                 state.currentProject?.settings?.min_duration_sec || 
+                 parseInt(document.getElementById('setting-min-dur')?.value, 10) || 15;
+  const maxDur = parseInt(document.getElementById('deck-max-dur')?.value, 10) || 
+                 state.currentProject?.settings?.max_duration_sec || 
+                 parseInt(document.getElementById('setting-max-dur')?.value, 10) || 60;
 
   try {
     const packetRes = await window.api.getManualHandoffPacket({
@@ -1882,8 +2132,12 @@ async function handleValidateAndApplyClips() {
   }
 
   const mediaDurMs = state.currentProject.source_media.duration_ms;
-  const minDur = parseInt(document.getElementById('setting-min-dur').value, 10) || 15;
-  const maxDur = parseInt(document.getElementById('setting-max-dur').value, 10) || 60;
+  const minDur = parseInt(document.getElementById('deck-min-dur')?.value, 10) || 
+                 state.currentProject?.settings?.min_duration_sec || 
+                 parseInt(document.getElementById('setting-min-dur')?.value, 10) || 15;
+  const maxDur = parseInt(document.getElementById('deck-max-dur')?.value, 10) || 
+                 state.currentProject?.settings?.max_duration_sec || 
+                 parseInt(document.getElementById('setting-max-dur')?.value, 10) || 60;
 
   updateBottomBar({ title: 'Validating Clips', detail: 'Parsing JSON response...', status: 'busy' });
 

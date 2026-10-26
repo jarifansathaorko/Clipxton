@@ -268,4 +268,37 @@ assert(js.includes('function setCropPercent('), 'renderer.js must implement setC
 assert(js.includes('function updateSourceAspectRatioLabel('), 'renderer.js must implement updateSourceAspectRatioLabel');
 console.log('✓ Stage top bar aspect ratio selector, draggable crop guide, and fit-to-screen mode verified');
 
+
+// 12. Verify Video Selection Prompt Modal & Deck Configuration Contracts
+const promptModalElements = [
+  'clip-setup-modal',
+  'btn-clip-setup-close',
+  'clip-setup-video-meta',
+  'clip-meta-filename',
+  'clip-meta-specs',
+  'clip-meta-duration',
+  'clip-meta-size',
+  'prompt-clip-count',
+  'prompt-min-dur',
+  'prompt-max-dur',
+  'prompt-genre-select',
+  'prompt-custom-style',
+  'prompt-save-as-defaults',
+  'btn-clip-setup-skip',
+  'btn-clip-setup-proceed',
+  'deck-clip-count',
+  'deck-min-dur',
+  'deck-max-dur'
+];
+promptModalElements.forEach(id => {
+  assert(html.includes(`id="${id}"`), `Missing prompt modal / deck criteria element: ${id}`);
+});
+assert(css.includes('.clip-setup-modal-backdrop'), 'styles.css must style .clip-setup-modal-backdrop');
+assert(css.includes('.clip-setup-modal-card'), 'styles.css must style .clip-setup-modal-card');
+assert(css.includes('.setup-chip'), 'styles.css must style .setup-chip');
+assert(css.includes('.setup-btn-pill'), 'styles.css must style .setup-btn-pill');
+assert(js.includes('function promptClipSetup('), 'renderer.js must implement promptClipSetup');
+assert(js.includes('handleDeckCriteriaChange'), 'renderer.js must implement handleDeckCriteriaChange');
+console.log('✓ Video selection prompt modal and deck criteria contracts verified');
+
 console.log('All UI structure assertions passed successfully!');

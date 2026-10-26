@@ -323,6 +323,22 @@
                 <input type="text" id="custom-genre-input" class="app-input" style="width: 100%; font-size: 12px; padding: 7px 10px;" placeholder="e.g. Punchy fast-paced hooks, deep tech analysis...">
               </div>
 
+              <!-- Quick Clip Target & Duration (Directly Configurable Without Going to Settings) -->
+              <div class="deck-clips-duration-grid" id="deck-clips-duration-grid" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 6px;">
+                <div>
+                  <label class="form-label-sm" for="deck-clip-count">Clips:</label>
+                  <input type="number" id="deck-clip-count" class="app-input" min="1" max="50" value="1" style="width: 100%; font-size: 12px; padding: 6px 8px;" title="Target number of clips to extract">
+                </div>
+                <div>
+                  <label class="form-label-sm" for="deck-min-dur">Min (sec):</label>
+                  <input type="number" id="deck-min-dur" class="app-input" min="5" max="600" value="15" style="width: 100%; font-size: 12px; padding: 6px 8px;" title="Minimum clip duration in seconds">
+                </div>
+                <div>
+                  <label class="form-label-sm" for="deck-max-dur">Max (sec):</label>
+                  <input type="number" id="deck-max-dur" class="app-input" min="10" max="600" value="60" style="width: 100%; font-size: 12px; padding: 6px 8px;" title="Maximum clip duration in seconds">
+                </div>
+              </div>
+
               <!-- Zero Cost Info Callout -->
               <div class="zero-cost-banner" id="zero-cost-banner">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1272,6 +1288,135 @@
 
   <!-- Toast Container -->
   <div class="toast-container" id="toast-container"></div>
+
+  <!-- ==================== CLIP GENERATION SETUP PROMPT MODAL ==================== -->
+  <div id="clip-setup-modal" class="clip-setup-modal-backdrop" style="display: none;">
+    <div class="clip-setup-modal-card">
+      <div class="clip-setup-modal-header">
+        <div class="clip-setup-header-left">
+          <div class="clip-setup-icon-box">🎬</div>
+          <div>
+            <h3 id="clip-setup-modal-title">New Clip Project</h3>
+            <p class="clip-setup-subtitle">Set your clip count, duration range, and framing for this video.</p>
+          </div>
+        </div>
+        <button type="button" class="clip-setup-btn-close" id="btn-clip-setup-close" title="Close & Cancel">✕</button>
+      </div>
+
+      <!-- Video Details Meta Bar -->
+      <div class="clip-setup-video-meta" id="clip-setup-video-meta">
+        <span class="clip-meta-pill" id="clip-meta-filename">video.mp4</span>
+        <span class="clip-meta-pill" id="clip-meta-specs">1920x1080 • 30fps</span>
+        <span class="clip-meta-pill" id="clip-meta-duration">00:00</span>
+        <span class="clip-meta-pill" id="clip-meta-size">0 MB</span>
+      </div>
+
+      <div class="clip-setup-modal-body">
+        <!-- 1. Number of Clips -->
+        <div class="clip-setup-section">
+          <div class="clip-setup-section-title">
+            <label for="prompt-clip-count"><strong>1. How many clips do you want?</strong></label>
+            <span class="clip-setup-hint">Total highlight clips to create from this video</span>
+          </div>
+          <div class="clip-setup-chips-row" id="clip-count-chips">
+            <button type="button" class="setup-chip active" data-count="1">1 Clip</button>
+            <button type="button" class="setup-chip" data-count="3">3 Clips</button>
+            <button type="button" class="setup-chip" data-count="5">5 Clips</button>
+            <button type="button" class="setup-chip" data-count="10">10 Clips</button>
+            <div class="setup-custom-count-wrap">
+              <span class="setup-custom-label">Custom:</span>
+              <input type="number" id="prompt-clip-count" class="app-input setup-num-input" min="1" max="50" value="1">
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Clip Duration Range -->
+        <div class="clip-setup-section">
+          <div class="clip-setup-section-title">
+            <label><strong>2. Target duration per clip</strong></label>
+            <span class="clip-setup-hint">Minimum and maximum length for each generated clip</span>
+          </div>
+          <div class="clip-setup-chips-row" id="clip-duration-chips">
+            <button type="button" class="setup-chip active" data-min="15" data-max="60">⚡ 15s – 60s (Shorts, Reels, TikTok)</button>
+            <button type="button" class="setup-chip" data-min="30" data-max="90">⏱ 30s – 90s (Standard Clips)</button>
+            <button type="button" class="setup-chip" data-min="60" data-max="180">📺 60s – 180s (Deep Highlights)</button>
+          </div>
+          <div class="clip-setup-duration-inputs">
+            <div class="setup-input-pair">
+              <label for="prompt-min-dur">Min Duration (sec):</label>
+              <input type="number" id="prompt-min-dur" class="app-input" min="5" max="600" value="15">
+            </div>
+            <div class="setup-duration-divider">to</div>
+            <div class="setup-input-pair">
+              <label for="prompt-max-dur">Max Duration (sec):</label>
+              <input type="number" id="prompt-max-dur" class="app-input" min="10" max="600" value="60">
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Aspect Ratio & Framing -->
+        <div class="clip-setup-section">
+          <div class="clip-setup-section-title">
+            <label><strong>3. Aspect Ratio & Framing</strong></label>
+            <span class="clip-setup-hint">Canvas dimension and framing mode</span>
+          </div>
+          <div class="clip-setup-grid-duo">
+            <div>
+              <span class="clip-setup-sublabel">Ratio:</span>
+              <div class="clip-setup-btn-group" id="prompt-ratio-group">
+                <button type="button" class="setup-btn-pill active" data-ratio="9:16" title="Vertical 9:16">📱 9:16</button>
+                <button type="button" class="setup-btn-pill" data-ratio="16:9" title="Landscape 16:9">💻 16:9</button>
+                <button type="button" class="setup-btn-pill" data-ratio="1:1" title="Square 1:1">⬛ 1:1</button>
+                <button type="button" class="setup-btn-pill" data-ratio="source" title="Actual Source Ratio">🎞 Actual</button>
+              </div>
+            </div>
+            <div>
+              <span class="clip-setup-sublabel">Framing:</span>
+              <div class="clip-setup-btn-group" id="prompt-mode-group">
+                <button type="button" class="setup-btn-pill active" data-mode="crop" title="Zoom to fill and pan horizontally">✂ Crop & Pan</button>
+                <button type="button" class="setup-btn-pill" data-mode="fit" title="Fit full video horizontally with letterbox padding">⛶ Fit to Screen</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Style & Editorial Focus (Optional) -->
+        <div class="clip-setup-section">
+          <div class="clip-setup-section-title">
+            <label for="prompt-genre-select"><strong>4. Style & Editorial Focus (Optional)</strong></label>
+            <span class="clip-setup-hint">Guide the AI on tone and content pacing</span>
+          </div>
+          <div class="clip-setup-grid-duo">
+            <select id="prompt-genre-select" class="select-custom" style="width: 100%;">
+              <option value="general">Viral Highlights</option>
+              <option value="comedy">Comedy & Humor</option>
+              <option value="inspiring">Motivational</option>
+              <option value="tutorial">How-To & Tips</option>
+              <option value="podcast">Podcast Interview</option>
+              <option value="serious">News & Analysis</option>
+            </select>
+            <input type="text" id="prompt-custom-style" class="app-input" style="width: 100%;" placeholder="Custom focus (e.g. fast witty hooks, deep commentary)...">
+          </div>
+        </div>
+
+        <!-- Remember as defaults checkbox -->
+        <div class="clip-setup-remember-row">
+          <label class="checkbox-container-custom">
+            <input type="checkbox" id="prompt-save-as-defaults">
+            <span class="checkbox-checkmark"></span>
+            <span class="checkbox-label-text">Remember these settings as my default preferences</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="clip-setup-modal-footer">
+        <button type="button" class="btn btn-outline" id="btn-clip-setup-skip">Use Saved Defaults</button>
+        <button type="button" class="btn btn-primary btn-lg" id="btn-clip-setup-proceed">
+          <span>Proceed to Clip Generation →</span>
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- Intel Arc GPU Auto-Download & Storage Selection Modal -->
   <div id="intel-arc-modal" class="arc-modal-backdrop" style="display: none;">
