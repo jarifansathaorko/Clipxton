@@ -430,13 +430,27 @@ def detect_intel_arc_gpu() -> Dict[str, Any]:
         devices = core.available_devices
         has_gpu = "GPU" in devices
         gpu_name = ""
+        vram_mb = 0
+        execution_units = 0
         if has_gpu:
             gpu_name = core.get_property("GPU", "FULL_DEVICE_NAME")
+            try:
+                vram_bytes = core.get_property("GPU", "GPU_DEVICE_TOTAL_MEM_SIZE")
+                vram_mb = int(vram_bytes / (1024 * 1024))
+            except Exception:
+                pass
+            try:
+                execution_units = int(core.get_property("GPU", "GPU_EXECUTION_UNITS_COUNT"))
+            except Exception:
+                pass
         is_intel = ("arc" in gpu_name.lower()) or ("intel" in gpu_name.lower())
         return {
             "available": bool(has_gpu and is_intel),
             "device_name": gpu_name or "Intel Graphics",
             "device_id": "GPU",
+            "vram_mb": vram_mb,
+            "vram_gb": round(vram_mb / 1024.0, 1),
+            "execution_units": execution_units,
             "openvino_available": True
         }
     except Exception as e:
@@ -444,9 +458,91 @@ def detect_intel_arc_gpu() -> Dict[str, Any]:
             "available": False,
             "device_name": "",
             "device_id": "",
+            "vram_mb": 0,
+            "vram_gb": 0.0,
+            "execution_units": 0,
             "openvino_available": False,
             "error": str(e)
         }
+
+def get_system_hardware_profile() -> Dict[str, Any]:
+    """
+    Profiles CPU cores, system RAM, and GPU VRAM to determine
+    optimal, safe maximum performance settings for transcription and export.
+    """
+    import ctypes
+    import platform
+
+    logical_cores = os.cpu_count() or 4
+    total_ram_gb = 8.0
+    avail_ram_gb = 4.0
+    mem_load = 50
+
+    if os.name == 'nt':
+        try:
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ('dwLength', ctypes.c_ulong),
+                    ('dwMemoryLoad', ctypes.c_ulong),
+                    ('ullTotalPhys', ctypes.c_ulonglong),
+                    ('ullAvailPhys', ctypes.c_ulonglong),
+                    ('ullTotalPageFile', ctypes.c_ulonglong),
+                    ('ullAvailPageFile', ctypes.c_ulonglong),
+                    ('ullTotalVirtual', ctypes.c_ulonglong),
+                    ('ullAvailVirtual', ctypes.c_ulonglong),
+                    ('sullAvailExtendedVirtual', ctypes.c_ulonglong),
+                ]
+            stat = MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
+            total_ram_gb = round(stat.ullTotalPhys / (1024**3), 1)
+            avail_ram_gb = round(stat.ullAvailPhys / (1024**3), 1)
+            mem_load = stat.dwMemoryLoad
+        except Exception:
+            pass
+
+    arc_gpu = detect_intel_arc_gpu()
+    cpu_name = platform.processor() or os.environ.get('PROCESSOR_IDENTIFIER', 'Multi-Core CPU')
+    try:
+        import openvino as ov
+        core = ov.Core()
+        if 'CPU' in core.available_devices:
+            cpu_name = core.get_property('CPU', 'FULL_DEVICE_NAME')
+    except Exception:
+        pass
+
+    optimal_threads = max(1, min(16, logical_cores - 1))
+    vram_mb = arc_gpu.get('vram_mb', 0)
+
+    # Calculate optimal model size recommendation based on available VRAM and RAM
+    if arc_gpu.get('available') and vram_mb >= 7000:
+        recommended_model = "medium.en"
+    elif arc_gpu.get('available') and vram_mb >= 3500:
+        recommended_model = "small.en"
+    elif total_ram_gb >= 15.0:
+        recommended_model = "medium.en"
+    else:
+        recommended_model = "base.en"
+
+    return {
+        "cpu": {
+            "name": cpu_name,
+            "logical_cores": logical_cores,
+            "optimal_threads": optimal_threads
+        },
+        "memory": {
+            "total_gb": total_ram_gb,
+            "available_gb": avail_ram_gb,
+            "load_percent": mem_load
+        },
+        "gpu": arc_gpu,
+        "recommendations": {
+            "optimal_whisper_model": recommended_model,
+            "optimal_encoder": "h264_qsv" if arc_gpu.get("available") else "libx264",
+            "optimal_ffmpeg_threads": optimal_threads,
+            "power_mode": "Maximum Safe Hardware Power (Intel Arc GPU Accelerated)" if arc_gpu.get("available") else "Optimized Safe CPU Power"
+        }
+    }
 
 def check_openvino_whisper_status(model_id: str = "base.en", storage_dir: Optional[str] = None) -> Dict[str, Any]:
     """
@@ -510,6 +606,7 @@ def get_all_tools_status() -> Dict[str, Any]:
         models_status.append(check_whisper_model_status(m["id"], active_models_dir))
 
     arc_info = detect_intel_arc_gpu()
+    hw_profile = get_system_hardware_profile()
 
     return {
         "ffmpeg": ffmpeg_info,
@@ -518,7 +615,8 @@ def get_all_tools_status() -> Dict[str, Any]:
             "is_custom_storage": bool(active_models_dir),
             "models": models_status
         },
-        "intel_arc": arc_info
+        "intel_arc": arc_info,
+        "hardware": hw_profile
     }
 
 def download_whisper_model(

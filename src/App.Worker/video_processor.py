@@ -691,9 +691,16 @@ def export_clip(
     if encoder == "h264_nvenc":
         encoder_args = ["-preset", "p4", "-cq", "23"]
     elif encoder == "h264_qsv":
-        encoder_args = ["-preset", "medium", "-global_quality", "23"]
+        # Optimized for Intel Arc GPU hardware pipeline:
+        # -preset faster: maximum throughput with crisp visual fidelity
+        # -async_depth 4: hardware frame parallelism in Intel Arc media engine
+        encoder_args = ["-preset", "faster", "-global_quality", "23", "-async_depth", "4"]
     elif encoder == "h264_amf":
         encoder_args = ["-quality", "balanced", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24"]
+    elif encoder == "libx264":
+        logical_cores = os.cpu_count() or 4
+        optimal_threads = str(max(1, min(16, logical_cores - 1)))
+        encoder_args = ["-preset", "medium", "-crf", "22", "-threads", optimal_threads]
 
     crop_x_percent = clip.crop_x_percent if clip.crop_x_percent is not None else settings.crop_x_percent
     crop_mode = getattr(clip, "crop_mode", None) or getattr(settings, "crop_mode", "crop")

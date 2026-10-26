@@ -39,10 +39,18 @@ def get_openvino_whisper_pipeline(model_size: str, device: str = "GPU", storage_
         st = check_openvino_whisper_status(model_size, target_dir)
         if not st.get("installed") or not st.get("path"):
             raise RuntimeError(f"OpenVINO model '{model_size}' is not downloaded yet.")
+        pipeline_kwargs = {
+            "word_timestamps": True
+        }
+        if str(device).upper() == "GPU":
+            # Enable hardware-accelerated Scaled Dot-Product Attention (SDPA) and latency mode on Intel Arc GPU
+            pipeline_kwargs["PERFORMANCE_HINT"] = "LATENCY"
+            pipeline_kwargs["GPU_ENABLE_SDPA_OPTIMIZATION"] = "YES"
+
         _OPENVINO_PIPELINE_CACHE[cache_key] = ov_genai.WhisperPipeline(
             st["path"],
             device,
-            word_timestamps=True
+            **pipeline_kwargs
         )
     return _OPENVINO_PIPELINE_CACHE[cache_key]
 
