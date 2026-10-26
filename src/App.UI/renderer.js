@@ -1,3 +1,21 @@
+// ==================== THEME MANAGEMENT ====================
+function applyTheme(themeName) {
+  const normalized = (themeName === 'white_cream') ? 'white_cream' : 'neon_black';
+  document.documentElement.setAttribute('data-theme', normalized);
+  document.body.setAttribute('data-theme', normalized);
+  if (normalized === 'white_cream') {
+    document.body.classList.remove('theme-dark');
+    document.body.classList.add('theme-white-cream');
+  } else {
+    document.body.classList.remove('theme-white-cream');
+    document.body.classList.add('theme-dark');
+  }
+  const themeSelect = document.getElementById('setting-theme');
+  if (themeSelect && themeSelect.value !== normalized) {
+    themeSelect.value = normalized;
+  }
+}
+
 // Clipxton — Frontend Application Controller (renderer.js)
 // Overhauled for Sleek Dark Navy & Neon Violet-Blue Modern UI
 
@@ -276,7 +294,7 @@ function getSettingsFormData() {
     min_dur: minDurEl ? minDurEl.value : '15',
     max_dur: maxDurEl ? maxDurEl.value : '60',
     gpu: gpuEl ? gpuEl.value : 'auto',
-    theme: themeEl ? themeEl.value : 'dark',
+    theme: themeEl ? ((themeEl.value === 'white_cream') ? 'white_cream' : 'neon_black') : 'neon_black',
     toggle_tray: trayToggleEl ? trayToggleEl.checked : true,
     toggle_updates: updatesToggleEl ? updatesToggleEl.checked : true,
     toggle_notifications: notifToggleEl ? notifToggleEl.checked : true,
@@ -339,7 +357,11 @@ function discardSettingsChanges() {
     if (document.getElementById('setting-min-dur')) document.getElementById('setting-min-dur').value = saved.min_dur;
     if (document.getElementById('setting-max-dur')) document.getElementById('setting-max-dur').value = saved.max_dur;
     if (document.getElementById('setting-gpu')) document.getElementById('setting-gpu').value = saved.gpu;
-    if (document.getElementById('setting-theme')) document.getElementById('setting-theme').value = saved.theme;
+    if (document.getElementById('setting-theme')) {
+      const savedTheme = (saved.theme === 'white_cream') ? 'white_cream' : 'neon_black';
+      document.getElementById('setting-theme').value = savedTheme;
+      applyTheme(savedTheme);
+    }
     if (document.getElementById('toggle-tray')) document.getElementById('toggle-tray').checked = saved.toggle_tray;
     if (document.getElementById('toggle-updates')) document.getElementById('toggle-updates').checked = saved.toggle_updates;
     if (document.getElementById('toggle-notifications')) document.getElementById('toggle-notifications').checked = saved.toggle_notifications;
@@ -410,7 +432,7 @@ async function saveAllPreferences() {
     min_dur: minDurEl ? parseInt(minDurEl.value, 10) || 15 : 15,
     max_dur: maxDurEl ? parseInt(maxDurEl.value, 10) || 60 : 60,
     gpu: gpuEl ? gpuEl.value : 'auto',
-    theme: themeEl ? themeEl.value : 'dark',
+    theme: themeEl ? ((themeEl.value === 'white_cream') ? 'white_cream' : 'neon_black') : 'neon_black',
     toggle_tray: trayToggleEl ? trayToggleEl.checked : true,
     toggle_updates: updatesToggleEl ? updatesToggleEl.checked : true,
     toggle_notifications: notifToggleEl ? notifToggleEl.checked : true,
@@ -528,7 +550,10 @@ function resetAllPreferences() {
     if (document.getElementById('setting-min-dur')) document.getElementById('setting-min-dur').value = '15';
     if (document.getElementById('setting-max-dur')) document.getElementById('setting-max-dur').value = '60';
     if (document.getElementById('setting-gpu')) document.getElementById('setting-gpu').value = 'auto';
-    if (document.getElementById('setting-theme')) document.getElementById('setting-theme').value = 'dark';
+    if (document.getElementById('setting-theme')) {
+      document.getElementById('setting-theme').value = 'neon_black';
+      applyTheme('neon_black');
+    }
     if (document.getElementById('toggle-tray')) document.getElementById('toggle-tray').checked = true;
     if (document.getElementById('toggle-updates')) document.getElementById('toggle-updates').checked = true;
     if (document.getElementById('toggle-notifications')) document.getElementById('toggle-notifications').checked = true;
@@ -578,7 +603,11 @@ function loadPreferences() {
       document.getElementById('setting-gpu').value = prefs.gpu;
     }
     if (prefs.theme && document.getElementById('setting-theme')) {
-      document.getElementById('setting-theme').value = prefs.theme;
+      const activeTheme = (prefs.theme === 'white_cream') ? 'white_cream' : 'neon_black';
+      document.getElementById('setting-theme').value = activeTheme;
+      applyTheme(activeTheme);
+    } else {
+      applyTheme('neon_black');
     }
     if (typeof prefs.toggle_tray === 'boolean' && document.getElementById('toggle-tray')) {
       document.getElementById('toggle-tray').checked = prefs.toggle_tray;
@@ -655,6 +684,13 @@ function loadPreferences() {
 // ==================== APP INITIALIZATION ====================
 async function init() {
   log('info', 'Initializing Clipxton UI...');
+  try {
+    const rawPrefs = localStorage.getItem('clipxton_preferences');
+    const p = rawPrefs ? JSON.parse(rawPrefs) : null;
+    applyTheme(p?.theme || 'neon_black');
+  } catch (e) {
+    applyTheme('neon_black');
+  }
   loadPreferences();
 
   const chipStatus = document.getElementById('chip-worker-status');
@@ -906,6 +942,15 @@ function setupEventListeners() {
 
   const btnResetAll = document.getElementById('btn-reset-all-settings');
   if (btnResetAll) btnResetAll.addEventListener('click', resetAllPreferences);
+
+  // Theme Switcher Live Listener
+  const themeSelect = document.getElementById('setting-theme');
+  if (themeSelect) {
+    themeSelect.addEventListener('change', (e) => {
+      applyTheme(e.target.value);
+      checkSettingsDirty();
+    });
+  }
 
   // Monitor all Settings form changes for dynamic dirty-state visibility
   const viewSettings = document.getElementById('view-settings');

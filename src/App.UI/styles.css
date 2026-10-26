@@ -1,33 +1,36 @@
-/* Clipxton — Modern Minimalist Dark Navy & Neon Violet-Blue Theme */
+/* Clipxton Themes: Neon Black (Default) & White Cream */
 
-:root {
-  /* Color Palette */
-  --bg-app: #070a14;
-  --bg-sidebar: #090d1f;
-  --bg-surface: #0c1229;
-  --bg-surface-elevated: #111a3b;
-  --bg-card: #0e1533;
-  --bg-card-hover: #151e47;
-  --bg-card-active: #1b2659;
+:root,
+[data-theme="neon_black"],
+[data-theme="dark"],
+[data-theme="midnight"] {
+  /* Color Palette — Neon Black (Default) */
+  --bg-app: #030408;
+  --bg-sidebar: #060811;
+  --bg-surface: #0a0d18;
+  --bg-surface-elevated: #0f1424;
+  --bg-card: #0c101e;
+  --bg-card-hover: #141a30;
+  --bg-card-active: #1a2240;
   --border-color: rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.05);
-  --border-accent: rgba(99, 102, 241, 0.35);
+  --border-subtle: rgba(255, 255, 255, 0.04);
+  --border-accent: rgba(0, 240, 255, 0.4);
   
   /* Text */
   --text-main: #f8fafc;
   --text-muted: #94a3b8;
   --text-dim: #64748b;
   
-  /* Brand & Accents */
-  --primary: #38bdf8;
-  --primary-hover: #0ea5e9;
-  --primary-glow: rgba(56, 189, 248, 0.28);
+  /* Brand & Accents — Electric Neon Cyan & Purple */
+  --primary: #00f0ff;
+  --primary-hover: #38bdf8;
+  --primary-glow: rgba(0, 240, 255, 0.35);
   --accent: #818cf8;
-  --accent-purple: #a855f7;
-  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #38bdf8 100%);
+  --accent-purple: #c084fc;
+  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #00f0ff 100%);
   --accent-gradient-hover: linear-gradient(135deg, #4338ca 0%, #6d28d9 50%, #0284c7 100%);
   --btn-accent-grad: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-  --card-gradient: linear-gradient(145deg, rgba(17, 26, 59, 0.6) 0%, rgba(14, 21, 51, 0.8) 100%);
+  --card-gradient: linear-gradient(145deg, rgba(15, 20, 36, 0.7) 0%, rgba(10, 14, 26, 0.9) 100%);
 
   /* State Colors */
   --success: #10b981;
@@ -51,10 +54,83 @@
   --radius-full: 9999px;
   
   /* Elevation Shadows */
-  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.55);
-  --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.25);
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.65);
+  --shadow-glow: 0 0 25px rgba(0, 240, 255, 0.22);
+
+  --bg-bottom-bar: rgba(6, 8, 17, 0.95);
+  --bg-floating-banner: rgba(10, 13, 24, 0.96);
+  --border-floating-banner: rgba(99, 102, 241, 0.35);
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.12);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.25);
+  --hover-overlay: rgba(255, 255, 255, 0.04);
+  --chip-bg: rgba(255, 255, 255, 0.03);
+  --input-bg: var(--bg-surface-elevated);
+
+  --transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  --font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+}
+
+/* White Cream Theme */
+[data-theme="white_cream"] {
+  /* Color Palette — Warm Cream Canvas */
+  --bg-app: #fbf9f4;
+  --bg-sidebar: #f3ede2;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #faf6ee;
+  --bg-card: #ffffff;
+  --bg-card-hover: #fcfaf5;
+  --bg-card-active: #f1ebd8;
+  --border-color: rgba(75, 55, 35, 0.12);
+  --border-subtle: rgba(75, 55, 35, 0.06);
+  --border-accent: rgba(79, 70, 229, 0.35);
+  
+  /* Text */
+  --text-main: #1c1917;
+  --text-muted: #57534e;
+  --text-dim: #78716c;
+  
+  /* Brand & Accents — Warm Royal Indigo & Purple */
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-glow: rgba(79, 70, 229, 0.22);
+  --accent: #6366f1;
+  --accent-purple: #8b5cf6;
+  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #2563eb 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #4338ca 0%, #6d28d9 50%, #1d4ed8 100%);
+  --btn-accent-grad: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  --card-gradient: linear-gradient(145deg, #ffffff 0%, #faf6ee 100%);
+
+  /* State Colors */
+  --success: #059669;
+  --success-glow: rgba(5, 150, 105, 0.2);
+  --warning: #d97706;
+  --danger: #dc2626;
+  --danger-glow: rgba(220, 38, 38, 0.2);
+
+  /* Subtitles */
+  --sub-active-color: #ffe600;
+  --sub-primary-color: #ffffff;
+  --sub-stroke-color: #000000;
+  --sub-stroke-width: 4px;
+
+  /* Elevation Shadows */
+  --shadow-sm: 0 2px 4px rgba(75, 55, 35, 0.05);
+  --shadow-md: 0 4px 14px rgba(75, 55, 35, 0.08);
+  --shadow-lg: 0 8px 30px rgba(75, 55, 35, 0.12);
+  --shadow-glow: 0 0 20px rgba(79, 70, 229, 0.15);
+
+  --bg-bottom-bar: rgba(243, 237, 226, 0.96);
+  --bg-floating-banner: rgba(255, 255, 255, 0.98);
+  --border-floating-banner: rgba(79, 70, 229, 0.3);
+
+  --scrollbar-thumb: rgba(75, 55, 35, 0.16);
+  --scrollbar-thumb-hover: rgba(75, 55, 35, 0.32);
+  --hover-overlay: rgba(75, 55, 35, 0.05);
+  --chip-bg: rgba(75, 55, 35, 0.05);
+  --input-bg: #ffffff;
 
   --transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   --font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
@@ -86,11 +162,11 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.12));
   border-radius: var(--radius-full);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.25);
+  background: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.25));
 }
 
 /* ==================== APP LAYOUT ==================== */
@@ -183,7 +259,7 @@ body {
 
 .nav-item:hover {
   color: var(--text-main);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.04));
 }
 
 .nav-item.active {
@@ -208,7 +284,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--chip-bg, rgba(255, 255, 255, 0.03));
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   font-size: 11px;
@@ -532,7 +608,7 @@ body {
 
 /* Custom Select & Inputs */
 .select-custom, input[type="text"], input[type="number"], input[type="password"] {
-  background: var(--bg-surface-elevated);
+  background: var(--input-bg, var(--bg-surface-elevated));
   border: 1px solid var(--border-color);
   color: var(--text-main);
   padding: 8px 12px;
@@ -1917,8 +1993,8 @@ input:checked + .slider:before {
   display: none;
   justify-content: space-between;
   align-items: center;
-  background: rgba(18, 22, 33, 0.95);
-  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: var(--bg-floating-banner, rgba(18, 22, 33, 0.95));
+  border: 1px solid var(--border-floating-banner, rgba(99, 102, 241, 0.35));
   border-radius: var(--radius-md);
   padding: 14px 20px;
   margin-top: 10px;
@@ -1927,7 +2003,7 @@ input:checked + .slider:before {
   bottom: 12px;
   z-index: 30;
   backdrop-filter: blur(14px);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.5));
 }
 
 .settings-footer-banner.is-dirty {
@@ -1993,7 +2069,7 @@ input:checked + .slider:before {
 
 .settings-tab-btn:hover {
   color: var(--text-main);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.04));
 }
 
 .settings-tab-btn.active {
@@ -2227,7 +2303,7 @@ input:checked + .slider:before {
 /* ==================== UNIFIED PERSISTENT BOTTOM BAR ==================== */
 .persistent-bottom-bar {
   height: 54px;
-  background: rgba(9, 13, 31, 0.95);
+  background: var(--bg-bottom-bar, rgba(9, 13, 31, 0.95));
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border-color);
   padding: 0 20px;
@@ -2785,4 +2861,90 @@ input:checked + .slider:before {
 
 .btn-link:hover {
   color: var(--text-main) !important;
+}
+
+/* ==================== WHITE CREAM THEME COMPONENT OVERRIDES ==================== */
+[data-theme="white_cream"] .app-layout {
+  background: radial-gradient(circle at 10% 10%, rgba(217, 119, 6, 0.04) 0%, transparent 40%),
+              radial-gradient(circle at 90% 90%, rgba(99, 102, 241, 0.05) 0%, transparent 40%),
+              var(--bg-app);
+}
+
+[data-theme="white_cream"] .persistent-bottom-bar {
+  background: var(--bg-bottom-bar);
+  box-shadow: 0 -4px 18px rgba(75, 55, 35, 0.06);
+}
+
+[data-theme="white_cream"] .settings-footer-banner {
+  background: var(--bg-floating-banner);
+  border: 1px solid var(--border-floating-banner);
+  box-shadow: 0 10px 30px rgba(75, 55, 35, 0.14);
+}
+
+[data-theme="white_cream"] .settings-header-banner {
+  box-shadow: 0 4px 16px rgba(75, 55, 35, 0.06);
+}
+
+[data-theme="white_cream"] .startup-license-overlay {
+  background: radial-gradient(circle at 50% 25%, rgba(99, 102, 241, 0.08) 0%, transparent 60%),
+              radial-gradient(circle at 80% 80%, rgba(217, 119, 6, 0.06) 0%, transparent 60%),
+              rgba(251, 249, 244, 0.96);
+}
+
+[data-theme="white_cream"] .startup-license-card {
+  box-shadow: 0 25px 60px rgba(75, 55, 35, 0.15), 0 0 25px rgba(99, 102, 241, 0.12);
+}
+
+[data-theme="white_cream"] .arc-modal-backdrop {
+  background: rgba(30, 25, 20, 0.5);
+}
+
+[data-theme="white_cream"] .arc-modal-card {
+  background: #ffffff;
+  border: 1px solid rgba(75, 55, 35, 0.14);
+  box-shadow: 0 16px 40px rgba(75, 55, 35, 0.18);
+}
+
+[data-theme="white_cream"] .arc-modal-header h3 {
+  color: var(--text-main);
+}
+
+[data-theme="white_cream"] .arc-modal-body p {
+  color: var(--text-muted);
+}
+
+[data-theme="white_cream"] .arc-modal-storage {
+  background: #faf6ee;
+  border: 1px solid rgba(75, 55, 35, 0.1);
+}
+
+[data-theme="white_cream"] .arc-modal-storage label {
+  color: var(--text-dim);
+}
+
+[data-theme="white_cream"] .arc-storage-path {
+  background: #f1ebd8;
+  color: var(--text-main);
+}
+
+[data-theme="white_cream"] .logs-console-box {
+  background: #faf6ee;
+  border-color: rgba(75, 55, 35, 0.12);
+  color: #292524;
+}
+
+[data-theme="white_cream"] .step-item {
+  color: var(--text-dim);
+}
+
+[data-theme="white_cream"] .step-item.active {
+  color: var(--primary);
+}
+
+[data-theme="white_cream"] .step-item.active .step-bubble {
+  box-shadow: 0 0 12px rgba(79, 70, 229, 0.35);
+}
+
+[data-theme="white_cream"] .step-item.completed {
+  color: var(--text-main);
 }

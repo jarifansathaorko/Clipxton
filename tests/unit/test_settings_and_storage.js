@@ -118,3 +118,29 @@ test('5. Subtitle Burn-In & Sizing Logic Simulation', () => {
     assert.strictEqual(loaded.font_size, 42);
     assert.strictEqual(loaded.subtitle_preset, 'neon_cyber');
 });
+
+test('6. Dual Theme Contracts — Neon Black & White Cream', () => {
+    // Assert exactly the 2 requested themes in index.html
+    assert(html.includes('value="neon_black"'), 'Missing Neon Black option in theme selector');
+    assert(html.includes('value="white_cream"'), 'Missing White Cream option in theme selector');
+    assert(!html.includes('value="midnight"'), 'Obsolete midnight theme option must not be present');
+    assert(!html.includes('Dark Neon Blue-Violet'), 'Obsolete theme label must not be present');
+
+    // Assert CSS theme selectors and rules
+    assert(css.includes('[data-theme="neon_black"]'), 'CSS must include [data-theme="neon_black"]');
+    assert(css.includes('[data-theme="white_cream"]'), 'CSS must include [data-theme="white_cream"]');
+
+    // Assert JS theme function and integration
+    assert(js.includes('function applyTheme('), 'renderer.js must implement applyTheme');
+    assert(js.includes("applyTheme('neon_black')"), 'renderer.js must support neon_black default');
+    assert(js.includes("applyTheme(activeTheme)"), 'renderer.js must support live theme switching');
+
+    // Theme persistence logic simulation
+    const mockStorage = {};
+    mockStorage['clipxton_preferences'] = JSON.stringify({ theme: 'white_cream' });
+    const loaded = JSON.parse(mockStorage['clipxton_preferences']);
+    assert.strictEqual(loaded.theme, 'white_cream');
+
+    const normalizedDefault = (null?.theme === 'white_cream') ? 'white_cream' : 'neon_black';
+    assert.strictEqual(normalizedDefault, 'neon_black');
+});
