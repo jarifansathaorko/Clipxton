@@ -71,7 +71,8 @@ def create_manual_handoff_packet(
     max_duration_sec: int = 60,
     chunk_index: int = 0,
     max_chunk_chars: int = 25000,
-    single_prompt: Optional[bool] = None
+    single_prompt: Optional[bool] = None,
+    custom_style: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Builds the complete manual handoff packet for the user to copy/paste
@@ -85,6 +86,10 @@ def create_manual_handoff_packet(
     prompt_text = prompt_template.replace("{{num_clips}}", str(clip_count)) \
                                  .replace("{{min_duration}}", str(min_duration_sec)) \
                                  .replace("{{max_duration}}", str(max_duration_sec))
+
+    custom_style_block = ""
+    if custom_style and custom_style.strip():
+        custom_style_block = f"\nCUSTOM STYLE & EDITORIAL FOCUS:\n- Focus specifically on: {custom_style.strip()}\n- Prioritize highlights, topics, tone, and pacing aligning with this focus.\n"
 
     # Format transcript lines
     formatted_lines = []
@@ -128,7 +133,7 @@ AI CLIPPER — VIRAL SHORT CLIPS SELECTION REQUEST{part_header}
 ================================================================================
 
 {prompt_text}
-
+{custom_style_block}
 CRITICAL RULES:
 1. Every clip start_sec and end_sec MUST be expressed in DECIMAL SECONDS (e.g. 15.4, 45.0) relative to the source.
 2. Return between {max(1, clip_count - 2)} and {clip_count} clips.
@@ -158,6 +163,7 @@ TRANSCRIPT:
     return {
         "genre": genre,
         "genre_name": genre_data.get("name", genre),
+        "custom_style": custom_style.strip() if custom_style else None,
         "clip_count": clip_count,
         "packet_text": full_packet,
         "total_chunks": total_chunks,

@@ -1103,8 +1103,27 @@ function setupEventListeners() {
   // Validate & Load Clips Button
   document.getElementById('btn-validate-apply-clips').addEventListener('click', handleValidateAndApplyClips);
 
-  // Retranscribe Button
-  document.getElementById('btn-retranscribe').addEventListener('click', startTranscription);
+  // Transcription Buttons (Manual Start & Retranscribe)
+  const btnStartTrans = document.getElementById('btn-start-transcription');
+  if (btnStartTrans) btnStartTrans.addEventListener('click', startTranscription);
+  const btnStartBig = document.getElementById('btn-start-transcribe-big');
+  if (btnStartBig) btnStartBig.addEventListener('click', startTranscription);
+  const btnRetrans = document.getElementById('btn-retranscribe');
+  if (btnRetrans) btnRetrans.addEventListener('click', startTranscription);
+
+  // Custom genre / editorial focus input
+  const customGenreInput = document.getElementById('custom-genre-input');
+  if (customGenreInput) {
+    let customGenreTimer = null;
+    customGenreInput.addEventListener('input', () => {
+      if (customGenreTimer) clearTimeout(customGenreTimer);
+      customGenreTimer = setTimeout(() => {
+        if (state.currentTranscript) {
+          fetchAndDisplayChunk(state.currentChunkIndex || 0);
+        }
+      }, 400);
+    });
+  }
 
   // Chunk pagination
   document.getElementById('btn-prev-chunk').addEventListener('click', () => {
@@ -1388,12 +1407,8 @@ async function loadVideoFile(filePath) {
 
     updateCropOverlay();
     applySubtitlePresetStyle();
-    showToast(`Loaded ${meta.file_name} (${formatShortTime(meta.duration_ms)})`, 'success');
-
-    // Trigger speech transcription
-    setTimeout(() => {
-      startTranscription();
-    }, 400);
+    resetTranscriptBoxToPrompt();
+    showToast(`Loaded ${meta.file_name} (${formatShortTime(meta.duration_ms)}). Click "Start Transcription" to begin.`, 'info');
 
   } catch (err) {
     log('error', `Media probe failed: ${err.message}`);
@@ -1502,6 +1517,39 @@ function showIntelArcDownloadModal(arcStatus) {
 }
 
 // ==================== TRANSCRIPTION ====================
+function resetTranscriptBoxToPrompt() {
+  const btnStart = document.getElementById('btn-start-transcription');
+  const btnRetranscribe = document.getElementById('btn-retranscribe');
+  if (btnStart) {
+    btnStart.style.display = 'inline-flex';
+    btnStart.disabled = false;
+    btnStart.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> <span>Start Transcription</span>`;
+  }
+  if (btnRetranscribe) {
+    btnRetranscribe.style.display = 'none';
+  }
+  const box = document.getElementById('gen-transcript-box');
+  if (box) {
+    box.innerHTML = `
+      <div class="transcript-placeholder-container" id="transcript-placeholder-container">
+        <p class="transcript-placeholder-text">Audio transcription with timestamps will appear here once started.</p>
+        <button class="btn btn-primary" id="btn-start-transcribe-big" style="margin-top: 10px;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          <span>Start Transcription</span>
+        </button>
+      </div>
+    `;
+    const btnBig = document.getElementById('btn-start-transcribe-big');
+    if (btnBig) btnBig.addEventListener('click', startTranscription);
+  }
+  const statusDot = document.getElementById('transcript-status-dot');
+  const statusText = document.getElementById('gen-transcript-status-text');
+  if (statusDot) statusDot.className = 'status-indicator-dot';
+  if (statusText) statusText.textContent = 'Video ready • Click "Start Transcription" to begin';
+}
+
 async function startTranscription() {
   if (!state.currentProject) return;
   if (state.isTranscribing) {
@@ -1542,6 +1590,19 @@ async function startTranscription() {
   const statusDot = document.getElementById('transcript-status-dot');
 
   state.isTranscribing = true;
+  const btnStart = document.getElementById('btn-start-transcription');
+  const btnStartBig = document.getElementById('btn-start-transcribe-big');
+  const btnRetranscribe = document.getElementById('btn-retranscribe');
+  if (btnStart) {
+    btnStart.disabled = true;
+    btnStart.innerHTML = `<span class="spinner-sm"></span> <span>Transcribing...</span>`;
+  }
+  if (btnStartBig) {
+    btnStartBig.disabled = true;
+    btnStartBig.innerHTML = `<span class="spinner-sm"></span> <span>Transcribing...</span>`;
+  }
+  if (btnRetranscribe) btnRetranscribe.disabled = true;
+
   if (statusDot) statusDot.className = 'status-indicator-dot busy';
   if (statusText) statusText.textContent = `Extracting audio & transcribing (${modelSize})...`;
 
@@ -1613,12 +1674,30 @@ async function startTranscription() {
   } finally {
     state.isTranscribing = false;
     clearInterval(pollTimer);
+    const btnStart = document.getElementById('btn-start-transcription');
+    const btnStartBig = document.getElementById('btn-start-transcribe-big');
+    const btnRetranscribe = document.getElementById('btn-retranscribe');
+    if (btnStart) btnStart.disabled = false;
+    if (btnStartBig) btnStartBig.disabled = false;
+    if (btnRetranscribe) btnRetranscribe.disabled = false;
   }
 }
 
 function renderTranscriptBox(transcript) {
   const box = document.getElementById('gen-transcript-box');
   if (!box || !transcript || !transcript.segments) return;
+
+  const btnStart = document.getElementById('btn-start-transcription');
+  const btnRetranscribe = document.getElementById('btn-retranscribe');
+  if (btnStart) {
+    btnStart.style.display = 'none';
+    btnStart.disabled = false;
+    btnStart.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> <span>Start Transcription</span>`;
+  }
+  if (btnRetranscribe) {
+    btnRetranscribe.style.display = 'inline-flex';
+    btnRetranscribe.disabled = false;
+  }
 
   box.innerHTML = transcript.segments.slice(0, 150).map(s => {
     const timeStr = formatShortTime(s.start_ms);
@@ -1633,6 +1712,8 @@ function renderTranscriptBox(transcript) {
 async function fetchAndDisplayChunk(chunkIdx) {
   if (!state.currentTranscript) return;
   const genre = document.getElementById('genre-select').value;
+  const customGenreEl = document.getElementById('custom-genre-input');
+  const customStyle = customGenreEl ? customGenreEl.value.trim() : '';
   const clipCount = parseInt(document.getElementById('setting-clip-count').value, 10) || 10;
   const minDur = parseInt(document.getElementById('setting-min-dur').value, 10) || 15;
   const maxDur = parseInt(document.getElementById('setting-max-dur').value, 10) || 60;
@@ -1641,6 +1722,7 @@ async function fetchAndDisplayChunk(chunkIdx) {
     const packetRes = await window.api.getManualHandoffPacket({
       transcript: state.currentTranscript,
       genre: genre,
+      custom_style: customStyle,
       clip_count: clipCount,
       min_duration_sec: minDur,
       max_duration_sec: maxDur,
@@ -2068,6 +2150,12 @@ function applySubtitlePresetStyle() {
                      (settingsSizeSelect && parseInt(settingsSizeSelect.value, 10)) ||
                      state.currentProject?.settings?.subtitle_style?.font_size ||
                      preset.font_size || 28;
+
+  document.documentElement.style.setProperty('--sub-font-size', `${chosenSize}px`);
+
+  if (subtitleText) {
+    subtitleText.style.fontSize = `${chosenSize}px`;
+  }
 
   if (subtitleOverlay) {
     subtitleOverlay.style.fontFamily = preset.font_family || 'Arial, sans-serif';
@@ -2519,9 +2607,11 @@ async function loadProjectById(id) {
       if (thumbPreviewPlayer) thumbPreviewPlayer.src = localUrl;
     }
 
-    if (state.currentTranscript) {
+    if (state.currentTranscript && state.currentTranscript.segments && state.currentTranscript.segments.length > 0) {
       renderTranscriptBox(state.currentTranscript);
       await fetchAndDisplayChunk(0);
+    } else {
+      resetTranscriptBoxToPrompt();
     }
 
     renderClipsDeck();

@@ -259,14 +259,30 @@
               <div class="gen-section-box">
                 <div class="gen-section-header">
                   <span class="gen-section-title">Transcript</span>
-                  <button class="btn-link" id="btn-retranscribe" title="Retranscribe speech">Retranscribe</button>
+                  <div class="gen-transcript-header-actions" style="display: flex; gap: 8px; align-items: center;">
+                    <button class="btn btn-sm btn-primary" id="btn-start-transcription" title="Start speech transcription">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                      </svg>
+                      <span>Start Transcription</span>
+                    </button>
+                    <button class="btn-link" id="btn-retranscribe" title="Retranscribe speech" style="display: none;">Retranscribe</button>
+                  </div>
                 </div>
                 <div class="gen-transcript-preview" id="gen-transcript-box">
-                  <p class="transcript-placeholder-text">Audio transcription with timestamps will appear here once video is loaded...</p>
+                  <div class="transcript-placeholder-container" id="transcript-placeholder-container">
+                    <p class="transcript-placeholder-text">Audio transcription with timestamps will appear here once started.</p>
+                    <button class="btn btn-primary" id="btn-start-transcribe-big" style="margin-top: 10px;">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                      </svg>
+                      <span>Start Transcription</span>
+                    </button>
+                  </div>
                 </div>
                 <div class="gen-transcript-status-bar" id="gen-transcript-status-bar">
                   <span class="status-indicator-dot" id="transcript-status-dot"></span>
-                  <span id="gen-transcript-status-text">No transcript loaded</span>
+                  <span id="gen-transcript-status-text">Video ready • Click "Start Transcription" to begin</span>
                 </div>
               </div>
             </div>
@@ -304,6 +320,12 @@
                   <option value="podcast">Podcast Interview</option>
                   <option value="serious">News & Analysis</option>
                 </select>
+              </div>
+
+              <!-- Custom Style / Editorial Focus Input -->
+              <div class="setting-item" style="margin-top: 6px;">
+                <label class="form-label-sm" for="custom-genre-input">Custom Style / Genre Focus (Optional):</label>
+                <input type="text" id="custom-genre-input" class="app-input" style="width: 100%; font-size: 12px; padding: 7px 10px;" placeholder="e.g. Punchy fast-paced hooks, deep tech analysis...">
               </div>
 
               <!-- Zero Cost Info Callout -->
@@ -504,9 +526,9 @@
               <!-- Deck Footer with Subtitle Preset Quick Switcher -->
               <div class="deck-footer-bar">
                 <div class="export-options-deck">
-                  <div class="export-options-row">
-                    <span class="option-label">Subtitles:</span>
-                    <select id="preset-select" class="select-custom select-sm" title="Subtitle Style Preset">
+                  <div class="export-options-row export-options-row-top">
+                    <span class="option-label" style="min-width: 55px;">Subtitles:</span>
+                    <select id="preset-select" class="select-custom select-sm" style="flex: 1; min-width: 0;" title="Subtitle Style Preset">
                       <option value="tiktok_pop">TikTok / Reels Pop</option>
                       <option value="karaoke_vibrant">Karaoke Dynamic Glow</option>
                       <option value="bold_yellow">Bold Yellow High-Retention</option>
@@ -519,18 +541,22 @@
                       <option value="pastel_dream">Pastel Dream</option>
                       <option value="classic_cinema">Cinematic Documentary</option>
                     </select>
-                    <select id="subtitle-size-select" class="select-custom select-sm" title="Subtitle Font Size">
+                    <select id="subtitle-size-select" class="select-custom select-sm" style="width: 110px; flex-shrink: 0;" title="Subtitle Font Size">
                       <option value="18">Small (18px)</option>
                       <option value="24">Medium (24px)</option>
                       <option value="28" selected>Large (28px)</option>
                       <option value="34">Extra Large (34px)</option>
                       <option value="42">Huge (42px)</option>
                     </select>
+                  </div>
+                  <div class="export-options-row-bottom">
                     <label class="checkbox-container-sm" title="Burn-in subtitles directly onto exported video pixels">
-                      <input type="checkbox" id="check-burn-in" checked> Burn-in
+                      <input type="checkbox" id="check-burn-in" checked>
+                      <span>Burn-in Subtitles</span>
                     </label>
                     <label class="checkbox-container-sm" title="Export standalone .SRT subtitle file">
-                      <input type="checkbox" id="check-export-srt" checked> .SRT
+                      <input type="checkbox" id="check-export-srt" checked>
+                      <span>Export .SRT</span>
                     </label>
                   </div>
                 </div>

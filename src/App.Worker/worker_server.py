@@ -316,6 +316,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     return self._send_error("transcript is required", 400, "ERR_TRANS_MISSING")
 
                 single_prompt = body.get("single_prompt", True)
+                custom_style = body.get("custom_style")
                 transcript = TranscriptData.model_validate(raw_transcript)
                 packet = create_manual_handoff_packet(
                     transcript=transcript,
@@ -324,7 +325,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     min_duration_sec=min_dur,
                     max_duration_sec=max_dur,
                     chunk_index=chunk_index,
-                    single_prompt=single_prompt
+                    single_prompt=single_prompt,
+                    custom_style=custom_style
                 )
                 self._send_json({"packet": packet, "success": True})
 
