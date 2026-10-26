@@ -249,33 +249,170 @@ function renderGeneratorSubviews() {
   updateExportCounts();
 }
 
-// Preferences Persistence
-function savePreferences() {
+// Preferences & Unified Settings Persistence
+async function saveAllPreferences() {
+  const btnTop = document.getElementById('btn-save-all-settings-top');
+  const btnBottom = document.getElementById('btn-save-all-settings-bottom');
+  const btnGen = document.getElementById('btn-save-settings');
+  const statusText = document.getElementById('settings-save-status-text');
+
+  // Gather values across all tabs
+  const clipCountEl = document.getElementById('setting-clip-count');
+  const minDurEl = document.getElementById('setting-min-dur');
+  const maxDurEl = document.getElementById('setting-max-dur');
+  const gpuEl = document.getElementById('setting-gpu');
+  const themeEl = document.getElementById('setting-theme');
+  const trayToggleEl = document.getElementById('toggle-tray');
+  const updatesToggleEl = document.getElementById('toggle-updates');
+  const notifToggleEl = document.getElementById('toggle-notifications');
+
+  const whisperModelEl = document.getElementById('setting-whisper-model');
+  const defaultGenreEl = document.getElementById('setting-default-genre');
+
+  const apiProviderEl = document.getElementById('api-provider-select');
+  const apiKeyEl = document.getElementById('api-key-input');
+
+  const ffmpegDirEl = document.getElementById('display-ffmpeg-dir');
+  const whisperDirEl = document.getElementById('display-whisper-dir');
+  const exportDirEl = document.getElementById('display-storage-export-dir') || document.getElementById('export-path-label');
+
+  const subtitlePresetEl = document.getElementById('settings-preset-select');
+  const burnInEl = document.getElementById('settings-check-burn-in');
+  const exportSrtEl = document.getElementById('settings-check-export-srt');
+
+  const rawFf = ffmpegDirEl ? ffmpegDirEl.textContent.trim() : '';
+  const rawWh = whisperDirEl ? whisperDirEl.textContent.trim() : '';
+  const cleanFf = (rawFf !== 'Checking...' && !rawFf.includes('Not configured')) ? rawFf : '';
+  const cleanWh = (rawWh !== 'Checking...' && !rawWh.includes('Default Hugging Face')) ? rawWh : '';
+  const cleanExp = (exportDirEl && exportDirEl.textContent.trim()) ? exportDirEl.textContent.trim() : (state.exportDir || 'exports/');
+
   const prefs = {
-    clip_count: parseInt(document.getElementById('setting-clip-count').value, 10) || 10,
-    min_dur: parseInt(document.getElementById('setting-min-dur').value, 10) || 15,
-    max_dur: parseInt(document.getElementById('setting-max-dur').value, 10) || 60,
-    gpu: document.getElementById('setting-gpu').value || 'auto',
-    whisper_model: document.getElementById('setting-whisper-model').value || 'base.en',
-    theme: document.getElementById('setting-theme').value || 'dark'
+    clip_count: clipCountEl ? parseInt(clipCountEl.value, 10) || 10 : 10,
+    min_dur: minDurEl ? parseInt(minDurEl.value, 10) || 15 : 15,
+    max_dur: maxDurEl ? parseInt(maxDurEl.value, 10) || 60 : 60,
+    gpu: gpuEl ? gpuEl.value : 'auto',
+    theme: themeEl ? themeEl.value : 'dark',
+    toggle_tray: trayToggleEl ? trayToggleEl.checked : true,
+    toggle_updates: updatesToggleEl ? updatesToggleEl.checked : true,
+    toggle_notifications: notifToggleEl ? notifToggleEl.checked : true,
+
+    whisper_model: whisperModelEl ? whisperModelEl.value : 'base.en',
+    default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
+
+    api_provider: apiProviderEl ? apiProviderEl.value : 'openai',
+    api_key: apiKeyEl ? apiKeyEl.value.trim() : '',
+
+    ffmpeg_dir: cleanFf,
+    whisper_models_dir: cleanWh,
+    export_dir: cleanExp,
+
+    subtitle_preset: subtitlePresetEl ? subtitlePresetEl.value : 'tiktok_pop',
+    burn_in: burnInEl ? burnInEl.checked : true,
+    export_srt: exportSrtEl ? exportSrtEl.checked : true
   };
+
+  [btnTop, btnBottom, btnGen].forEach(b => {
+    if (b) {
+      b.disabled = true;
+      b.innerHTML = '<span>⏳</span> <span>Saving All Settings...</span>';
+    }
+  });
 
   try {
     localStorage.setItem('clipxton_preferences', JSON.stringify(prefs));
+    state.exportDir = cleanExp;
+
+    // Persist API key if provided
+    if (prefs.api_key && window.api && window.api.saveApiKey) {
+      try {
+        await window.api.saveApiKey({ provider: prefs.api_provider, key: prefs.api_key });
+      } catch (e) {}
+    }
+
+    // Persist Storage Paths to Worker
+    if (window.api && window.api.setToolsPaths) {
+      await window.api.setToolsPaths({
+        ffmpeg_dir: prefs.ffmpeg_dir,
+        whisper_models_dir: prefs.whisper_models_dir
+      });
+    }
+
+    // Sync active project if loaded
+    if (state.currentProject && state.currentProject.settings) {
+      state.currentProject.settings.clip_count = prefs.clip_count;
+      state.currentProject.settings.min_duration_sec = prefs.min_dur;
+      state.currentProject.settings.max_duration_sec = prefs.max_dur;
+      state.currentProject.settings.gpu_acceleration = prefs.gpu;
+      state.currentProject.settings.export_dir = prefs.export_dir;
+      if (state.currentProject.settings.subtitle_style) {
+        state.currentProject.settings.subtitle_style.preset = prefs.subtitle_preset;
+      }
+      debouncedSaveProject();
+    }
+
+    if (statusText) {
+      statusText.textContent = `All settings saved at ${new Date().toLocaleTimeString()} ✓`;
+      statusText.style.color = 'var(--success)';
+    }
+
+    showToast('All settings and storage paths saved successfully!', 'success');
+    log('info', `Saved all preferences: Model=${prefs.whisper_model}, GPU=${prefs.gpu}, Export=${prefs.export_dir}`);
+
+    await refreshToolsStatus();
   } catch (err) {
-    console.warn('Failed to save to localStorage:', err);
+    showToast(`Error saving settings: ${err.message}`, 'error');
+    if (statusText) {
+      statusText.textContent = `Save error: ${err.message}`;
+      statusText.style.color = 'var(--danger)';
+    }
+  } finally {
+    [btnTop, btnBottom, btnGen].forEach(b => {
+      if (b) {
+        b.disabled = false;
+        b.innerHTML = '<span class="btn-save-icon">💾</span> <span>Save All Settings</span>';
+      }
+    });
   }
+}
 
-  if (state.currentProject && state.currentProject.settings) {
-    state.currentProject.settings.clip_count = prefs.clip_count;
-    state.currentProject.settings.min_duration_sec = prefs.min_dur;
-    state.currentProject.settings.max_duration_sec = prefs.max_dur;
-    state.currentProject.settings.gpu_acceleration = prefs.gpu;
-    debouncedSaveProject();
+// Backwards compatibility alias
+const savePreferences = saveAllPreferences;
+
+function resetAllPreferences() {
+  if (confirm('Are you sure you want to reset all preferences and storage paths to their defaults?')) {
+    localStorage.removeItem('clipxton_preferences');
+    state.exportDir = 'exports/';
+
+    if (document.getElementById('setting-clip-count')) document.getElementById('setting-clip-count').value = '10';
+    if (document.getElementById('setting-min-dur')) document.getElementById('setting-min-dur').value = '15';
+    if (document.getElementById('setting-max-dur')) document.getElementById('setting-max-dur').value = '60';
+    if (document.getElementById('setting-gpu')) document.getElementById('setting-gpu').value = 'auto';
+    if (document.getElementById('setting-theme')) document.getElementById('setting-theme').value = 'dark';
+    if (document.getElementById('toggle-tray')) document.getElementById('toggle-tray').checked = true;
+    if (document.getElementById('toggle-updates')) document.getElementById('toggle-updates').checked = true;
+    if (document.getElementById('toggle-notifications')) document.getElementById('toggle-notifications').checked = true;
+    if (document.getElementById('setting-default-genre')) document.getElementById('setting-default-genre').value = 'general';
+    if (document.getElementById('api-provider-select')) document.getElementById('api-provider-select').value = 'openai';
+    if (document.getElementById('api-key-input')) document.getElementById('api-key-input').value = '';
+    if (document.getElementById('settings-preset-select')) document.getElementById('settings-preset-select').value = 'tiktok_pop';
+    if (document.getElementById('settings-check-burn-in')) document.getElementById('settings-check-burn-in').checked = true;
+    if (document.getElementById('settings-check-export-srt')) document.getElementById('settings-check-export-srt').checked = true;
+    if (document.getElementById('export-path-label')) document.getElementById('export-path-label').textContent = 'exports/';
+    if (document.getElementById('display-storage-export-dir')) document.getElementById('display-storage-export-dir').textContent = 'exports/';
+
+    if (window.api && window.api.setToolsPaths) {
+      window.api.setToolsPaths({ ffmpeg_dir: '', whisper_models_dir: '' }).then(() => {
+        refreshToolsStatus();
+      });
+    }
+
+    showToast('Reset all preferences to default values.', 'info');
+    const statusText = document.getElementById('settings-save-status-text');
+    if (statusText) {
+      statusText.textContent = 'Reset to factory defaults ✓';
+      statusText.style.color = 'var(--text-dim)';
+    }
   }
-
-  showToast('Preferences saved successfully!', 'success');
-  log('info', `Saved preferences: Model=${prefs.whisper_model}, GPU=${prefs.gpu}, Clips=${prefs.clip_count}`);
 }
 
 function loadPreferences() {
@@ -283,6 +420,8 @@ function loadPreferences() {
     const raw = localStorage.getItem('clipxton_preferences');
     if (!raw) return;
     const prefs = JSON.parse(raw);
+
+    // General
     if (prefs.clip_count && document.getElementById('setting-clip-count')) {
       document.getElementById('setting-clip-count').value = prefs.clip_count;
     }
@@ -295,12 +434,55 @@ function loadPreferences() {
     if (prefs.gpu && document.getElementById('setting-gpu')) {
       document.getElementById('setting-gpu').value = prefs.gpu;
     }
+    if (prefs.theme && document.getElementById('setting-theme')) {
+      document.getElementById('setting-theme').value = prefs.theme;
+    }
+    if (typeof prefs.toggle_tray === 'boolean' && document.getElementById('toggle-tray')) {
+      document.getElementById('toggle-tray').checked = prefs.toggle_tray;
+    }
+    if (typeof prefs.toggle_updates === 'boolean' && document.getElementById('toggle-updates')) {
+      document.getElementById('toggle-updates').checked = prefs.toggle_updates;
+    }
+    if (typeof prefs.toggle_notifications === 'boolean' && document.getElementById('toggle-notifications')) {
+      document.getElementById('toggle-notifications').checked = prefs.toggle_notifications;
+    }
+
+    // Clip Settings
     if (prefs.whisper_model) {
       state.preferredWhisperModel = prefs.whisper_model;
       const modelSelect = document.getElementById('setting-whisper-model');
       if (modelSelect && modelSelect.options.length > 0 && Array.from(modelSelect.options).some(o => o.value === prefs.whisper_model)) {
         modelSelect.value = prefs.whisper_model;
       }
+    }
+    if (prefs.default_genre && document.getElementById('setting-default-genre')) {
+      document.getElementById('setting-default-genre').value = prefs.default_genre;
+    }
+
+    // AI Providers
+    if (prefs.api_provider && document.getElementById('api-provider-select')) {
+      document.getElementById('api-provider-select').value = prefs.api_provider;
+    }
+    if (prefs.api_key && document.getElementById('api-key-input')) {
+      document.getElementById('api-key-input').value = prefs.api_key;
+    }
+
+    // Output & Subtitles
+    if (prefs.subtitle_preset && document.getElementById('settings-preset-select')) {
+      document.getElementById('settings-preset-select').value = prefs.subtitle_preset;
+    }
+    if (typeof prefs.burn_in === 'boolean' && document.getElementById('settings-check-burn-in')) {
+      document.getElementById('settings-check-burn-in').checked = prefs.burn_in;
+    }
+    if (typeof prefs.export_srt === 'boolean' && document.getElementById('settings-check-export-srt')) {
+      document.getElementById('settings-check-export-srt').checked = prefs.export_srt;
+    }
+    if (prefs.export_dir) {
+      state.exportDir = prefs.export_dir;
+      const exportLbl = document.getElementById('export-path-label');
+      if (exportLbl) exportLbl.textContent = prefs.export_dir;
+      const storageExportLbl = document.getElementById('display-storage-export-dir');
+      if (storageExportLbl) storageExportLbl.textContent = prefs.export_dir;
     }
   } catch (err) {
     log('warn', `Failed to load preferences: ${err.message}`);
@@ -555,11 +737,24 @@ function setupEventListeners() {
     }
   });
 
-  // Settings Save
+  // Settings Save (Global Save All Settings & Tab Save)
   const btnSaveSettings = document.getElementById('btn-save-settings');
-  if (btnSaveSettings) {
-    btnSaveSettings.addEventListener('click', savePreferences);
-  }
+  if (btnSaveSettings) btnSaveSettings.addEventListener('click', saveAllPreferences);
+
+  const btnSaveTop = document.getElementById('btn-save-all-settings-top');
+  if (btnSaveTop) btnSaveTop.addEventListener('click', saveAllPreferences);
+
+  const btnSaveBottom = document.getElementById('btn-save-all-settings-bottom');
+  if (btnSaveBottom) btnSaveBottom.addEventListener('click', saveAllPreferences);
+
+  const btnResetAll = document.getElementById('btn-reset-all-settings');
+  if (btnResetAll) btnResetAll.addEventListener('click', resetAllPreferences);
+
+  const btnBrowseStorageExport = document.getElementById('btn-browse-storage-export-dir');
+  if (btnBrowseStorageExport) btnBrowseStorageExport.addEventListener('click', handleChangeExportDir);
+
+  const btnResetStorageExport = document.getElementById('btn-reset-storage-export-dir');
+  if (btnResetStorageExport) btnResetStorageExport.addEventListener('click', handleResetExportDir);
 
   // Play/Pause transport controls
   const btnPlayPause = document.getElementById('btn-play-pause');
@@ -1775,9 +1970,35 @@ async function handleChangeExportDir() {
   const dir = await window.api.selectOutputDirectory();
   if (dir) {
     state.exportDir = dir;
-    document.getElementById('export-path-label').textContent = dir;
-    showToast(`Output folder set to: ${dir}`, 'info');
+    const el1 = document.getElementById('export-path-label');
+    if (el1) el1.textContent = dir;
+    const el2 = document.getElementById('display-storage-export-dir');
+    if (el2) el2.textContent = dir;
+    showToast(`Export destination set to: ${dir}`, 'success');
+
+    try {
+      const raw = localStorage.getItem('clipxton_preferences');
+      const prefs = raw ? JSON.parse(raw) : {};
+      prefs.export_dir = dir;
+      localStorage.setItem('clipxton_preferences', JSON.stringify(prefs));
+    } catch (e) {}
   }
+}
+
+function handleResetExportDir() {
+  state.exportDir = 'exports/';
+  const el1 = document.getElementById('export-path-label');
+  if (el1) el1.textContent = 'exports/';
+  const el2 = document.getElementById('display-storage-export-dir');
+  if (el2) el2.textContent = 'exports/';
+  showToast('Reset export destination to default: exports/', 'info');
+
+  try {
+    const raw = localStorage.getItem('clipxton_preferences');
+    const prefs = raw ? JSON.parse(raw) : {};
+    prefs.export_dir = 'exports/';
+    localStorage.setItem('clipxton_preferences', JSON.stringify(prefs));
+  } catch (e) {}
 }
 
 // ==================== HISTORY RECORDER ====================
@@ -2010,10 +2231,36 @@ async function refreshToolsStatus() {
     currentToolsData = tools;
 
     const ffPathEl = document.getElementById('display-ffmpeg-dir');
-    if (ffPathEl) ffPathEl.textContent = tools.ffmpeg.directory || 'Not configured (using system PATH)';
+    const activeFfDir = (tools.ffmpeg && (tools.ffmpeg.directory || tools.ffmpeg.configured_dir)) || 'Not configured (using system PATH)';
+    if (ffPathEl) ffPathEl.textContent = activeFfDir;
 
     const whPathEl = document.getElementById('display-whisper-dir');
-    if (whPathEl) whPathEl.textContent = tools.whisper.storage_dir || 'Default Hugging Face Cache';
+    const activeWhDir = (tools.whisper && tools.whisper.storage_dir) || 'Default Hugging Face Cache';
+    if (whPathEl) whPathEl.textContent = activeWhDir;
+
+    const storageExportEl = document.getElementById('display-storage-export-dir');
+    if (storageExportEl) storageExportEl.textContent = state.exportDir || 'exports/';
+
+    const ffTag = document.getElementById('ffmpeg-storage-status-tag');
+    if (ffTag && tools.ffmpeg) {
+      if (tools.ffmpeg.installed) {
+        ffTag.textContent = 'Installed ✓';
+        ffTag.style.background = 'rgba(16, 185, 129, 0.15)';
+        ffTag.style.color = 'var(--success)';
+      } else {
+        ffTag.textContent = 'Missing ✕';
+        ffTag.style.background = 'rgba(239, 68, 68, 0.15)';
+        ffTag.style.color = 'var(--danger)';
+      }
+    }
+
+    const whTag = document.getElementById('whisper-storage-status-tag');
+    if (whTag && tools.whisper) {
+      const installedCount = (tools.whisper.models || []).filter(m => m.installed).length;
+      whTag.textContent = `${installedCount} Model${installedCount === 1 ? '' : 's'} Ready ✓`;
+      whTag.style.background = 'rgba(99, 102, 241, 0.15)';
+      whTag.style.color = '#a5b4fc';
+    }
 
     const ffBadge = document.getElementById('ffmpeg-status-badge');
     const ffInfo = document.getElementById('ffmpeg-info-text');
@@ -2263,6 +2510,9 @@ async function handleDownloadWhisperModel(modelId) {
 async function handleBrowseFFmpegDir() {
   const dir = await window.api.selectDirectoryWithTitle('Select Folder for FFmpeg Binaries (ffmpeg.exe, ffprobe.exe)');
   if (dir) {
+    const ffPathEl = document.getElementById('display-ffmpeg-dir');
+    if (ffPathEl) ffPathEl.textContent = dir;
+    showToast(`Configuring FFmpeg in: ${dir}...`, 'info');
     await window.api.setToolsPaths({ ffmpeg_dir: dir });
     showToast(`FFmpeg directory updated to: ${dir}`, 'success');
     await refreshToolsStatus();
@@ -2278,6 +2528,9 @@ async function handleResetFFmpegDir() {
 async function handleBrowseWhisperDir() {
   const dir = await window.api.selectDirectoryWithTitle('Select Storage Folder for Whisper Models');
   if (dir) {
+    const whPathEl = document.getElementById('display-whisper-dir');
+    if (whPathEl) whPathEl.textContent = dir;
+    showToast(`Updating Whisper models storage to: ${dir}...`, 'info');
     await window.api.setToolsPaths({ whisper_models_dir: dir });
     showToast(`Whisper models storage updated to: ${dir}`, 'success');
     await refreshToolsStatus();

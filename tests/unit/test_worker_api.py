@@ -164,3 +164,24 @@ def test_api_tools_status_and_paths(server_port):
     dl_easy_data, easy_status = http_get(server_port, "/api/tools/easy-setup/status")
     assert easy_status == 200
     assert "status" in dl_easy_data
+
+def test_api_tools_set_custom_paths(server_port, tmp_path):
+    custom_ff = str(tmp_path / "worker_test_ffmpeg")
+    custom_wh = str(tmp_path / "worker_test_whisper")
+
+    post_data, post_status = http_post(server_port, "/api/tools/set-paths", {
+        "ffmpeg_dir": custom_ff,
+        "whisper_models_dir": custom_wh
+    })
+    assert post_status == 200
+    assert post_data["success"] is True
+    assert post_data["tools"]["ffmpeg"]["directory"] == custom_ff
+    assert post_data["tools"]["ffmpeg"]["installed"] is True
+    assert post_data["tools"]["whisper"]["storage_dir"] == custom_wh
+
+    # Reset
+    reset_data, _ = http_post(server_port, "/api/tools/set-paths", {
+        "ffmpeg_dir": "",
+        "whisper_models_dir": ""
+    })
+    assert reset_data["tools"]["ffmpeg"]["is_custom"] is False

@@ -593,6 +593,20 @@
         <section class="view-panel" id="view-settings">
           <div class="settings-page-container">
             <!-- Settings Sub-Navigation Tabs -->
+                        <!-- Unified Settings Header with Global Save Button -->
+            <div class="settings-header-banner">
+              <div class="settings-header-info">
+                <h2 class="settings-main-title">Settings & Preferences</h2>
+                <p class="settings-main-desc">Manage system parameters, AI models, storage locations, and export formats.</p>
+              </div>
+              <div class="settings-header-save-wrap">
+                <button type="button" class="btn btn-primary btn-save-all-settings" id="btn-save-all-settings-top">
+                  <span class="btn-save-icon">💾</span>
+                  <span>Save All Settings</span>
+                </button>
+              </div>
+            </div>
+
             <div class="settings-nav-tabs">
               <button class="settings-tab-btn active" data-tab="tab-content-general">General</button>
               <button class="settings-tab-btn" data-tab="tab-content-clips">Clip Settings</button>
@@ -891,9 +905,10 @@
                 <div class="storage-row-modern">
                   <div class="storage-header">
                     <strong>FFmpeg Binaries Directory:</strong>
-                    <div style="display: flex; gap: 6px;">
-                      <button class="btn btn-xs btn-outline" id="btn-browse-ffmpeg-dir">📂 Change</button>
-                      <button class="btn btn-xs btn-outline" id="btn-reset-ffmpeg-dir">↺ Default</button>
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                      <span id="ffmpeg-storage-status-tag" class="storage-status-tag">Checking...</span>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-browse-ffmpeg-dir">📂 Change</button>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-reset-ffmpeg-dir">↺ Default</button>
                     </div>
                   </div>
                   <div class="storage-path-box">
@@ -905,15 +920,32 @@
                 <div class="storage-row-modern" style="margin-top: 14px;">
                   <div class="storage-header">
                     <strong>Whisper Models Cache Directory:</strong>
-                    <div style="display: flex; gap: 6px;">
-                      <button class="btn btn-xs btn-outline" id="btn-browse-whisper-dir">📂 Change</button>
-                      <button class="btn btn-xs btn-outline" id="btn-reset-whisper-dir">↺ Default Cache</button>
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                      <span id="whisper-storage-status-tag" class="storage-status-tag">Checking...</span>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-browse-whisper-dir">📂 Change</button>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-reset-whisper-dir">↺ Default Cache</button>
                     </div>
                   </div>
                   <div class="storage-path-box">
                     <span class="storage-path-text" id="display-whisper-dir">Checking...</span>
                   </div>
                   <span class="setting-help-text">Select any drive or SSD to store speech models without filling your primary C: drive.</span>
+                </div>
+
+                <!-- Video Clips Export Path Row -->
+                <div class="storage-row-modern" style="margin-top: 14px;">
+                  <div class="storage-header">
+                    <strong>Video Clips Export Destination:</strong>
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                      <span id="export-storage-status-tag" class="storage-status-tag">Writable ✓</span>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-browse-storage-export-dir">📂 Change</button>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-reset-storage-export-dir">↺ Default (exports/)</button>
+                    </div>
+                  </div>
+                  <div class="storage-path-box">
+                    <span class="storage-path-text" id="display-storage-export-dir">exports/</span>
+                  </div>
+                  <span class="setting-help-text">Default folder where finished MP4 clips and subtitle files are written.</span>
                 </div>
               </div>
             </div>
@@ -1094,6 +1126,21 @@
               </div>
             </div>
 
+
+            <!-- Unified Settings Sticky Footer with Global Save Button -->
+            <div class="settings-footer-banner">
+              <div class="settings-footer-status">
+                <span class="status-indicator-dot online" id="settings-status-dot"></span>
+                <span id="settings-save-status-text">All preferences up to date</span>
+              </div>
+              <div class="settings-footer-actions">
+                <button type="button" class="btn btn-outline" id="btn-reset-all-settings">↺ Reset to Defaults</button>
+                <button type="button" class="btn btn-primary btn-save-all-settings" id="btn-save-all-settings-bottom">
+                  <span class="btn-save-icon">💾</span>
+                  <span>Save All Settings</span>
+                </button>
+              </div>
+            </div>
           </div>
         </section>
 
