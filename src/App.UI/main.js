@@ -435,6 +435,7 @@ ipcMain.handle('worker:transcribe', (_, opts) => {
   return executeWorkerRequest('/api/transcribe', 'POST', opts, LONG_JOB_TIMEOUT_MS);
 });
 ipcMain.handle('worker:transcribeStatus', () => executeWorkerRequest('/api/transcribe/status'));
+ipcMain.handle('worker:cancelTranscription', () => executeWorkerRequest('/api/transcribe/cancel', 'POST'));
 ipcMain.handle('worker:toolsStatus', () => executeWorkerRequest('/api/tools/status'));
 ipcMain.handle('worker:toolsSetPaths', (_, paths) => executeWorkerRequest('/api/tools/set-paths', 'POST', paths));
 ipcMain.handle('worker:downloadModel', (_, opts) => executeWorkerRequest('/api/tools/download-model', 'POST', opts));
@@ -458,6 +459,7 @@ ipcMain.handle('worker:exportClip', (_, opts) => {
   }
   return executeWorkerRequest('/api/export', 'POST', opts, LONG_JOB_TIMEOUT_MS);
 });
+ipcMain.handle('worker:cancelExport', () => executeWorkerRequest('/api/export/cancel', 'POST'));
 ipcMain.handle('worker:saveProject', (_, data) => executeWorkerRequest('/api/projects/save', 'POST', data));
 ipcMain.handle('worker:loadProject', (_, projectId) => executeWorkerRequest('/api/projects/load', 'POST', { project_id: projectId }));
 ipcMain.handle('worker:listProjects', () => executeWorkerRequest('/api/projects/list'));

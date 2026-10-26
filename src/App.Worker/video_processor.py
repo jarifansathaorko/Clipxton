@@ -10,7 +10,33 @@ import subprocess
 import re
 import math
 import json
+import threading
 from typing import Optional, Callable, Dict, Any, List
+
+_active_export_proc = None
+_export_cancelled = False
+_export_lock = threading.Lock()
+
+def cancel_export():
+    global _active_export_proc, _export_cancelled
+    with _export_lock:
+        _export_cancelled = True
+        if _active_export_proc and _active_export_proc.poll() is None:
+            try:
+                _active_export_proc.terminate()
+                _active_export_proc.kill()
+            except Exception:
+                pass
+
+def is_export_cancelled() -> bool:
+    with _export_lock:
+        return _export_cancelled
+
+def reset_export_cancellation():
+    global _export_cancelled, _active_export_proc
+    with _export_lock:
+        _export_cancelled = False
+        _active_export_proc = None
 
 worker_dir = os.path.dirname(__file__)
 if worker_dir not in sys.path:
@@ -757,8 +783,9 @@ def export_clip(
         startupinfo = subprocess.STARTUPINFO()
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 
+    reset_export_cancellation()
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             cmd,
             cwd=output_dir,
             stdout=subprocess.PIPE,
@@ -766,12 +793,21 @@ def export_clip(
             text=True,
             encoding="utf-8",
             errors="replace",
-            startupinfo=startupinfo,
-            check=False
+            startupinfo=startupinfo
         )
+        with _export_lock:
+            _active_export_proc = proc
+        stdout, stderr = proc.communicate()
+        with _export_lock:
+            _active_export_proc = None
+
+        if is_export_cancelled():
+            raise RuntimeError("Export cancelled by user.")
 
         # Fallback to CPU if hardware encoder fails
         if proc.returncode != 0 and encoder != "libx264":
+            if is_export_cancelled():
+                raise RuntimeError("Export cancelled by user.")
             if progress_callback:
                 progress_callback(30.0, f"{encoder} failed, falling back to CPU encoder (libx264)...")
             cmd_fallback = [
@@ -791,7 +827,7 @@ def export_clip(
                 "-movflags", "+faststart",
                 output_filename
             ]
-            proc = subprocess.run(
+            fallback_proc = subprocess.Popen(
                 cmd_fallback,
                 cwd=output_dir,
                 stdout=subprocess.PIPE,
@@ -799,9 +835,17 @@ def export_clip(
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                startupinfo=startupinfo,
-                check=False
+                startupinfo=startupinfo
             )
+            with _export_lock:
+                _active_export_proc = fallback_proc
+            stdout, stderr = fallback_proc.communicate()
+            with _export_lock:
+                _active_export_proc = None
+
+            if is_export_cancelled():
+                raise RuntimeError("Export cancelled by user.")
+            proc = fallback_proc
     finally:
         # Guarantee cleanup of temporary subtitle file in all exit paths
         if ass_filename:

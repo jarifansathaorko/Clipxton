@@ -602,3 +602,31 @@ test('15. Reel Caption Chunking Contracts — Max 2-3 Words Display', () => {
         }
     }
 });
+
+test('16. Bottom Bar Live Progress & Interactive Cancel Button Contracts', () => {
+    // 1. HTML contains the global cancel button
+    assert(html.includes('id="btn-global-cancel"'), 'Missing id="btn-global-cancel" in HTML');
+
+    // 2. CSS contains styling for #btn-global-cancel
+    assert(css.includes('#btn-global-cancel'), 'Missing styling for #btn-global-cancel in CSS');
+
+    // 3. Preload exposes cancel methods
+    const preloadPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'preload.js');
+    const preloadJs = fs.readFileSync(preloadPath, 'utf8');
+    assert(preloadJs.includes('cancelTranscription:'), 'Missing cancelTranscription in preload.js');
+    assert(preloadJs.includes('cancelExport:'), 'Missing cancelExport in preload.js');
+
+    // 4. Main process registers IPC handlers
+    const mainPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'main.js');
+    const mainJs = fs.readFileSync(mainPath, 'utf8');
+    assert(mainJs.includes('worker:cancelTranscription'), 'Missing worker:cancelTranscription in main.js');
+    assert(mainJs.includes('worker:cancelExport'), 'Missing worker:cancelExport in main.js');
+
+    // 5. Renderer wires click listener and cancellation flow
+    assert(js.includes('btnGlobalCancel.addEventListener'), 'btnGlobalCancel must have an event listener attached');
+    assert(js.includes('window.api.cancelTranscription()'), 'Renderer must call window.api.cancelTranscription()');
+    assert(js.includes('window.api.cancelExport()'), 'Renderer must call window.api.cancelExport()');
+
+    // 6. Transcription & export show cancel button in bottom bar
+    assert(js.includes('showCancel: true'), 'Renderer must set showCancel: true during long-running tasks');
+});

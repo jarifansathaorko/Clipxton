@@ -185,3 +185,22 @@ def test_api_tools_set_custom_paths(server_port, tmp_path):
         "whisper_models_dir": ""
     })
     assert reset_data["tools"]["ffmpeg"]["is_custom"] is False
+
+def test_api_cancellation_endpoints(server_port):
+    # Test transcribe cancel endpoint
+    cancel_t, s_t = http_post(server_port, "/api/transcribe/cancel", {})
+    assert s_t == 200
+    assert cancel_t["success"] is True
+    assert cancel_t["cancelled"] is True
+
+    # Test transcribe status reflects cancellation
+    st_data, s_st = http_get(server_port, "/api/transcribe/status")
+    assert s_st == 200
+    assert st_data["status"] == "cancelled"
+
+    # Test export cancel endpoint
+    cancel_e, s_e = http_post(server_port, "/api/export/cancel", {})
+    assert s_e == 200
+    assert cancel_e["success"] is True
+    assert cancel_e["cancelled"] is True
+

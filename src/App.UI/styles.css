@@ -2825,6 +2825,26 @@ input:checked + .slider:before {
   gap: 10px;
 }
 
+#btn-global-cancel {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.12);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 5px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  letter-spacing: 0.3px;
+}
+
+#btn-global-cancel:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(239, 68, 68, 0.8);
+  color: #fca5a5;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.3);
+}
+
 /* ==================== TOAST NOTIFICATIONS ==================== */
 .toast-container {
   position: fixed;
