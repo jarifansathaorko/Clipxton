@@ -422,13 +422,13 @@ def generate_ass_file(
     presets_map = load_caption_presets()
     preset_data = presets_map.get(style_cfg.preset, {})
 
-    raw_font = style_cfg.font_family or preset_data.get("font_family", "Arial")
+    raw_font = style_cfg.font_family if style_cfg.preset == "custom" else (preset_data.get("font_family") or style_cfg.font_family or "Arial")
     # In ASS format, Fontname must be a single font name, never a comma-separated fallback list
     font_family = raw_font.split(",")[0].strip().strip("'\"") if raw_font else "Arial"
     font_size = style_cfg.font_size or preset_data.get("font_size", 28)
-    pri_hex = style_cfg.primary_color or preset_data.get("primary_color", "#FFFFFF")
-    sec_hex = style_cfg.highlight_color or preset_data.get("highlight_color", "#FFE600")
-    stroke_hex = style_cfg.stroke_color or preset_data.get("stroke_color", "#000000")
+    pri_hex = style_cfg.primary_color if style_cfg.preset == "custom" else (preset_data.get("primary_color") or style_cfg.primary_color or "#FFFFFF")
+    sec_hex = style_cfg.highlight_color if style_cfg.preset == "custom" else (preset_data.get("highlight_color") or style_cfg.highlight_color or "#FFE600")
+    stroke_hex = style_cfg.stroke_color if style_cfg.preset == "custom" else (preset_data.get("stroke_color") or style_cfg.stroke_color or "#000000")
     stroke_w = style_cfg.stroke_width if style_cfg.stroke_width is not None else preset_data.get("stroke_width", 4)
     margin_v = style_cfg.margin_bottom if style_cfg.margin_bottom is not None else preset_data.get("margin_bottom", 80)
     pos = style_cfg.position or preset_data.get("position", "bottom")
