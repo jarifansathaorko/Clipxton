@@ -120,6 +120,31 @@ assert(html.includes('id="btn-startup-activate"'), 'index.html must include btn-
 assert(css.includes('.startup-license-overlay'), 'styles.css must style .startup-license-overlay');
 console.log('✓ Offline & Online hybrid licensing and Startup Activation Gate verified');
 
+// 5c. Verify Automatic Updates Contracts (electron-updater & native prompts)
+assert(preloadJs.includes('checkForUpdates'), 'preload.js must expose checkForUpdates');
+assert(preloadJs.includes('downloadUpdate'), 'preload.js must expose downloadUpdate');
+assert(preloadJs.includes('cancelUpdateDownload'), 'preload.js must expose cancelUpdateDownload');
+assert(preloadJs.includes('quitAndInstallUpdate'), 'preload.js must expose quitAndInstallUpdate');
+assert(preloadJs.includes('onUpdateStatus'), 'preload.js must expose onUpdateStatus');
+assert(preloadJs.includes('getAppVersion'), 'preload.js must expose getAppVersion');
+
+assert(html.includes('id="btn-check-updates"'), 'index.html must include btn-check-updates');
+assert(html.includes('id="btn-download-update"'), 'index.html must include btn-download-update');
+assert(html.includes('id="btn-restart-update"'), 'index.html must include btn-restart-update');
+assert(html.includes('id="app-version-badge"'), 'index.html must include app-version-badge');
+assert(html.includes('id="update-progress-container"'), 'index.html must include update-progress-container');
+
+assert(js.includes('initUpdater'), 'renderer.js must implement initUpdater');
+assert(js.includes('renderUpdateStatus'), 'renderer.js must implement renderUpdateStatus');
+
+const mainJsContent = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+assert(mainJsContent.includes('updateManager'), 'main.js must import updateManager');
+assert(mainJsContent.includes('Check for Updates...'), 'main.js must configure Help > Check for Updates menu item');
+
+const updaterModulePath = path.join(__dirname, 'updater', 'updateManager.js');
+assert(fs.existsSync(updaterModulePath), 'updater/updateManager.js module must exist');
+console.log('✓ Automatic Updates UI, IPC bridge, native menu, and manager contracts verified');
+
 // 6. Verify Modern Dark Navy Theme CSS variables
 const requiredCssVars = [
   '--bg-app',

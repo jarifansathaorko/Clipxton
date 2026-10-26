@@ -102,16 +102,25 @@ Write-Host "`n[5/5] Verifying Release Artifacts..." -ForegroundColor Cyan
 
 $artifacts = @()
 
+$packageJsonPath = Join-Path $uiDir 'package.json'
+$packageJson = Get-Content $packageJsonPath -Raw | ConvertFrom-Json
+$appVersion = $packageJson.version
+
 if ($PackOnly) {
     $unpackedExe = Join-Path $distDir 'win-unpacked\Clipxton.exe'
     if (Test-Path $unpackedExe) {
         $artifacts += Get-Item $unpackedExe
     }
 } else {
-    $setupExe = Join-Path $distDir 'Clipxton-1.0.0-Setup.exe'
-    $portableExe = Join-Path $distDir 'Clipxton-1.0.0-Portable.exe'
+    $setupExe = Join-Path $distDir "Clipxton-$appVersion-Setup.exe"
+    $portableExe = Join-Path $distDir "Clipxton-$appVersion-Portable.exe"
     if (Test-Path $setupExe) { $artifacts += Get-Item $setupExe }
     if (Test-Path $portableExe) { $artifacts += Get-Item $portableExe }
+
+    $latestYml = Join-Path $distDir 'latest.yml'
+    if (Test-Path $latestYml) {
+        Write-Host "  Found electron-updater metadata: $latestYml" -ForegroundColor Gray
+    }
 }
 
 Write-Host "`n==========================================================" -ForegroundColor Green

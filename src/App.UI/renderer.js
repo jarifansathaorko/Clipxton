@@ -325,6 +325,7 @@ async function init() {
   applySubtitlePresetStyle();
   updateBottomBar({ title: 'Ready', detail: 'Import a video to get started' });
   loadAndRenderLicense().catch(() => {});
+  initUpdater().catch(() => {});
 
   try {
     const health = await window.api.getWorkerHealth();
@@ -2690,6 +2691,160 @@ async function handleDeactivateLicense() {
     }
   } catch (err) {
     showToast('Failed to deactivate license: ' + err.message, 'error');
+  }
+}
+
+
+// ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
+let currentAppVersion = '1.0.0';
+
+async function initUpdater() {
+  const versionBadge = document.getElementById('app-version-badge');
+  const statusTitle = document.getElementById('update-status-title');
+  const btnCheck = document.getElementById('btn-check-updates');
+  const btnDownload = document.getElementById('btn-download-update');
+  const btnRestart = document.getElementById('btn-restart-update');
+
+  try {
+    if (window.api && window.api.getAppVersion) {
+      currentAppVersion = await window.api.getAppVersion();
+    }
+  } catch (e) {}
+
+  if (versionBadge) versionBadge.textContent = 'v' + currentAppVersion;
+  if (statusTitle) statusTitle.textContent = 'Current Version: v' + currentAppVersion;
+
+  if (btnCheck) {
+    btnCheck.addEventListener('click', async () => {
+      showToast('Checking for updates...', 'info', 3000);
+      try {
+        if (window.api && window.api.checkForUpdates) {
+          const res = await window.api.checkForUpdates(true);
+          if (res && res.error) {
+            showToast('Update check notice: ' + res.error, 'warning', 5000);
+          }
+        }
+      } catch (err) {
+        showToast('Error checking for updates: ' + err.message, 'error', 5000);
+      }
+    });
+  }
+
+  if (btnDownload) {
+    btnDownload.addEventListener('click', async () => {
+      showToast('Starting update download...', 'info', 4000);
+      try {
+        if (window.api && window.api.downloadUpdate) {
+          await window.api.downloadUpdate();
+        }
+      } catch (err) {
+        showToast('Download error: ' + err.message, 'error', 5000);
+      }
+    });
+  }
+
+  if (btnRestart) {
+    btnRestart.addEventListener('click', async () => {
+      try {
+        if (window.api && window.api.quitAndInstallUpdate) {
+          await window.api.quitAndInstallUpdate();
+        }
+      } catch (err) {
+        showToast('Restart error: ' + err.message, 'error', 5000);
+      }
+    });
+  }
+
+  // Listen for main process updater status changes
+  if (window.api && window.api.onUpdateStatus) {
+    window.api.onUpdateStatus((status) => {
+      renderUpdateStatus(status);
+    });
+
+    if (window.api.getUpdateStatus) {
+      window.api.getUpdateStatus().then(status => {
+        if (status) renderUpdateStatus(status);
+      }).catch(() => {});
+    }
+  }
+}
+
+function renderUpdateStatus(status) {
+  if (!status) return;
+  const statusTitle = document.getElementById('update-status-title');
+  const statusDetail = document.getElementById('update-status-detail');
+  const badgeStatus = document.getElementById('update-badge-status');
+  const btnDownload = document.getElementById('btn-download-update');
+  const btnRestart = document.getElementById('btn-restart-update');
+  const progressContainer = document.getElementById('update-progress-container');
+  const progressLabel = document.getElementById('update-progress-label');
+  const progressPct = document.getElementById('update-progress-pct');
+  const progressBar = document.getElementById('update-progress-bar');
+
+  if (status.status === 'checking') {
+    if (statusDetail) statusDetail.textContent = 'Checking for updates...';
+    if (badgeStatus) {
+      badgeStatus.style.display = 'inline-block';
+      badgeStatus.textContent = 'CHECKING';
+      badgeStatus.className = 'score-badge status-badge unlicensed';
+    }
+  } else if (status.status === 'available') {
+    if (statusTitle) statusTitle.textContent = 'Update Available: v' + status.availableVersion;
+    if (statusDetail) statusDetail.textContent = status.isPortable ? 'Portable build: manual download available' : 'Ready to download update package';
+    if (badgeStatus) {
+      badgeStatus.style.display = 'inline-block';
+      badgeStatus.textContent = 'UPDATE AVAILABLE';
+      badgeStatus.className = 'score-badge status-badge active';
+    }
+    if (btnDownload) btnDownload.style.display = status.isPortable ? 'none' : 'inline-block';
+    if (btnRestart) btnRestart.style.display = 'none';
+    if (progressContainer) progressContainer.style.display = 'none';
+  } else if (status.status === 'downloading') {
+    if (statusTitle) statusTitle.textContent = 'Downloading v' + (status.availableVersion || '');
+    const pct = status.downloadProgress ? status.downloadProgress.percent : 0;
+    const mbTrans = status.downloadProgress ? (status.downloadProgress.transferred / (1024 * 1024)).toFixed(1) : '0';
+    const mbTotal = status.downloadProgress ? (status.downloadProgress.total / (1024 * 1024)).toFixed(1) : '0';
+    if (statusDetail) statusDetail.textContent = `${mbTrans} MB / ${mbTotal} MB (${pct}%)`;
+    if (btnDownload) btnDownload.style.display = 'none';
+    if (btnRestart) btnRestart.style.display = 'none';
+    if (progressContainer) {
+      progressContainer.style.display = 'block';
+      if (progressPct) progressPct.textContent = pct + '%';
+      if (progressBar) progressBar.style.width = pct + '%';
+      if (progressLabel) progressLabel.textContent = `Downloading update (${pct}%)...`;
+    }
+  } else if (status.status === 'downloaded') {
+    if (statusTitle) statusTitle.textContent = 'Update Ready: v' + status.availableVersion;
+    if (statusDetail) statusDetail.textContent = 'Package verified with SHA-512 checksum. Ready to restart.';
+    if (badgeStatus) {
+      badgeStatus.style.display = 'inline-block';
+      badgeStatus.textContent = 'READY TO INSTALL';
+      badgeStatus.className = 'score-badge status-badge active';
+    }
+    if (btnDownload) btnDownload.style.display = 'none';
+    if (btnRestart) btnRestart.style.display = 'inline-block';
+    if (progressContainer) progressContainer.style.display = 'none';
+  } else if (status.status === 'not-available') {
+    if (statusTitle) statusTitle.textContent = 'Current Version: v' + currentAppVersion;
+    if (statusDetail) statusDetail.textContent = 'Clipxton is up to date. Latest release installed.';
+    if (badgeStatus) {
+      badgeStatus.style.display = 'inline-block';
+      badgeStatus.textContent = 'UP TO DATE';
+      badgeStatus.className = 'score-badge status-badge active';
+    }
+    if (btnDownload) btnDownload.style.display = 'none';
+    if (btnRestart) btnRestart.style.display = 'none';
+    if (progressContainer) progressContainer.style.display = 'none';
+  } else if (status.status === 'error') {
+    if (statusDetail) statusDetail.textContent = status.error || 'Failed to check updates';
+    if (badgeStatus) {
+      badgeStatus.style.display = 'inline-block';
+      badgeStatus.textContent = 'CHECK FAILED';
+      badgeStatus.className = 'score-badge status-badge revoked';
+    }
+    if (btnDownload) btnDownload.style.display = 'none';
+    if (btnRestart) btnRestart.style.display = 'none';
+    if (progressContainer) progressContainer.style.display = 'none';
   }
 }
 

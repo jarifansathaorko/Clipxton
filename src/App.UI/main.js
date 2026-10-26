@@ -1,10 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { licensingService } = require('./licensing/licensingService');
+const { updateManager } = require('./updater/updateManager');
 
 // Register custom protocol for safe local video playback with webSecurity: true
 protocol.registerSchemesAsPrivileged([
@@ -209,6 +210,105 @@ function ensureWorkerRunning() {
   });
 }
 
+function setupApplicationMenu() {
+  const isMac = process.platform === 'darwin';
+  const template = [
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    {
+      label: 'File',
+      submenu: [
+        {
+          label: 'Open Video...',
+          accelerator: 'CmdOrCtrl+O',
+          click: async () => {
+            if (mainWindow) {
+              const res = await dialog.showOpenDialog(mainWindow, {
+                title: 'Select Video to Clip',
+                properties: ['openFile'],
+                filters: [
+                  { name: 'Video Files', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'] },
+                  { name: 'All Files', extensions: ['*'] }
+                ]
+              });
+              if (!res.canceled && res.filePaths.length) {
+                mainWindow.webContents.send('menu:openVideo', res.filePaths[0]);
+              }
+            }
+          }
+        },
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit', label: 'Exit', accelerator: 'CmdOrCtrl+Q' }
+      ]
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' }
+      ]
+    },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'forceReload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' }
+      ]
+    },
+    {
+      label: 'Help',
+      submenu: [
+        {
+          label: 'Check for Updates...',
+          click: () => {
+            updateManager.checkForUpdates(true);
+          }
+        },
+        { type: 'separator' },
+        {
+          label: 'Release Notes & Changelog',
+          click: () => {
+            shell.openExternal('https://github.com/jarifansathaorko/clipxton-releases/releases');
+          }
+        },
+        {
+          label: 'Documentation & Guides',
+          click: () => {
+            shell.openExternal('https://github.com/jarifansathaorko/Clipxton#readme');
+          }
+        },
+        { type: 'separator' },
+        {
+          label: 'About Clipxton',
+          click: () => {
+            dialog.showMessageBox(mainWindow, {
+              type: 'info',
+              title: 'About Clipxton',
+              message: 'Clipxton — AI Video Clipper & Subtitler',
+              detail: `Version: ${app.getVersion()}\nArchitecture: Windows x64\nUpdate Channel: GitHub Releases (NSIS & Portable)\nDistribution: Commercial Edition\n\n© 2026 Clipxton. All rights reserved.`,
+              buttons: ['OK']
+            });
+          }
+        }
+      ]
+    }
+  ];
+
+  const menu = Menu.buildFromTemplate(template);
+  Menu.setApplicationMenu(menu);
+}
+
 function createWindow() {
   const iconPath = path.join(__dirname, 'assets', 'branding', 'clipxton.ico');
   const windowConfig = {
@@ -218,7 +318,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#070a14',
     show: false,
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     title: 'Clipxton — AI Video Clipper & Subtitler',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -426,8 +526,23 @@ app.whenReady().then(async () => {
     console.log('[Main] Startup online validation notice:', err.message);
   });
 
+  // Build native application menu with Help > Check for Updates
+  setupApplicationMenu();
+
   // Launch window immediately for instant UI feedback (<300ms)
   createWindow();
+
+  // Initialize automatic update manager
+  updateManager.init(mainWindow, {
+    onBeforeRestart: async () => cleanupWorker()
+  });
+
+  // Schedule silent background update check at startup (non-blocking)
+  setTimeout(() => {
+    updateManager.checkForUpdates(false).catch(err => {
+      console.log('[Main] Startup update check notice:', err.message);
+    });
+  }, 4000);
 
   // Concurrently ensure worker is running in parallel
   workerReadyPromise = ensureWorkerRunning();

@@ -6,9 +6,10 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_licensing.js && node ../../tests/unit/test_online_licensing.js",
+    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_licensing.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js",
     "test:licensing": "node ../../tests/unit/test_licensing.js",
     "test:online": "node ../../tests/unit/test_online_licensing.js",
+    "test:updater": "node ../../tests/unit/test_updater.js",
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win",
     "dist:nsis": "electron-builder --win nsis",
@@ -35,6 +36,13 @@
     "directories": {
       "output": "../../dist"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jarifansathaorko",
+        "repo": "clipxton-releases"
+      }
+    ],
     "files": [
       "main.js",
       "preload.js",
@@ -43,6 +51,7 @@
       "index.html",
       "assets/**/*",
       "licensing/**/*",
+      "updater/**/*",
       "!**/*.map",
       "!**/test*",
       "!**/screenshot*",
@@ -91,5 +100,8 @@
     "portable": {
       "artifactName": "Clipxton-${version}-Portable.exe"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

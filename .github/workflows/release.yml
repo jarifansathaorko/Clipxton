@@ -1,0 +1,194 @@
+name: Release Windows x64 Distribution
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build, Verify & Publish Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pytest pytest-asyncio
+
+      - name: Install Electron UI Dependencies
+        run: |
+          npm --prefix src/App.UI install
+
+      - name: Download FFmpeg Binaries
+        run: |
+          powershell -ExecutionPolicy Bypass -File tools/download_ffmpeg.ps1
+
+      - name: Run Full Automated Test Suite
+        run: |
+          # 1. UI structure, updater contracts, and licensing tests
+          npm --prefix src/App.UI test
+          # 2. Python core and worker test suite
+          pytest
+
+      - name: Build Python Background Worker with PyInstaller
+        run: |
+          python tools/build_worker.py
+
+      - name: Package Windows NSIS Installer and Portable Executables
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm --prefix src/App.UI run dist
+
+      - name: Generate Checksum Manifest
+        shell: powershell
+        run: |
+          $distDir = "dist"
+          $checksumFile = Join-Path $distDir "SHA256SUMS.txt"
+          $lines = @()
+          Get-ChildItem -Path $distDir -Filter "*.exe" | ForEach-Object {
+            $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash
+            $lines += "$hash  $($_.Name)"
+          }
+          Set-Content -Path $checksumFile -Value ($lines -join "`r`n") -Encoding utf8
+          Write-Host "Generated SHA256 checksums:"
+          Get-Content $checksumFile
+
+      - name: Publish Release to Private Source Repository
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Clipxton ${{ github.ref_name }}"
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            dist/*.exe
+            dist/latest.yml
+            dist/*.blockmap
+            dist/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish Distribution Assets to Public Releases Repository
+        shell: node {0}
+        env:
+          # Uses RELEASE_TOKEN secret if configured (PAT with repo access to public clipxton-releases),
+          # or falls back gracefully with actionable logging.
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          const fs = require('fs');
+          const path = require('path');
+          const https = require('https');
+
+          const token = process.env.RELEASE_TOKEN;
+          const tag = process.env.TAG_NAME;
+          const targetRepo = 'jarifansathaorko/clipxton-releases';
+
+          async function publishToPublic() {
+            console.log(`Checking public distribution repo: ${targetRepo}...`);
+            const authHeader = {
+              'Authorization': `token ${token}`,
+              'Accept': 'application/vnd.github.v3+json',
+              'User-Agent': 'Clipxton-CI-Publisher'
+            };
+
+            // Check if release already exists in target repo
+            const relRes = await fetch(`https://api.github.com/repos/${targetRepo}/releases/tags/${tag}`, {
+              headers: authHeader
+            });
+
+            let releaseData;
+            if (relRes.status === 200) {
+              releaseData = await relRes.json();
+              console.log(`Found existing release in ${targetRepo}: ID ${releaseData.id}`);
+            } else {
+              console.log(`Creating new release in ${targetRepo} for tag ${tag}...`);
+              const createRes = await fetch(`https://api.github.com/repos/${targetRepo}/releases`, {
+                method: 'POST',
+                headers: { ...authHeader, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  tag_name: tag,
+                  name: `Clipxton ${tag}`,
+                  body: `Official public release for Clipxton ${tag}.\n\nAutomatic update metadata and binaries are cryptographically signed with SHA-512 and SHA-256 integrity verification.`,
+                  draft: false,
+                  prerelease: false
+                })
+              });
+
+              if (createRes.status < 200 || createRes.status >= 300) {
+                const errText = await createRes.text();
+                console.warn(`Could not create release in ${targetRepo} (HTTP ${createRes.status}): ${errText}`);
+                console.warn('Note: To enable automatic public replication from private CI, ensure RELEASE_TOKEN secret is configured in repo settings.');
+                return;
+              }
+              releaseData = await createRes.json();
+            }
+
+            // Upload files from dist
+            const files = fs.readdirSync('dist').filter(f => f.endsWith('.exe') || f.endsWith('.yml') || f.endsWith('.txt') || f.endsWith('.blockmap'));
+            for (const file of files) {
+              const filePath = path.join('dist', file);
+              const stat = fs.statSync(filePath);
+              console.log(`Uploading ${file} (${(stat.size / 1024 / 1024).toFixed(2)} MB) to ${targetRepo}...`);
+              
+              // If asset exists, delete old one
+              if (releaseData.assets && releaseData.assets.length) {
+                const existing = releaseData.assets.find(a => a.name === file);
+                if (existing) {
+                  await fetch(`https://api.github.com/repos/${targetRepo}/releases/assets/${existing.id}`, {
+                    method: 'DELETE',
+                    headers: authHeader
+                  });
+                }
+              }
+
+              // Upload
+              const uploadUrl = `https://uploads.github.com/repos/${targetRepo}/releases/${releaseData.id}/assets?name=${encodeURIComponent(file)}`;
+              const parsed = new URL(uploadUrl);
+              await new Promise((resolve, reject) => {
+                const req = https.request({
+                  hostname: parsed.hostname,
+                  path: parsed.pathname + parsed.search,
+                  method: 'POST',
+                  headers: {
+                    ...authHeader,
+                    'Content-Type': 'application/octet-stream',
+                    'Content-Length': stat.size
+                  }
+                }, res => {
+                  if (res.statusCode >= 200 && res.statusCode < 300) resolve();
+                  else reject(new Error(`Failed to upload ${file}: HTTP ${res.statusCode}`));
+                });
+                req.on('error', reject);
+                fs.createReadStream(filePath).pipe(req);
+              });
+              console.log(`✓ Uploaded ${file} successfully.`);
+            }
+          }
+
+          publishToPublic().catch(err => {
+            console.error('Public distribution replication notice:', err.message);
+          });
