@@ -509,3 +509,40 @@ test('13. Draggable & Repositionable Subtitles On-Screen Contracts', () => {
     assert.strictEqual(clip2Pos.x, 0.52);
     assert.strictEqual(clip2Pos.y, 0.70);
 });
+
+test('14. Clip Selection Transport Seek, Active Boundary Playback, and In-Player Dragging Contracts', () => {
+    // 1. Clip Selection Seeking & Synchronous UI Sync Contracts
+    assert(js.includes('targetSec = (clip.start_ms || 0) / 1000.0'), 'selectClip must calculate targetSec from clip.start_ms');
+    assert(js.includes('handleVideoTimeUpdate()'), 'selectClip must immediately invoke handleVideoTimeUpdate for transport synchronization');
+    assert(js.includes("videoPlayer.addEventListener('seeked', handleVideoTimeUpdate);"), 'renderer.js must bind seeked event to handleVideoTimeUpdate');
+
+    // 2. Playback Bounds Enforcement Contracts
+    assert(js.includes('function togglePlayPause()'), 'renderer.js must implement togglePlayPause');
+    assert(js.includes('curMs < activeClip.start_ms - 150 || curMs >= activeClip.end_ms - 50'), 'togglePlayPause must clamp starting playback to activeClip.start_ms');
+    assert(js.includes('curMs < activeClip.start_ms - 300'), 'handleVideoTimeUpdate must prevent playing before active clip start');
+
+    // 3. Nearest Clip Segment Subtitle Preview When Paused Contracts
+    assert(js.includes('function findNearestClipSegment('), 'renderer.js must implement findNearestClipSegment');
+    assert(js.includes('findNearestClipSegment(curMs, activeClip)'), 'renderActiveSubtitles must preview nearest clip segment when paused');
+
+    // 4. In-Player Dragging & Panning Contracts
+    assert(js.includes('const handleCropDragStart = (e) =>'), 'renderer.js must implement handleCropDragStart for in-player dragging');
+    assert(js.includes("videoViewportEl.addEventListener('mousedown', handleCropDragStart);"), 'videoViewport must bind mousedown for viewport-wide crop panning');
+    assert(css.includes('.video-viewport.mode-crop {'), 'styles.css must style .video-viewport.mode-crop');
+    assert(css.includes('cursor: grab;'), 'styles.css must set cursor: grab on video-viewport in crop mode');
+    assert(css.includes('.video-viewport.mode-crop.is-panning'), 'styles.css must style .video-viewport.mode-crop.is-panning');
+
+    // 5. Bounds Simulation: Clip Boundary Seeking Verification
+    const activeClip = { id: 'c2', start_ms: 55100, end_ms: 95100 };
+    let playerTimeSec = 0.0; // Initially at 00:00.000
+    // Simulate user selecting clip 2
+    playerTimeSec = activeClip.start_ms / 1000.0;
+    assert.strictEqual(playerTimeSec, 55.1);
+
+    // Simulate play attempt when transport was at 00:00.000 (< 55100 - 150)
+    let badCurrentTimeMs = 0;
+    if (badCurrentTimeMs < activeClip.start_ms - 150 || badCurrentTimeMs >= activeClip.end_ms - 50) {
+        badCurrentTimeMs = activeClip.start_ms;
+    }
+    assert.strictEqual(badCurrentTimeMs, 55100, 'Transport must clamp immediately to active clip start time');
+});

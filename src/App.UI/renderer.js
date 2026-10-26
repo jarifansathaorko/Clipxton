@@ -43,6 +43,12 @@ let state = {
   preferredWhisperModel: ''
 };
 
+let subtitleDragState = {
+  isDragging: false,
+  offsetX: 0,
+  offsetY: 0
+};
+
 // UI Elements Cache
 const videoPlayer = document.getElementById('preview-player');
 const thumbPreviewPlayer = document.getElementById('thumb-preview-player');
@@ -1030,15 +1036,21 @@ function setupEventListeners() {
     }
   });
 
-  // Video Time Update & Play State
+  // Video Time Update, Native Seek Sync & Play State
   videoPlayer.addEventListener('timeupdate', handleVideoTimeUpdate);
+  videoPlayer.addEventListener('seeked', handleVideoTimeUpdate);
+  videoPlayer.addEventListener('seeking', handleVideoTimeUpdate);
   videoPlayer.addEventListener('play', () => {
     state.isPlaying = true;
     btnPlayPause.textContent = '⏸';
+    const vp = document.getElementById('video-viewport');
+    if (vp) vp.classList.add('is-playing');
   });
   videoPlayer.addEventListener('pause', () => {
     state.isPlaying = false;
     btnPlayPause.textContent = '▶';
+    const vp = document.getElementById('video-viewport');
+    if (vp) vp.classList.remove('is-playing');
   });
 
   // Timeline Scrubber Click & Drag
@@ -1054,6 +1066,7 @@ function setupEventListeners() {
     const clickX = e.clientX - rect.left;
     const pct = Math.max(0, Math.min(1, clickX / rect.width));
     videoPlayer.currentTime = pct * totalDuration;
+    handleVideoTimeUpdate();
   }
 
   timelineTrack.addEventListener('mousedown', (e) => {
@@ -1126,21 +1139,56 @@ function setupEventListeners() {
     btnModeFit.addEventListener('click', () => setActiveCropMode('fit'));
   }
 
-  // Draggable Crop Box Overlay
+  // Draggable Crop Box Overlay & In-Player Viewport Dragging
   let isDraggingCrop = false;
   let dragStartX = 0;
   let dragStartPercent = 0.5;
 
-  if (cropOverlay) {
-    cropOverlay.addEventListener('mousedown', (e) => {
-      if (getActiveCropMode() !== 'crop') return;
-      e.preventDefault();
-      e.stopPropagation();
-      isDraggingCrop = true;
+  const handleCropDragStart = (e) => {
+    if (getActiveCropMode() !== 'crop') return;
+    if (e.button !== 0) return;
+    // Don't initiate crop drag if clicking subtitle overlay or buttons/inputs
+    if (e.target.closest('#subtitle-overlay') || e.target.closest('button') || e.target.closest('input')) return;
+
+    const viewport = document.getElementById('video-viewport');
+    if (!viewport) return;
+
+    e.preventDefault();
+    isDraggingCrop = true;
+    dragStartX = e.clientX;
+    const curVal = (state.currentProject ? state.currentProject.settings.crop_x_percent : 0.5) ?? 0.5;
+    dragStartPercent = curVal;
+
+    const vpRect = viewport.getBoundingClientRect();
+    const ratio = state.currentProject ? state.currentProject.settings.aspect_ratio : '9:16';
+    let targetCropWidth = vpRect.height * (9.0 / 16.0);
+    if (ratio === '1:1') targetCropWidth = vpRect.height;
+    else if (ratio === '4:5') targetCropWidth = vpRect.height * (4.0 / 5.0);
+    const maxLeft = Math.max(1, vpRect.width - targetCropWidth);
+
+    const clickXRel = e.clientX - vpRect.left;
+    const currentLeft = maxLeft * dragStartPercent;
+    const currentRight = currentLeft + targetCropWidth;
+
+    // If clicked outside current crop overlay box, snap crop box center to click point
+    if (clickXRel < currentLeft || clickXRel > currentRight) {
+      const newLeft = clickXRel - targetCropWidth / 2;
+      const newPercent = Math.max(0.0, Math.min(1.0, newLeft / maxLeft));
+      setCropPercent(newPercent);
+      dragStartPercent = newPercent;
       dragStartX = e.clientX;
-      dragStartPercent = (state.currentProject ? state.currentProject.settings.crop_x_percent : 0.5) || 0.5;
-      cropOverlay.classList.add('dragging');
-    });
+    }
+
+    if (cropOverlay) cropOverlay.classList.add('dragging');
+    viewport.classList.add('is-panning');
+  };
+
+  if (cropOverlay) {
+    cropOverlay.addEventListener('mousedown', handleCropDragStart);
+  }
+  const videoViewportEl = document.getElementById('video-viewport');
+  if (videoViewportEl) {
+    videoViewportEl.addEventListener('mousedown', handleCropDragStart);
   }
 
   window.addEventListener('mousemove', (e) => {
@@ -1153,6 +1201,7 @@ function setupEventListeners() {
     const ratio = state.currentProject ? state.currentProject.settings.aspect_ratio : '9:16';
     let targetCropWidth = vpHeight * (9.0 / 16.0);
     if (ratio === '1:1') targetCropWidth = vpHeight;
+    else if (ratio === '4:5') targetCropWidth = vpHeight * (4.0 / 5.0);
 
     const maxLeft = Math.max(1, vpWidth - targetCropWidth);
     const deltaX = e.clientX - dragStartX;
@@ -1166,6 +1215,8 @@ function setupEventListeners() {
     if (isDraggingCrop) {
       isDraggingCrop = false;
       if (cropOverlay) cropOverlay.classList.remove('dragging');
+      const viewport = document.getElementById('video-viewport');
+      if (viewport) viewport.classList.remove('is-panning');
       debouncedSaveProject();
     }
   });
@@ -2377,12 +2428,27 @@ function selectClip(clipId) {
     activeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  videoPlayer.currentTime = clip.start_ms / 1000.0;
+  const targetSec = (clip.start_ms || 0) / 1000.0;
+  try {
+    if (videoPlayer.readyState >= 1) {
+      videoPlayer.currentTime = targetSec;
+    } else {
+      videoPlayer.addEventListener('loadedmetadata', () => {
+        try { videoPlayer.currentTime = targetSec; } catch (err) {}
+        handleVideoTimeUpdate();
+      }, { once: true });
+    }
+  } catch (err) {
+    console.warn('Could not set videoPlayer.currentTime:', err);
+  }
+
   syncTimelineSlidersWithActiveClip();
 
   if (clip.crop_x_percent !== undefined) {
     cropSlider.value = Math.round(clip.crop_x_percent * 100);
-    cropValLabel.textContent = `${Math.round(clip.crop_x_percent * 100)}% (${clip.crop_x_percent === 0.5 ? 'Center' : (clip.crop_x_percent < 0.5 ? 'Left' : 'Right')})`;
+    if (cropValLabel) {
+      cropValLabel.textContent = `${Math.round(clip.crop_x_percent * 100)}% (${clip.crop_x_percent === 0.5 ? 'Center' : (clip.crop_x_percent < 0.5 ? 'Left' : 'Right')})`;
+    }
   }
   const projectCropMode = state.currentProject?.settings?.crop_mode || 'crop';
   const effectiveCropMode = clip.crop_mode || projectCropMode;
@@ -2395,6 +2461,9 @@ function selectClip(clipId) {
   } else {
     applySubtitlePresetStyle();
   }
+
+  // Force synchronous UI synchronization for transport timecode, playhead, and subtitle preview
+  handleVideoTimeUpdate();
 }
 
 function getActiveClip() {
@@ -2488,10 +2557,34 @@ function handleVideoTimeUpdate() {
   if (activeClip && state.isPlaying) {
     if (curMs >= activeClip.end_ms) {
       videoPlayer.currentTime = activeClip.start_ms / 1000.0;
+    } else if (curMs < activeClip.start_ms - 300) {
+      videoPlayer.currentTime = activeClip.start_ms / 1000.0;
     }
   }
 
   renderActiveSubtitles(curMs);
+}
+
+function findNearestClipSegment(curMs, activeClip) {
+  if (!state.currentTranscript || !state.currentTranscript.segments || state.currentTranscript.segments.length === 0) {
+    return null;
+  }
+  const segs = state.currentTranscript.segments;
+  if (!activeClip) return null;
+
+  const clipSegs = segs.filter(s => s.end_ms >= activeClip.start_ms && s.start_ms <= activeClip.end_ms);
+  if (clipSegs.length === 0) return null;
+
+  let closest = clipSegs[0];
+  let minDiff = Math.abs(curMs - closest.start_ms);
+  for (let i = 1; i < clipSegs.length; i++) {
+    const diff = Math.abs(curMs - clipSegs[i].start_ms);
+    if (diff < minDiff) {
+      minDiff = diff;
+      closest = clipSegs[i];
+    }
+  }
+  return closest;
 }
 
 let lastSegmentIndex = 0;
@@ -2536,19 +2629,24 @@ function renderActiveSubtitles(curMs) {
   const activeClip = getActiveClip();
   if (activeClip && activeClip.custom_subtitle_text && activeClip.custom_subtitle_text.trim() !== '') {
     if (curMs >= activeClip.start_ms && curMs <= activeClip.end_ms) {
-      subtitleOverlay.style.display = 'flex';
+      subtitleOverlay.style.display = 'inline-flex';
       subtitleText.textContent = activeClip.custom_subtitle_text;
       return;
     }
   }
 
-  const seg = findSegmentAtTime(curMs);
+  let seg = findSegmentAtTime(curMs);
+  if (!seg && (videoPlayer.paused || subtitleDragState.isDragging)) {
+    seg = findNearestClipSegment(curMs, activeClip);
+  }
+
   if (!seg) {
     if (subtitleDragState.isDragging) {
       return;
     }
-    if (videoPlayer.paused) {
+    if (videoPlayer.paused && activeClip) {
       subtitleOverlay.style.display = 'inline-flex';
+      subtitleText.textContent = activeClip.title || 'Subtitle Preview';
       return;
     }
     subtitleOverlay.style.display = 'none';
@@ -2766,8 +2864,19 @@ function updateCropOverlay() {
 window.addEventListener('resize', updateCropOverlay);
 
 function togglePlayPause() {
+  const activeClip = getActiveClip();
   if (videoPlayer.paused) {
-    videoPlayer.play();
+    if (activeClip) {
+      const curMs = videoPlayer.currentTime * 1000;
+      // If playhead is before active clip start or at/past clip end, seek to clip start first
+      if (curMs < activeClip.start_ms - 150 || curMs >= activeClip.end_ms - 50) {
+        try {
+          videoPlayer.currentTime = activeClip.start_ms / 1000.0;
+        } catch (err) {}
+        handleVideoTimeUpdate();
+      }
+    }
+    videoPlayer.play().catch(e => console.warn('Play interrupted:', e));
   } else {
     videoPlayer.pause();
   }
@@ -4261,12 +4370,6 @@ async function populateProjectDropdownList() {
 }
 
 // ==================== SUBTITLE DRAG & REPOSITION ====================
-let subtitleDragState = {
-  isDragging: false,
-  offsetX: 0,
-  offsetY: 0
-};
-
 function setupSubtitleDragAndDrop() {
   const overlay = document.getElementById('subtitle-overlay');
   const canvas = document.getElementById('viewport-canvas');
