@@ -55,6 +55,26 @@ for pkg in ["faster_whisper", "ctranslate2", "openvino", "openvino_genai", "open
     except Exception as e:
         print(f"Warning collecting {pkg}: {e}")
 
+# Prune unneeded binaries and development headers to optimize bundle size & portable startup time
+EXCLUDED_BINARY_PATTERNS = [
+    "openvino_intel_npu_compiler", # 100 MB offline NPU compiler (unused by Arc GPU / CPU)
+    "openvino_tensorflow",         # Unused model frontend
+    "openvino_pytorch",            # Unused model frontend
+    "openvino_paddle",             # Unused model frontend
+    "openvino_gguf",               # Unused model frontend
+    "openvino.lib",                # Static import lib
+]
+
+binaries = [
+    b for b in binaries 
+    if not any(pattern in os.path.basename(b[0]).lower() for pattern in EXCLUDED_BINARY_PATTERNS)
+]
+
+datas = [
+    d for d in datas 
+    if not any(excluded in d[0].replace("\\", "/").lower() for excluded in ["/include/", "\\include\\", ".h", ".hpp", ".lib", "/cmake/", "\\cmake\\"])
+]
+
 a = Analysis(
     [os.path.join(worker_dir, "worker_server.py")],
     pathex=[worker_dir, core_dir],
@@ -72,7 +92,10 @@ a = Analysis(
         "IPython",
         "notebook",
         "pytest",
-        "_pytest"
+        "_pytest",
+        "unittest",
+        "pydoc",
+        "doctest"
     ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
@@ -101,11 +124,31 @@ exe = EXE(
     icon=os.path.join(root_dir, "src", "App.UI", "assets", "branding", "clipxton.ico"),
 )
 
+# Strip heavyweight unused dynamic libraries from the final COLLECT package
+EXCLUDED_FINAL_PATTERNS = [
+    "openvino_intel_npu_compiler", # 100 MB offline NPU compiler (unused by Arc GPU / CPU)
+    "openvino_tensorflow",         # Unused model frontend
+    "openvino_pytorch",            # Unused model frontend
+    "openvino_paddle",             # Unused model frontend
+    "openvino_gguf",               # Unused model frontend
+    "openvino.lib",                # Static import lib
+]
+
+filtered_binaries = [
+    b for b in a.binaries
+    if not any(pat in str(b[0]).lower() or (len(b) > 1 and pat in str(b[1]).lower()) for pat in EXCLUDED_FINAL_PATTERNS)
+]
+
+filtered_datas = [
+    d for d in a.datas
+    if not any(excluded in str(d[0]).replace("\\", "/").lower() for excluded in ["/include/", "\\include\\", ".h", ".hpp", ".lib", "/cmake/", "\\cmake\\"])
+]
+
 coll = COLLECT(
     exe,
-    a.binaries,
+    filtered_binaries,
     a.zipfiles,
-    a.datas,
+    filtered_datas,
     strip=False,
     upx=False,
     upx_exclude=[],

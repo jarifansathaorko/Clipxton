@@ -1,19 +1,19 @@
 {
   "name": "clipxton",
   "productName": "Clipxton",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "AI-Powered Video Clipper & Subtitler Desktop Application",
   "main": "main.js",
   "scripts": {
+    "postinstall": "node scripts/optimize_portable_nsis.js",
     "start": "electron .",
     "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_licensing.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js && node ../../tests/unit/test_settings_and_storage.js",
     "test:licensing": "node ../../tests/unit/test_licensing.js",
     "test:online": "node ../../tests/unit/test_online_licensing.js",
     "test:updater": "node ../../tests/unit/test_updater.js",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder --win",
-    "dist:nsis": "electron-builder --win nsis",
-    "dist:portable": "electron-builder --win portable"
+    "dist": "node scripts/optimize_portable_nsis.js && electron-builder --win portable",
+    "dist:portable": "node scripts/optimize_portable_nsis.js && electron-builder --win portable"
   },
   "keywords": [
     "ai",
@@ -74,12 +74,6 @@
     "win": {
       "target": [
         {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
           "target": "portable",
           "arch": [
             "x64"
@@ -88,17 +82,10 @@
       ],
       "icon": "assets/branding/clipxton.ico"
     },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Clipxton",
-      "uninstallDisplayName": "Clipxton AI Video Clipper",
-      "artifactName": "Clipxton-${version}-Setup.${ext}"
-    },
     "portable": {
-      "artifactName": "Clipxton-${version}-Portable.exe"
+      "artifactName": "Clipxton-${version}-Portable.exe",
+      "splashImage": "assets/branding/splash.bmp",
+      "unpackDirName": "Clipxton-Portable-v${version}"
     }
   },
   "dependencies": {
