@@ -9,6 +9,9 @@ const { licensingService } = require('./licensing/licensingService');
 const { updateManager } = require('./updater/updateManager');
 
 // Register custom protocol for safe local video playback with webSecurity: true
+// Ensure media playback never blocks on user gesture or autoplay policy
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'clipx-media',
@@ -579,31 +582,50 @@ app.whenReady().then(async () => {
       const contentType = mimeTypes[ext] || 'video/mp4';
 
       if (rangeHeader) {
-        const parts = rangeHeader.replace(/bytes=/, '').split('-');
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+        // Parse RFC 7233 Range header: bytes=start-end, bytes=start-, or bytes=-suffix
+        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+        if (match) {
+          let start = match[1] ? parseInt(match[1], 10) : NaN;
+          let end = match[2] ? parseInt(match[2], 10) : NaN;
 
-        if (isNaN(start) || start >= fileSize || (parts[1] && end >= fileSize) || start > end) {
-          return new Response('Requested range not satisfiable', {
-            status: 416,
+          if (isNaN(start)) {
+            // Suffix range: bytes=-N (requesting last N bytes of file)
+            if (!isNaN(end) && end > 0) {
+              start = Math.max(0, fileSize - end);
+              end = fileSize - 1;
+            } else {
+              start = 0;
+              end = fileSize - 1;
+            }
+          } else {
+            // Regular range: bytes=start-end or bytes=start-
+            if (isNaN(end) || end >= fileSize) {
+              end = fileSize - 1;
+            }
+          }
+
+          if (start >= fileSize || start > end || start < 0) {
+            return new Response('Requested range not satisfiable', {
+              status: 416,
+              headers: {
+                'Content-Range': `bytes */${fileSize}`,
+                'Accept-Ranges': 'bytes'
+              }
+            });
+          }
+
+          const chunkSize = (end - start) + 1;
+          const fileStream = fs.createReadStream(filePath, { start, end });
+          return new Response(Readable.toWeb(fileStream), {
+            status: 206,
             headers: {
-              'Content-Range': `bytes */${fileSize}`,
-              'Accept-Ranges': 'bytes'
+              'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+              'Accept-Ranges': 'bytes',
+              'Content-Length': chunkSize.toString(),
+              'Content-Type': contentType
             }
           });
         }
-
-        const chunkSize = (end - start) + 1;
-        const fileStream = fs.createReadStream(filePath, { start, end });
-        return new Response(Readable.toWeb(fileStream), {
-          status: 206,
-          headers: {
-            'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-            'Accept-Ranges': 'bytes',
-            'Content-Length': chunkSize.toString(),
-            'Content-Type': contentType
-          }
-        });
       } else {
         const fileStream = fs.createReadStream(filePath);
         return new Response(Readable.toWeb(fileStream), {

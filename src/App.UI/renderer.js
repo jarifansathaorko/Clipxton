@@ -145,7 +145,12 @@ function toLocalVideoUrl(filePath) {
   if (!filePath || typeof filePath !== 'string') return '';
   const normalized = filePath.replace(/\\/g, '/');
   const cleanPath = normalized.startsWith('/') ? normalized : '/' + normalized;
-  return 'clipx-media://local' + encodeURI(cleanPath);
+  // Encode path segments properly to prevent '#' or '?' from truncating filenames
+  const encodedSegments = cleanPath.split('/').map(seg => {
+    if (/^[a-zA-Z]:$/.test(seg)) return seg;
+    return encodeURIComponent(seg);
+  }).join('/');
+  return 'clipx-media://local' + encodedSegments;
 }
 
 // ==================== UNIFIED BOTTOM BAR CONTROLLER ====================
@@ -1075,6 +1080,10 @@ function setupEventListeners() {
     const msg = err ? `Media Error code=${err.code}: ${err.message || ''}` : 'Unknown video playback error';
     log('error', msg, 'VideoPlayer');
     console.warn('[VideoPlayer]', msg);
+    state.isPlaying = false;
+    btnPlayPause.textContent = '▶';
+    const vp = document.getElementById('video-viewport');
+    if (vp) vp.classList.remove('is-playing');
   });
   const vpCanvas = document.getElementById('viewport-canvas');
   if (vpCanvas) {
@@ -1091,7 +1100,19 @@ function setupEventListeners() {
     const vp = document.getElementById('video-viewport');
     if (vp) vp.classList.add('is-playing');
   });
+  videoPlayer.addEventListener('playing', () => {
+    state.isPlaying = true;
+    btnPlayPause.textContent = '⏸';
+    const vp = document.getElementById('video-viewport');
+    if (vp) vp.classList.add('is-playing');
+  });
   videoPlayer.addEventListener('pause', () => {
+    state.isPlaying = false;
+    btnPlayPause.textContent = '▶';
+    const vp = document.getElementById('video-viewport');
+    if (vp) vp.classList.remove('is-playing');
+  });
+  videoPlayer.addEventListener('ended', () => {
     state.isPlaying = false;
     btnPlayPause.textContent = '▶';
     const vp = document.getElementById('video-viewport');
@@ -2527,14 +2548,11 @@ function selectClip(clipId) {
 
   const targetSec = (clip.start_ms || 0) / 1000.0;
   try {
-    if (videoPlayer.readyState >= 1) {
-      videoPlayer.currentTime = targetSec;
-    } else {
-      videoPlayer.addEventListener('loadedmetadata', () => {
-        try { videoPlayer.currentTime = targetSec; } catch (err) {}
-        handleVideoTimeUpdate();
-      }, { once: true });
+    if (!videoPlayer.src && state.currentProject && state.currentProject.source_media) {
+      videoPlayer.src = toLocalVideoUrl(state.currentProject.source_media.file_path);
+      videoPlayer.load();
     }
+    videoPlayer.currentTime = targetSec;
   } catch (err) {
     console.warn('Could not set videoPlayer.currentTime:', err);
   }
@@ -3144,8 +3162,19 @@ function updateCropOverlay() {
 
 window.addEventListener('resize', updateCropOverlay);
 
-function togglePlayPause() {
+async function togglePlayPause() {
+  if (!videoPlayer) return;
   const activeClip = getActiveClip();
+
+  // If the player is in an unready or error state, reload the video source
+  if (videoPlayer.error || !videoPlayer.src || videoPlayer.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+    if (state.currentProject && state.currentProject.source_media) {
+      const localUrl = toLocalVideoUrl(state.currentProject.source_media.file_path);
+      videoPlayer.src = localUrl;
+      videoPlayer.load();
+    }
+  }
+
   if (videoPlayer.paused) {
     if (activeClip) {
       const curMs = videoPlayer.currentTime * 1000;
@@ -3153,11 +3182,41 @@ function togglePlayPause() {
       if (curMs < activeClip.start_ms - 150 || curMs >= activeClip.end_ms - 50) {
         try {
           videoPlayer.currentTime = activeClip.start_ms / 1000.0;
-        } catch (err) {}
+        } catch (err) {
+          console.warn('[VideoPlayer] Seek to start failed:', err);
+        }
         handleVideoTimeUpdate();
       }
     }
-    videoPlayer.play().catch(e => console.warn('Play interrupted:', e));
+
+    try {
+      await videoPlayer.play();
+    } catch (err) {
+      console.warn('[VideoPlayer] Play interrupted or blocked:', err);
+      // If play was aborted due to seeking in progress, wait for 'seeked' / 'canplay' and resume
+      if (err.name === 'AbortError') {
+        const resumeOnce = async () => {
+          videoPlayer.removeEventListener('seeked', resumeOnce);
+          videoPlayer.removeEventListener('canplay', resumeOnce);
+          try {
+            await videoPlayer.play();
+          } catch (retryErr) {
+            console.warn('[VideoPlayer] Play retry failed:', retryErr);
+          }
+        };
+        videoPlayer.addEventListener('seeked', resumeOnce, { once: true });
+        videoPlayer.addEventListener('canplay', resumeOnce, { once: true });
+      } else if (err.name === 'NotAllowedError') {
+        // Fallback for user gesture restriction: play muted then unmute
+        try {
+          videoPlayer.muted = true;
+          await videoPlayer.play();
+          videoPlayer.muted = false;
+        } catch (muteErr) {
+          console.warn('[VideoPlayer] Muted play fallback failed:', muteErr);
+        }
+      }
+    }
   } else {
     videoPlayer.pause();
   }
