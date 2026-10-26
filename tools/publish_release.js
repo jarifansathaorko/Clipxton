@@ -231,7 +231,6 @@ async function main() {
     console.log(`Dist directory: ${DIST_DIR}`);
 
     const expectedFiles = [
-        `Clipxton-${version}-Setup.exe`,
         `Clipxton-${version}-Portable.exe`,
         'latest.yml',
         'SHA256SUMS.txt'
