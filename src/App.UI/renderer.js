@@ -770,6 +770,7 @@ function setupEventListeners() {
     btnQuickProjects.addEventListener('click', () => switchView('view-projects'));
   }
   setupProjectSelectorDropdown();
+  setupSubtitleDragAndDrop();
   document.getElementById('btn-quick-settings').addEventListener('click', () => switchView('view-settings'));
   document.getElementById('btn-home-view-all-projects').addEventListener('click', () => switchView('view-projects'));
 
@@ -2386,6 +2387,14 @@ function selectClip(clipId) {
   const projectCropMode = state.currentProject?.settings?.crop_mode || 'crop';
   const effectiveCropMode = clip.crop_mode || projectCropMode;
   setActiveCropMode(effectiveCropMode);
+
+  // Restore clip's custom dragged subtitle position if set
+  if (clip.subtitle_pos_x_percent !== undefined && clip.subtitle_pos_x_percent !== null &&
+      clip.subtitle_pos_y_percent !== undefined && clip.subtitle_pos_y_percent !== null) {
+    applySubtitlePosition(clip.subtitle_pos_x_percent, clip.subtitle_pos_y_percent);
+  } else {
+    applySubtitlePresetStyle();
+  }
 }
 
 function getActiveClip() {
@@ -2535,11 +2544,18 @@ function renderActiveSubtitles(curMs) {
 
   const seg = findSegmentAtTime(curMs);
   if (!seg) {
+    if (subtitleDragState.isDragging) {
+      return;
+    }
+    if (videoPlayer.paused) {
+      subtitleOverlay.style.display = 'inline-flex';
+      return;
+    }
     subtitleOverlay.style.display = 'none';
     return;
   }
 
-  subtitleOverlay.style.display = 'flex';
+  subtitleOverlay.style.display = 'inline-flex';
   if (seg.words && seg.words.length > 0) {
     const htmlWords = seg.words.map(w => {
       const isActive = curMs >= w.start_ms && curMs <= w.end_ms;
@@ -2582,15 +2598,15 @@ function applySubtitlePresetStyle() {
     subtitleOverlay.style.fontFamily = preset.font_family || 'Arial, sans-serif';
     subtitleOverlay.style.fontSize = `${chosenSize}px`;
 
-    if (preset.position === 'center') {
-      subtitleOverlay.style.bottom = '45%';
-      subtitleOverlay.style.top = 'auto';
-    } else if (preset.position === 'top') {
-      subtitleOverlay.style.bottom = 'auto';
-      subtitleOverlay.style.top = '10%';
+    const activeClip = getActiveClip();
+    const customX = activeClip?.subtitle_pos_x_percent ?? state.currentProject?.settings?.subtitle_style?.pos_x_percent;
+    const customY = activeClip?.subtitle_pos_y_percent ?? state.currentProject?.settings?.subtitle_style?.pos_y_percent;
+
+    if (customX !== undefined && customX !== null && customY !== undefined && customY !== null) {
+      applySubtitlePosition(customX, customY);
     } else {
-      subtitleOverlay.style.bottom = `${preset.margin_bottom || 60}px`;
-      subtitleOverlay.style.top = 'auto';
+      const defaultY = preset.position === 'center' ? 0.5 : (preset.position === 'top' ? 0.15 : 0.85);
+      applySubtitlePosition(0.5, defaultY);
     }
 
     // Toggle visual visibility based on burn-in checkbox
@@ -2792,7 +2808,9 @@ function getEffectiveExportSettings() {
     stroke_width: presetObj.stroke_width ?? s.subtitle_style?.stroke_width ?? 4,
     position: presetObj.position || s.subtitle_style?.position || 'bottom',
     margin_bottom: presetObj.margin_bottom ?? s.subtitle_style?.margin_bottom ?? 80,
-    karaoke_effect: presetObj.karaoke_effect ?? s.subtitle_style?.karaoke_effect ?? true
+    karaoke_effect: presetObj.karaoke_effect ?? s.subtitle_style?.karaoke_effect ?? true,
+    pos_x_percent: state.currentProject?.settings?.subtitle_style?.pos_x_percent ?? null,
+    pos_y_percent: state.currentProject?.settings?.subtitle_style?.pos_y_percent ?? null
   };
 
   s.crop_mode = getActiveCropMode();
@@ -4240,4 +4258,132 @@ async function populateProjectDropdownList() {
     console.warn('Failed to populate project dropdown:', err);
     listContainer.innerHTML = '<div class="project-dropdown-empty">Could not load projects</div>';
   }
+}
+
+// ==================== SUBTITLE DRAG & REPOSITION ====================
+let subtitleDragState = {
+  isDragging: false,
+  offsetX: 0,
+  offsetY: 0
+};
+
+function setupSubtitleDragAndDrop() {
+  const overlay = document.getElementById('subtitle-overlay');
+  const canvas = document.getElementById('viewport-canvas');
+  if (!overlay || !canvas) return;
+
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    subtitleDragState.isDragging = true;
+    overlay.classList.add('is-dragging');
+
+    const canvasRect = canvas.getBoundingClientRect();
+    const overlayRect = overlay.getBoundingClientRect();
+
+    const overlayCenterX = overlayRect.left + overlayRect.width / 2;
+    const overlayCenterY = overlayRect.top + overlayRect.height / 2;
+
+    subtitleDragState.offsetX = e.clientX - overlayCenterX;
+    subtitleDragState.offsetY = e.clientY - overlayCenterY;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!subtitleDragState.isDragging) return;
+    e.preventDefault();
+
+    const canvasRect = canvas.getBoundingClientRect();
+    if (!canvasRect || canvasRect.width === 0 || canvasRect.height === 0) return;
+
+    const targetCenterX = (e.clientX - subtitleDragState.offsetX) - canvasRect.left;
+    const targetCenterY = (e.clientY - subtitleDragState.offsetY) - canvasRect.top;
+
+    const minX = canvasRect.width * 0.06;
+    const maxX = canvasRect.width * 0.94;
+    const minY = canvasRect.height * 0.06;
+    const maxY = canvasRect.height * 0.94;
+
+    const clampedX = Math.max(minX, Math.min(maxX, targetCenterX));
+    const clampedY = Math.max(minY, Math.min(maxY, targetCenterY));
+
+    const pctX = clampedX / canvasRect.width;
+    const pctY = clampedY / canvasRect.height;
+
+    applySubtitlePosition(pctX, pctY);
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!subtitleDragState.isDragging) return;
+    subtitleDragState.isDragging = false;
+    overlay.classList.remove('is-dragging');
+
+    const canvasRect = canvas.getBoundingClientRect();
+    const overlayRect = overlay.getBoundingClientRect();
+    if (!canvasRect || canvasRect.width === 0 || canvasRect.height === 0) return;
+
+    const currentCenterX = (overlayRect.left + overlayRect.width / 2) - canvasRect.left;
+    const currentCenterY = (overlayRect.top + overlayRect.height / 2) - canvasRect.top;
+
+    const pctX = Math.max(0.05, Math.min(0.95, currentCenterX / canvasRect.width));
+    const pctY = Math.max(0.05, Math.min(0.95, currentCenterY / canvasRect.height));
+
+    if (state.currentProject && state.currentProject.settings) {
+      if (!state.currentProject.settings.subtitle_style) {
+        state.currentProject.settings.subtitle_style = {};
+      }
+      state.currentProject.settings.subtitle_style.pos_x_percent = pctX;
+      state.currentProject.settings.subtitle_style.pos_y_percent = pctY;
+
+      const activeClip = getActiveClip();
+      if (activeClip) {
+        activeClip.subtitle_pos_x_percent = pctX;
+        activeClip.subtitle_pos_y_percent = pctY;
+      }
+
+      debouncedSaveProject();
+    }
+  });
+
+  overlay.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resetSubtitlePosition();
+  });
+}
+
+function applySubtitlePosition(pctX, pctY) {
+  const overlay = document.getElementById('subtitle-overlay');
+  if (!overlay) return;
+
+  const x = Math.max(0.05, Math.min(0.95, pctX));
+  const y = Math.max(0.05, Math.min(0.95, pctY));
+
+  overlay.style.left = `${(x * 100).toFixed(2)}%`;
+  overlay.style.top = `${(y * 100).toFixed(2)}%`;
+  overlay.style.bottom = 'auto';
+  overlay.style.right = 'auto';
+  overlay.style.transform = 'translate(-50%, -50%)';
+}
+
+function resetSubtitlePosition() {
+  const presetSelect = document.getElementById('preset-select');
+  const presetKey = presetSelect ? presetSelect.value : 'tiktok_pop';
+  const preset = (state.presets && state.presets[presetKey]) ? state.presets[presetKey] : {};
+  const defaultY = preset.position === 'center' ? 0.5 : (preset.position === 'top' ? 0.15 : 0.85);
+
+  applySubtitlePosition(0.5, defaultY);
+
+  if (state.currentProject?.settings?.subtitle_style) {
+    state.currentProject.settings.subtitle_style.pos_x_percent = 0.5;
+    state.currentProject.settings.subtitle_style.pos_y_percent = defaultY;
+  }
+  const activeClip = getActiveClip();
+  if (activeClip) {
+    activeClip.subtitle_pos_x_percent = 0.5;
+    activeClip.subtitle_pos_y_percent = defaultY;
+  }
+  debouncedSaveProject();
+  showToast('Subtitle position reset to default', 'info', 1500);
 }
