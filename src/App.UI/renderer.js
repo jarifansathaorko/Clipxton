@@ -5315,10 +5315,16 @@ function resetSubtitlePosition() {
 let onscreenTextDragState = {
   isDragging: false,
   isResizing: false,
+  resizeMode: null,
   isEditing: false,
   offsetX: 0,
   offsetY: 0,
   startFontSize: 24,
+  startWidth: 200,
+  startHeight: 60,
+  startCanvasWidth: 300,
+  startCanvasHeight: 400,
+  startWidthPct: 0.82,
   startMouseX: 0,
   startMouseY: 0
 };
@@ -5337,13 +5343,23 @@ function applyOnscreenTextPosition(pctX, pctY) {
   overlay.style.transform = 'translate(-50%, -50%)';
 }
 
+function applyOnscreenTextWidth(widthPct) {
+  const overlay = document.getElementById('onscreen-text-overlay');
+  if (!overlay) return;
+
+  const clamped = Math.max(0.20, Math.min(0.96, widthPct));
+  overlay.dataset.widthPct = clamped.toFixed(4);
+  overlay.style.width = `${(clamped * 100).toFixed(2)}%`;
+  overlay.style.setProperty('--title-box-width', `${(clamped * 100).toFixed(2)}%`);
+}
+
 function applyOnscreenTextFontSize(sizePx) {
   const overlay = document.getElementById('onscreen-text-overlay');
   const display = document.getElementById('onscreen-text-display');
   const input = document.getElementById('onscreen-text-input');
   if (!overlay) return;
 
-  const validSize = Math.max(14, Math.min(54, sizePx));
+  const validSize = Math.max(12, Math.min(54, sizePx));
   overlay.style.setProperty('--title-font-size', `${validSize}px`);
   if (display) display.style.fontSize = `${validSize}px`;
   if (input) input.style.fontSize = `${validSize}px`;
@@ -5383,6 +5399,12 @@ function updateOnscreenTextForActiveClip() {
   display.textContent = titleText;
   if (input) input.value = titleText;
 
+  // Box Width (horizontal sizing)
+  const widthPct = (clip.on_screen_text_width_percent !== undefined && clip.on_screen_text_width_percent !== null)
+    ? clip.on_screen_text_width_percent
+    : 0.82;
+  applyOnscreenTextWidth(widthPct);
+
   // Position
   const posX = (clip.on_screen_text_pos_x_percent !== undefined && clip.on_screen_text_pos_x_percent !== null)
     ? clip.on_screen_text_pos_x_percent
@@ -5392,7 +5414,7 @@ function updateOnscreenTextForActiveClip() {
     : 0.18;
   applyOnscreenTextPosition(posX, posY);
 
-  // Font size
+  // Font size (vertical text sizing)
   const fontSize = (clip.on_screen_text_font_size !== undefined && clip.on_screen_text_font_size !== null)
     ? clip.on_screen_text_font_size
     : 24;
@@ -5460,12 +5482,14 @@ function resetOnscreenTextPosition() {
   if (clip) {
     clip.on_screen_text_pos_x_percent = 0.5;
     clip.on_screen_text_pos_y_percent = 0.18;
+    clip.on_screen_text_width_percent = 0.82;
     clip.on_screen_text_font_size = 24;
     debouncedSaveProject();
   }
   applyOnscreenTextPosition(0.5, 0.18);
+  applyOnscreenTextWidth(0.82);
   applyOnscreenTextFontSize(24);
-  showToast('Title hook reset to default position (top) and size', 'info', 1500);
+  showToast('Title hook reset to default position, width, and size', 'info', 1500);
 }
 
 function setupOnscreenTextControls() {
@@ -5474,16 +5498,15 @@ function setupOnscreenTextControls() {
   const display = document.getElementById('onscreen-text-display');
   const input = document.getElementById('onscreen-text-input');
   const btnEdit = document.getElementById('btn-edit-onscreen-text');
-  const resizeHandle = document.getElementById('onscreen-text-resize-handle');
   const dragBadge = document.getElementById('onscreen-text-drag-badge');
 
   if (!overlay || !canvas) return;
 
-  // Dragging
+  // Dragging to move box
   overlay.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
     if (onscreenTextDragState.isEditing) return;
-    if (e.target.closest('#onscreen-text-resize-handle') ||
+    if (e.target.closest('.onscreen-text-resize-handle') ||
         e.target.closest('#btn-edit-onscreen-text') ||
         e.target.closest('#onscreen-text-input')) {
       return;
@@ -5503,36 +5526,73 @@ function setupOnscreenTextControls() {
     onscreenTextDragState.offsetY = e.clientY - overlayCenterY;
   });
 
-  // Resizing via corner handle
-  if (resizeHandle) {
-    resizeHandle.addEventListener('mousedown', (e) => {
+  // Resizing via horizontal, vertical, and corner handles
+  overlay.querySelectorAll('.onscreen-text-resize-handle').forEach(h => {
+    h.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
 
+      const handleType = h.dataset.handle || (h.classList.contains('handle-e') ? 'e' : (h.classList.contains('handle-w') ? 'w' : (h.classList.contains('handle-s') ? 's' : (h.classList.contains('handle-sw') ? 'sw' : 'se'))));
+      onscreenTextDragState.resizeMode = handleType;
       onscreenTextDragState.isResizing = true;
       overlay.classList.add('is-resizing');
 
+      const canvasRect = canvas.getBoundingClientRect();
+      const overlayRect = overlay.getBoundingClientRect();
+      onscreenTextDragState.startCanvasWidth = canvasRect.width;
+      onscreenTextDragState.startCanvasHeight = canvasRect.height;
+      onscreenTextDragState.startWidth = overlayRect.width;
+      onscreenTextDragState.startHeight = overlayRect.height;
+
       const clip = getActiveClip();
       onscreenTextDragState.startFontSize = clip?.on_screen_text_font_size || 24;
+      onscreenTextDragState.startWidthPct = clip?.on_screen_text_width_percent || (onscreenTextDragState.startCanvasWidth > 0 ? (overlayRect.width / onscreenTextDragState.startCanvasWidth) : 0.82);
       onscreenTextDragState.startMouseX = e.clientX;
       onscreenTextDragState.startMouseY = e.clientY;
     });
-  }
+  });
 
   window.addEventListener('mousemove', (e) => {
-    // 1. Resizing
+    // 1. Resizing (Horizontally, Vertically, and Proportionally)
     if (onscreenTextDragState.isResizing) {
       e.preventDefault();
       const deltaX = e.clientX - onscreenTextDragState.startMouseX;
       const deltaY = e.clientY - onscreenTextDragState.startMouseY;
-      const delta = (deltaX + deltaY) * 0.5;
-      const newSize = Math.max(14, Math.min(54, Math.round(onscreenTextDragState.startFontSize + delta * 0.35)));
-      applyOnscreenTextFontSize(newSize);
+      const mode = onscreenTextDragState.resizeMode || 'se';
+      const startCanvasW = onscreenTextDragState.startCanvasWidth || 300;
+      const startW = onscreenTextDragState.startWidth || 200;
+      const startFS = onscreenTextDragState.startFontSize || 24;
+
+      if (mode === 'e' || mode === 'w') {
+        // Horizontal widening / narrowing
+        const sign = (mode === 'e') ? 1 : -1;
+        const newWidth = Math.max(90, Math.min(startCanvasW * 0.96, startW + (deltaX * sign) * 2));
+        const newWidthPct = newWidth / startCanvasW;
+        applyOnscreenTextWidth(newWidthPct);
+      } else if (mode === 's') {
+        // Vertical text sizing
+        const newFontSize = Math.max(12, Math.min(54, Math.round(startFS + deltaY * 0.35)));
+        applyOnscreenTextFontSize(newFontSize);
+      } else if (mode === 'se' || mode === 'sw') {
+        // Corner scaling: scales width AND text size simultaneously!
+        const signX = (mode === 'se') ? 1 : -1;
+        const newWidth = Math.max(90, Math.min(startCanvasW * 0.96, startW + (deltaX * signX) * 2));
+        const newWidthPct = newWidth / startCanvasW;
+        applyOnscreenTextWidth(newWidthPct);
+
+        // Dynamically scale text as whole size increases / decreases
+        const widthRatio = newWidth / Math.max(40, startW);
+        const fontFromWidth = startFS * widthRatio;
+        const fontFromHeight = startFS + deltaY * 0.35;
+        const combined = (fontFromWidth + fontFromHeight) * 0.5;
+        const newFontSize = Math.max(12, Math.min(54, Math.round(combined)));
+        applyOnscreenTextFontSize(newFontSize);
+      }
       return;
     }
 
-    // 2. Dragging
+    // 2. Dragging to move position
     if (onscreenTextDragState.isDragging) {
       e.preventDefault();
       const canvasRect = canvas.getBoundingClientRect();
@@ -5564,8 +5624,10 @@ function setupOnscreenTextControls() {
 
       const clip = getActiveClip();
       if (clip) {
-        const computedSize = parseInt(getComputedStyle(overlay).getPropertyValue('--title-font-size'), 10) || 24;
-        clip.on_screen_text_font_size = computedSize;
+        const currentWidthPct = parseFloat(overlay.dataset.widthPct) || 0.82;
+        const currentFontSize = parseInt(getComputedStyle(overlay).getPropertyValue('--title-font-size'), 10) || 24;
+        clip.on_screen_text_width_percent = currentWidthPct;
+        clip.on_screen_text_font_size = currentFontSize;
         debouncedSaveProject();
       }
     }
@@ -5622,7 +5684,7 @@ function setupOnscreenTextControls() {
     });
   }
 
-  // Double click drag badge to reset position and size
+  // Double click drag badge to reset position, width, and size
   if (dragBadge) {
     dragBadge.addEventListener('dblclick', (e) => {
       e.stopPropagation();

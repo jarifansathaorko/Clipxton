@@ -71,6 +71,7 @@ class NormalizedClip(BaseModel):
     on_screen_text_pos_x_percent: Optional[float] = 0.5 # 0.0 to 1.0 (horizontal center)
     on_screen_text_pos_y_percent: Optional[float] = 0.18 # 0.0 to 1.0 (vertical center, top of frame)
     on_screen_text_font_size: Optional[int] = 24 # Font size in preview px
+    on_screen_text_width_percent: Optional[float] = 0.82 # Box width as percentage of canvas width (0.2 to 0.94)
 
 class MediaMetadata(BaseModel):
     file_path: str

@@ -545,7 +545,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if include_title and is_title_enabled and title_raw:
         clean_title = title_raw.replace("{", "(").replace("}", ")").replace("\\", "/")
         clean_title = clean_title.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
-        wrapped_title = _wrap_title_lines(clean_title, max_line_len=24)
+        eff_title_w = getattr(clip, "on_screen_text_width_percent", 0.82)
+        if eff_title_w is None or eff_title_w <= 0:
+            eff_title_w = 0.82
+        eff_title_w = max(0.20, min(0.95, float(eff_title_w)))
+
+        # Calculate dynamic max line length based on box width and font size
+        max_line_len = max(10, int((target_width * eff_title_w) / max(1, scaled_title_size * 0.52)))
+        wrapped_title = _wrap_title_lines(clean_title, max_line_len=max_line_len)
 
         eff_title_x = getattr(clip, "on_screen_text_pos_x_percent", 0.5)
         if eff_title_x is None:
@@ -556,11 +563,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         target_title_x = int(target_width * max(0.05, min(0.95, float(eff_title_x))))
         target_title_y = int(target_height * max(0.05, min(0.95, float(eff_title_y))))
+        margin_h = max(20, int((target_width * (1.0 - eff_title_w)) / 2))
 
         title_start_str = ms_to_ass_time(0)
         title_end_str = ms_to_ass_time(clip_duration_ms)
         title_events.append(
-            f"Dialogue: 1,{title_start_str},{title_end_str},TitleHeader,,0,0,0,,{{\\an5\\pos({target_title_x},{target_title_y})}}{wrapped_title}"
+            f"Dialogue: 1,{title_start_str},{title_end_str},TitleHeader,,{margin_h},{margin_h},0,,{{\\an5\\pos({target_title_x},{target_title_y})}}{wrapped_title}"
         )
 
     sub_events = []
