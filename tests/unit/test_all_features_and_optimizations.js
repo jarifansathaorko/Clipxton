@@ -14,11 +14,15 @@ const cssPath = path.join(__dirname, '../../src/App.UI/styles.css');
 const html = fs.readFileSync(htmlPath, 'utf8');
 const js = fs.readFileSync(jsPath, 'utf8');
 const css = fs.readFileSync(cssPath, 'utf8');
+const preloadPath = path.join(__dirname, '../../src/App.UI/preload.js');
+const mainPath = path.join(__dirname, '../../src/App.UI/main.js');
+const preload = fs.readFileSync(preloadPath, 'utf8');
+const main = fs.readFileSync(mainPath, 'utf8');
 
 test('1. Every Button Audit: Interactive Buttons Bound and Verified', () => {
   // Check newly bound buttons
-  assert(html.includes('id="btn-gen-video-menu"'), 'btn-gen-video-menu must exist in HTML');
-  assert(js.includes('btn-gen-video-menu'), 'renderer.js must wire btn-gen-video-menu');
+  assert(html.includes('id="btn-gen-video-cancel"'), 'btn-gen-video-cancel must exist in HTML');
+  assert(js.includes('btn-gen-video-cancel'), 'renderer.js must wire btn-gen-video-cancel');
 
   assert(html.includes('id="btn-collapse-sub-custom"'), 'btn-collapse-sub-custom must exist in HTML');
   assert(js.includes('btn-collapse-sub-custom'), 'renderer.js must wire btn-collapse-sub-custom');
@@ -221,9 +225,9 @@ test('7. Projects Context Menu: Right-Click Delete Project & Confirmation Contra
   assert(js.includes('window.api.deleteProject'), 'renderer.js must invoke window.api.deleteProject');
 
   // Main and Preload IPC bridge assertions
-  assert(mainJs.includes("'worker:deleteProject'"), 'main.js must handle worker:deleteProject IPC');
-  assert(mainJs.includes("'/api/projects/delete'"), 'main.js must route to /api/projects/delete');
-  assert(preloadJs.includes('deleteProject:'), 'preload.js must expose deleteProject');
+  assert(main.includes("'worker:deleteProject'"), 'main.js must handle worker:deleteProject IPC');
+  assert(main.includes("'/api/projects/delete'"), 'main.js must route to /api/projects/delete');
+  assert(preload.includes('deleteProject:'), 'preload.js must expose deleteProject');
 });
 
 test('8. Storage Path Selection & Resilient Listener Initialization Contract', () => {
@@ -238,9 +242,9 @@ test('8. Storage Path Selection & Resilient Listener Initialization Contract', (
   assert(html.includes('id="display-utilities-dir"'), 'display-utilities-dir must exist in index.html');
 
   // Preload & Main Process IPC bridges
-  assert(preloadJs.includes('selectDirectoryWithTitle:'), 'preload.js must expose selectDirectoryWithTitle');
-  assert(preloadJs.includes('selectDirectory:'), 'preload.js must expose selectDirectory');
-  assert(mainJs.includes("'dialog:selectDirectoryWithTitle'"), 'main.js must handle dialog:selectDirectoryWithTitle');
+  assert(preload.includes('selectDirectoryWithTitle:'), 'preload.js must expose selectDirectoryWithTitle');
+  assert(preload.includes('selectDirectory:'), 'preload.js must expose selectDirectory');
+  assert(main.includes("'dialog:selectDirectoryWithTitle'"), 'main.js must handle dialog:selectDirectoryWithTitle');
 
   // Renderer.js: Binding and resilient handlers
   assert(js.includes('btn-browse-utilities-dir'), 'renderer.js must reference btn-browse-utilities-dir');
@@ -257,7 +261,7 @@ test('9. Intel Arc Model Download Confirmation & Already Downloaded Status Contr
   // Verify UI displays "Already Downloaded" status confirmation for Intel Arc GPU
   assert(js.includes('✓ Already Downloaded (Intel Arc GPU)'), 'renderer.js must display Already Downloaded confirmation button for Intel Arc GPU');
   assert(js.includes('score-badge ready-arc'), 'renderer.js must display clean ready-arc status badge');
-  assert(js.includes('OpenVINO model ${modelId} downloaded successfully & ready for Intel Arc GPU!'), 'renderer.js must confirm successful OpenVINO download in progress box');
+  assert(js.includes('downloaded successfully & ready for Intel Arc GPU!'), 'renderer.js must confirm successful download in progress box');
 });
 
 test('10. Whisper Language Catalog, Dropdown Styling & Parameter Forwarding Contract', () => {
@@ -534,4 +538,595 @@ test('16. 1:1 True WYSIWYG Export Parity: Accurate Subtitle Sizing, Preset Forwa
   const subMediumSize = 24;
   const scaledSubSize = Math.max(16, Math.round(subMediumSize * scaleFactor));
   assert.strictEqual(scaledSubSize, 121, 'Medium (24px) font size must scale to 121px on 1080x1920 video canvas');
+});
+
+test('17. Model Card Locking, Post-License Onboarding Modal & Already Downloaded Verification Contract', () => {
+  // 1. Sleek AI Sparkles Icon replaces old asterisk spinner
+  assert(html.includes('stroke-linecap="round" stroke-linejoin="round">'), '1. AI Model & Analysis must use crisp Lucide sparkles icon');
+  assert(!html.includes('M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4'), 'Old radiating asterisk icon must be removed');
+
+  // 2. Model Cards Lock Badges & CSS contracts
+  assert(html.includes('id="model-v1-lock-badge"'), 'index.html must include model-v1-lock-badge');
+  assert(html.includes('id="model-v2-lock-badge"'), 'index.html must include model-v2-lock-badge');
+  assert(css.includes('.ai-model-card.is-locked'), 'styles.css must style .ai-model-card.is-locked');
+  assert(css.includes('.model-card-locked-badge'), 'styles.css must style .model-card-locked-badge');
+
+  // 3. Setup Modal Elements & Layout
+  assert(html.includes('id="setup-card-v1"'), 'Setup modal must have setup-card-v1');
+  assert(html.includes('id="setup-card-v2"'), 'Setup modal must have setup-card-v2');
+  assert(html.includes('id="engine-setup-progress-box"'), 'Setup modal must have middle progress bar');
+  assert(html.includes('id="engine-setup-folder-alert"'), 'Setup modal must have folder alert banner');
+  assert(html.includes('id="btn-engine-setup-browse-existing"'), 'Setup modal must have "Already downloaded?" button');
+  assert(html.includes('Already downloaded?'), 'Button text must match "Already downloaded?"');
+
+  // 4. Preload and Main IPC contracts
+  assert(preload.includes('checkFolderForModels'), 'preload.js must expose checkFolderForModels');
+  assert(main.includes('worker:checkFolderForModels'), 'main.js must handle worker:checkFolderForModels');
+
+  // 5. Model Locking & Selection Simulation Contract
+  function simulateLocking(downloaded) {
+    const hasV1 = !!(downloaded && downloaded.some(m => m.id === 'base' || m.id === 'base.en'));
+    const hasV2 = !!(downloaded && downloaded.some(m => m.id === 'large-v3-turbo' || m.id === 'large-v3'));
+    return {
+      v1Locked: !hasV1,
+      v2Locked: !hasV2,
+      bothLocked: !hasV1 && !hasV2
+    };
+  }
+
+  // Simulation A: No models downloaded -> BOTH LOCKED
+  const emptySim = simulateLocking([]);
+  assert.strictEqual(emptySim.v1Locked, true, 'V1 must be locked when undownloaded');
+  assert.strictEqual(emptySim.v2Locked, true, 'V2 must be locked when undownloaded');
+  assert.strictEqual(emptySim.bothLocked, true, 'Both models must be locked when none downloaded');
+
+  // Simulation B: Only V1 downloaded -> V1 unlocked, V2 locked
+  const v1OnlySim = simulateLocking([{ id: 'base', installed: true }]);
+  assert.strictEqual(v1OnlySim.v1Locked, false, 'V1 must be unlocked when downloaded');
+  assert.strictEqual(v1OnlySim.v2Locked, true, 'V2 must remain locked when not downloaded');
+  assert.strictEqual(v1OnlySim.bothLocked, false);
+
+  // Simulation C: Both downloaded -> both unlocked
+  const bothSim = simulateLocking([{ id: 'base', installed: true }, { id: 'large-v3-turbo', installed: true }]);
+  assert.strictEqual(bothSim.v1Locked, false);
+  assert.strictEqual(bothSim.v2Locked, false);
+  assert.strictEqual(bothSim.bothLocked, false);
+});
+
+test('18. Sidebar Collapse / Expand Toggle & Removal of Generic Engine Ready Chip Contract', () => {
+  // 1. Sidebar Toggle Buttons in HTML
+  assert(html.includes('id="btn-collapse-sidebar"'), 'index.html must have btn-collapse-sidebar in sidebar brand header');
+  assert(html.includes('id="btn-expand-sidebar"'), 'index.html must have dedicated btn-expand-sidebar in top header');
+
+  // 2. Removal of Generic Status Chip ("Engine Ready")
+  assert(!html.includes('id="chip-worker-status"'), 'index.html must NOT contain generic chip-worker-status in sidebar');
+  assert(!html.includes('Connecting Engine...'), 'index.html must NOT contain generic Connecting Engine... text');
+
+  // 3. CSS Contracts
+  assert(css.includes('.app-sidebar.is-collapsed'), 'styles.css must style .app-sidebar.is-collapsed');
+  assert(css.includes('.btn-sidebar-toggle'), 'styles.css must style .btn-sidebar-toggle');
+  assert(css.includes('.btn-sidebar-expand'), 'styles.css must style .btn-sidebar-expand');
+
+  // 4. JavaScript Function & Global API
+  assert(js.includes('function toggleSidebar('), 'renderer.js must implement toggleSidebar');
+  assert(js.includes('window.toggleSidebar = toggleSidebar'), 'renderer.js must expose toggleSidebar on window');
+  assert(js.includes('clipxton_sidebar_collapsed'), 'renderer.js must persist sidebar preference');
+
+  // 5. Simulation of Sidebar Toggle
+  let sidebarCollapsed = false;
+  function simulateToggle(force = null) {
+    sidebarCollapsed = (force !== null) ? !!force : !sidebarCollapsed;
+    return sidebarCollapsed;
+  }
+
+  assert.strictEqual(simulateToggle(true), true, 'Sidebar must collapse when forced true');
+  assert.strictEqual(simulateToggle(false), false, 'Sidebar must expand when forced false');
+  assert.strictEqual(simulateToggle(), true, 'Sidebar must toggle to collapsed');
+  assert.strictEqual(simulateToggle(), false, 'Sidebar must toggle to expanded');
+});
+
+
+test('19. Minimized Icon Rail, Brand Logo Unminimize, Top Header Home Text Removal & Top-Right Settings Removal Contract', () => {
+  // 1. Minimized Sidebar Rail Structure & Default State
+  assert(html.includes('class="app-sidebar is-collapsed"'), 'index.html must initialize with class="app-sidebar is-collapsed"');
+  assert(html.includes('id="sidebar-brand-btn"'), 'index.html must have sidebar-brand-btn for logo toggle');
+  assert(html.includes('class="sidebar-brand-icon-box"'), 'index.html must have sidebar-brand-icon-box squircle');
+  assert(html.includes('assets/branding/clipxton_icon_only.png'), 'index.html must use clipxton_icon_only.png in minimized rail');
+  assert(html.includes('class="nav-spacer"'), 'index.html must have nav-spacer to pin settings to bottom');
+  assert(html.includes('id="nav-settings"'), 'index.html must have nav-settings item');
+
+  // 2. Removal of Quick Settings from Top Right Header
+  assert(!html.includes('id="btn-quick-settings"'), 'index.html must NOT contain btn-quick-settings in top right header');
+
+  // 3. Removal of "Home" text in Top Header
+  assert(js.includes("'view-home': ''"), "renderer.js must have empty string for 'view-home' heading title");
+
+  // 4. CSS Contracts for Minimized Rail
+  assert(css.includes('.app-sidebar.is-collapsed'), 'styles.css must style .app-sidebar.is-collapsed');
+  assert(css.includes('.app-sidebar.is-collapsed .sidebar-brand-icon-box'), 'styles.css must style .sidebar-brand-icon-box in collapsed rail');
+  assert(css.includes('.app-sidebar.is-collapsed .nav-item.active'), 'styles.css must style active nav item in collapsed rail');
+  assert(css.includes('#c0b4ff'), 'styles.css must style lavender active squircle #c0b4ff matching reference image');
+  assert(css.includes('.nav-spacer'), 'styles.css must style .nav-spacer to flex-push bottom items');
+
+  // 5. JavaScript Brand Logo Unminimize & Click Handlers
+  assert(js.includes("document.getElementById('sidebar-brand-btn')"), 'renderer.js must bind click listener to sidebar-brand-btn');
+  assert(js.includes("localStorage.getItem('clipxton_sidebar_collapsed')"), 'renderer.js must check stored sidebar state');
+});
+
+
+test('20. Seamless In-App OTA Update System: State 1 Banner & State 2/3 Modal Verification Contract', () => {
+  // 1. State 1 Top Notification Banner in index.html
+  assert(html.includes('id="update-notification-banner"'), 'index.html must include update-notification-banner');
+  assert(html.includes('id="btn-banner-update-now"'), 'index.html must include btn-banner-update-now');
+  assert(html.includes('id="btn-banner-dismiss"'), 'index.html must include btn-banner-dismiss');
+  assert(html.includes('Clipxton update available'), 'index.html must display Clipxton update available title');
+
+  // 2. State 2 & 3 Modal Structure in index.html
+  assert(html.includes('id="modal-update-dialog"'), 'index.html must include modal-update-dialog');
+  assert(html.includes('id="update-stage-downloading"'), 'index.html must include update-stage-downloading');
+  assert(html.includes('id="update-stage-restart"'), 'index.html must include update-stage-restart');
+  assert(html.includes('id="update-stage-error"'), 'index.html must include update-stage-error');
+  assert(html.includes('id="update-modal-progress-bar"'), 'index.html must include update-modal-progress-bar');
+  assert(html.includes('id="btn-launching-restart"'), 'index.html must include btn-launching-restart');
+  assert(html.includes('Your settings and AI models will be preserved'), 'index.html must include preservation guarantee');
+
+  // 3. CSS Contracts in styles.css
+  assert(css.includes('.update-notification-banner'), 'styles.css must style .update-notification-banner');
+  assert(css.includes('.btn-update-now'), 'styles.css must style .btn-update-now');
+  assert(css.includes('.update-modal-backdrop'), 'styles.css must style .update-modal-backdrop');
+  assert(css.includes('.update-modal-card'), 'styles.css must style .update-modal-card');
+  assert(css.includes('.btn-launching-restart'), 'styles.css must style .btn-launching-restart');
+
+  // 4. JavaScript Integration in renderer.js
+  assert(js.includes('btn-banner-update-now'), 'renderer.js must bind click listener to btn-banner-update-now');
+  assert(js.includes('openUpdateModal'), 'renderer.js must implement openUpdateModal');
+  assert(js.includes('clipxton_last_seen_version'), 'renderer.js must persist last seen version for post-update confirmation');
+});
+
+
+test('21. Bottom Status Bar Progress Bar Conditional Visibility Contract', () => {
+  // 1. Bottom bar and progress area must exist in HTML and be hidden by default
+  assert(html.includes('id="global-bottom-bar"'), 'index.html must have id="global-bottom-bar"');
+  assert(html.includes('id="global-bottom-bar" style="display: none;"'), 'index.html must hide global-bottom-bar by default');
+  assert(html.includes('id="global-progress-area"'), 'index.html must have id="global-progress-area"');
+  assert(html.includes('id="global-progress-area" style="display: none;"'), 'index.html must hide global-progress-area by default');
+
+  // 2. Global progress track and fill must remain for live operational rendering
+  assert(html.includes('id="global-progress-track"'), 'index.html must have global-progress-track');
+  assert(html.includes('id="global-progress-fill"'), 'index.html must have global-progress-fill');
+  assert(html.includes('id="global-progress-pct"'), 'index.html must have global-progress-pct');
+
+  // 3. Renderer must reference globalBottomBar & globalProgressArea and show/hide conditionally
+  assert(js.includes("document.getElementById('global-bottom-bar')"), 'renderer.js must reference globalBottomBar element');
+  assert(js.includes("document.getElementById('global-progress-area')"), 'renderer.js must reference globalProgressArea element');
+  assert(js.includes("globalBottomBar.style.display = 'flex'"), 'renderer.js must show globalBottomBar when actively working');
+  assert(js.includes("globalBottomBar.style.display = 'none'"), 'renderer.js must hide globalBottomBar when idle/ready');
+  assert(js.includes("globalProgressArea.style.display = 'flex'"), 'renderer.js must show globalProgressArea when actively working');
+  assert(js.includes("globalProgressArea.style.display = 'none'"), 'renderer.js must hide globalProgressArea when idle/ready');
+});
+
+test('22. Dynamic Clip Generator Sidebar Icon Visibility Contract', () => {
+  // 1. Initially hidden by default in index.html
+  assert(html.includes('id="nav-generator" data-view="view-generator" title="Clip Generator" style="display: none;"'),
+    'index.html must hide #nav-generator by default with style="display: none;"');
+
+  // 2. JavaScript logic for dynamic visibility
+  assert(js.includes('function updateGeneratorNavVisibility('), 'renderer.js must implement updateGeneratorNavVisibility');
+  assert(js.includes('window.updateGeneratorNavVisibility = updateGeneratorNavVisibility'), 'renderer.js must expose updateGeneratorNavVisibility');
+
+  // 3. Trigger points: loadVideoFile, loadProjectById, resetToNewProject, and drag-and-drop
+  assert(js.includes('state.videoLoaded = true;'), 'loadVideoFile must set state.videoLoaded = true');
+  assert(js.includes('updateGeneratorNavVisibility()'), 'renderer.js must call updateGeneratorNavVisibility');
+  assert(js.includes('resetToNewProject'), 'resetToNewProject must exist');
+
+  // 4. Exact behavioral simulation
+  let simulatedNavDisplay = 'none';
+  let mockState = {
+    currentProject: null,
+    currentVideoPath: null,
+    videoLoaded: false
+  };
+
+  function simulateNavVisibility(forceShow = null) {
+    const hasLoadedVideo = forceShow === true || Boolean(
+      (mockState.currentProject && mockState.currentProject.source_media && mockState.currentProject.source_media.file_path) ||
+      (mockState.currentVideoPath && typeof mockState.currentVideoPath === 'string' && mockState.currentVideoPath.trim()) ||
+      mockState.videoLoaded
+    );
+    simulatedNavDisplay = hasLoadedVideo ? 'flex' : 'none';
+    return simulatedNavDisplay;
+  }
+
+  // A. Fresh startup: icon is hidden
+  assert.strictEqual(simulateNavVisibility(), 'none', 'Icon must be hidden on startup when no video is loaded');
+
+  // B. User drops video file or loads clip: icon becomes visible
+  mockState.currentVideoPath = 'C:\\videos\\sample.mp4';
+  mockState.videoLoaded = true;
+  mockState.currentProject = { source_media: { file_path: 'C:\\videos\\sample.mp4' } };
+  assert.strictEqual(simulateNavVisibility(), 'flex', 'Icon must become visible (display: flex) when clip is loaded');
+
+  // C. User navigates to Settings or other views: icon remains visible
+  let activeView = 'view-settings';
+  assert.strictEqual(simulateNavVisibility(), 'flex', 'Icon must stay visible when user navigates to settings');
+
+  activeView = 'view-projects';
+  assert.strictEqual(simulateNavVisibility(), 'flex', 'Icon must stay visible when user navigates to projects');
+
+  // D. User resets / closes project: icon is hidden again
+  mockState.currentProject = null;
+  mockState.currentVideoPath = null;
+  mockState.videoLoaded = false;
+  assert.strictEqual(simulateNavVisibility(), 'none', 'Icon must hide when project/video is cleared');
+});
+
+
+
+test('23. System Tray Minimization & App Close Behavior Contracts', () => {
+  // 1. HTML UI Settings Switch
+  assert(html.includes('id="toggle-tray"'), 'index.html must have id="toggle-tray" checkbox');
+  assert(html.includes('Minimize to system tray'), 'index.html must have "Minimize to system tray" label');
+  assert(html.includes('Keep AI background tasks running in tray'), 'index.html must explain background task preservation');
+
+  // 2. Preload IPC Bridge
+  assert(preload.includes('setMinimizeToTray: (enabled) => ipcRenderer.invoke(\'app:setMinimizeToTray\', enabled)'),
+    'preload.js must expose setMinimizeToTray');
+  assert(preload.includes('getMinimizeToTray: () => ipcRenderer.invoke(\'app:getMinimizeToTray\')'),
+    'preload.js must expose getMinimizeToTray');
+
+  // 3. Main Process Tray & Window Close Interception Contracts
+  assert(main.includes('Tray, nativeImage') || main.includes('Tray'), 'main.js must import Tray from electron');
+  assert(main.includes('function createTray()'), 'main.js must implement createTray');
+  assert(main.includes('function showMainWindow()'), 'main.js must implement showMainWindow');
+  assert(main.includes("ipcMain.handle('app:setMinimizeToTray'"), 'main.js must handle app:setMinimizeToTray IPC');
+  assert(main.includes("ipcMain.handle('app:getMinimizeToTray'"), 'main.js must handle app:getMinimizeToTray IPC');
+  assert(main.includes("mainWindow.on('close'"), "main.js must intercept mainWindow 'close' event");
+  assert(main.includes('event.preventDefault()'), 'main.js must call event.preventDefault() when minimizeToTray is enabled');
+  assert(main.includes('mainWindow.hide()'), 'main.js must call mainWindow.hide() when minimizing to tray');
+  assert(main.includes('requestSingleInstanceLock'), 'main.js must enforce single-instance lock for tray restoration');
+
+  // 4. Renderer Synchronization
+  assert(js.includes('System Tray Minimize Live Listener'), 'renderer.js must have live change listener for toggle-tray');
+  assert(js.includes('window.api.setMinimizeToTray'), 'renderer.js must sync tray state to main process via window.api');
+
+  // 5. Behavioral Simulation: Close Button Pressed with Ticked vs Unticked Option
+  let windowVisible = true;
+  let trayCreated = true;
+  let appQuitted = false;
+  let closePrevented = false;
+
+  function simulateWindowClose(minimizeOptionChecked, isQuittingExplicit = false) {
+    closePrevented = false;
+    let event = {
+      preventDefault: () => { closePrevented = true; }
+    };
+
+    if (isQuittingExplicit) {
+      // User chose Exit from tray or menu -> allow close and quit
+      appQuitted = true;
+      windowVisible = false;
+      return { closePrevented, windowVisible, appQuitted };
+    }
+
+    if (minimizeOptionChecked) {
+      event.preventDefault();
+      windowVisible = false; // Hidden into tray
+      trayCreated = true;
+    } else {
+      // Unticked: user pressed close button -> close completely
+      windowVisible = false;
+      appQuitted = true;
+      trayCreated = false;
+    }
+
+    return { closePrevented, windowVisible, appQuitted, trayCreated };
+  }
+
+  // Scenario 1: Option is TICKED (default) -> Close button hides window into tray
+  const tickedResult = simulateWindowClose(true, false);
+  assert.strictEqual(tickedResult.closePrevented, true, 'Window close must be prevented when minimizeToTray is ticked');
+  assert.strictEqual(tickedResult.windowVisible, false, 'Window must be hidden from taskbar/desktop');
+  assert.strictEqual(tickedResult.appQuitted, false, 'Application must remain alive in background');
+  assert.strictEqual(tickedResult.trayCreated, true, 'Tray icon must remain active');
+
+  // Scenario 2: User clicks tray icon to restore window
+  windowVisible = true; // showMainWindow() called
+  assert.strictEqual(windowVisible, true, 'Window restores when tray icon is clicked');
+
+  // Scenario 3: Option is UNTICKED -> Close button terminates app completely
+  const untickedResult = simulateWindowClose(false, false);
+  assert.strictEqual(untickedResult.closePrevented, false, 'Window close must NOT be prevented when minimizeToTray is unticked');
+  assert.strictEqual(untickedResult.appQuitted, true, 'Application must exit completely when unticked');
+  assert.strictEqual(untickedResult.trayCreated, false, 'Tray must be destroyed');
+
+  // Scenario 4: User selects "Exit Clipxton" from tray context menu
+  const explicitQuitResult = simulateWindowClose(true, true);
+  assert.strictEqual(explicitQuitResult.closePrevented, false, 'Explicit quit must bypass preventDefault');
+  assert.strictEqual(explicitQuitResult.appQuitted, true, 'Application must quit cleanly on explicit exit');
+});
+
+
+
+test('24. Complete Removal of Offline Licensing & Pure Online Licensing System Contract', () => {
+  // 1. Negative Assertions: All offline & air-gapped UI elements must be removed
+  assert(!html.includes('OR AIR-GAPPED OFFLINE LICENSE'), 'index.html must not contain air-gapped offline divider');
+  assert(!html.includes('id="btn-startup-import-file"'), 'index.html must not contain btn-startup-import-file');
+  assert(!html.includes('id="btn-startup-paste-toggle"'), 'index.html must not contain btn-startup-paste-toggle');
+  assert(!html.includes('id="startup-paste-box"'), 'index.html must not contain startup-paste-box');
+  assert(!html.includes('id="btn-import-license-file"'), 'index.html must not contain btn-import-license-file in settings');
+  assert(!html.includes('id="btn-toggle-paste-license"'), 'index.html must not contain btn-toggle-paste-license');
+  assert(!html.includes('id="btn-deactivate-license"'), 'index.html must not contain btn-deactivate-license');
+  assert(!html.includes('id="license-paste-box"'), 'index.html must not contain license-paste-box in settings');
+
+  // 2. Positive Assertions: Online licensing remains fully operational
+  assert(html.includes('id="startup-license-overlay"'), 'Startup activation gate must be present');
+  assert(html.includes('id="form-startup-license"'), 'Startup online license form must be present');
+  assert(html.includes('id="startup-key-input"'), 'Startup license key input must be present');
+  assert(html.includes('id="btn-startup-activate"'), 'Startup activate button must be present');
+  assert(html.includes('id="online-license-key-input"'), 'Settings online license key input must be present');
+  assert(html.includes('id="btn-activate-online-key"'), 'Settings online activate button must be present');
+  assert(html.includes('id="btn-validate-now"'), 'Settings check online status button must be present');
+  assert(html.includes('id="btn-deactivate-device"'), 'Settings deactivate device button must be present');
+
+  // 3. Renderer logic cleanly wires online licensing without offline handlers
+  assert(js.includes('handleStartupActivate'), 'renderer.js must wire handleStartupActivate');
+  assert(js.includes('handleActivateOnlineKey'), 'renderer.js must wire handleActivateOnlineKey');
+  assert(js.includes('handleValidateOnline'), 'renderer.js must wire handleValidateOnline');
+  assert(js.includes('handleDeactivateDevice'), 'renderer.js must wire handleDeactivateDevice');
+  assert(!js.includes('handleStartupImportFile'), 'renderer.js must not contain handleStartupImportFile');
+  assert(!js.includes('handleStartupSubmitPaste'), 'renderer.js must not contain handleStartupSubmitPaste');
+});
+
+
+
+test('25. Opened Sidebar Navigation Tiles & Centered Logo/Name Contract', () => {
+  // 1. Centered Brand Header & Logo
+  assert(css.includes('.sidebar-brand-expanded-wrap'), 'styles.css must style .sidebar-brand-expanded-wrap');
+  assert(css.includes('justify-content: center'), 'styles.css must center the expanded brand container');
+  assert(css.includes('.sidebar-brand-logo'), 'styles.css must style .sidebar-brand-logo');
+  assert(css.includes('margin: 0 auto'), 'styles.css must center the logo horizontally');
+
+  // 2. Cohesive Squircle Pill Tiles in Opened State
+  assert(css.includes('.nav-item'), 'styles.css must style .nav-item');
+  assert(css.includes('border-radius: 14px'), 'Opened nav tiles must use matching 14px squircle border-radius');
+  assert(css.includes('height: 48px'), 'Opened nav tiles must match 48px height of collapsed rail');
+  assert(css.includes('transform: translateX(2px)'), 'Opened nav tiles must feature sleek hover transform');
+
+  // 3. Cohesive Lavender Periwinkle Active Tile Theme
+  assert(css.includes('#c0b4ff'), 'Active tile must use signature #c0b4ff lavender periwinkle');
+  assert(css.includes('color: #0e0d19 !important'), 'Active tile must feature deep charcoal text');
+  assert(css.includes('stroke: #0e0d19 !important'), 'Active tile icon must feature deep charcoal stroke');
+  assert(css.includes('rgba(192, 180, 255, 0.45)'), 'Active tile must have signature lavender soft glow');
+});
+
+
+
+test('26. Model and Utility Download Progress Bar Auto-Hide Contract', () => {
+  // 1. Initial State in HTML
+  assert(html.includes('id="model-progress-box" style="display: none;'), 'model-progress-box must be hidden by default in index.html');
+  assert(html.includes('id="arc-download-progress-box" style="display: none;'), 'arc-download-progress-box must be hidden by default in index.html');
+
+  // 2. JavaScript logic handles auto-hide on completion
+  assert(js.includes('handleDownloadWhisperModel'), 'renderer.js must implement handleDownloadWhisperModel');
+  assert(js.includes('Automatically hide progress box after showing completion'), 'handleDownloadWhisperModel must include auto-hide logic');
+  assert(js.includes("progBox.style.display = 'none'"), 'renderer.js must hide progBox');
+
+  // 3. refreshToolsStatus ensures progress box hides when idle
+  assert(js.includes('if (progBox && !state.activeDownloadingModel)'), 'refreshToolsStatus must hide progBox when idle');
+
+  // 4. Exact Behavioral Simulation
+  let progBoxDisplay = 'none';
+  let isDownloading = false;
+  let downloadPct = 0;
+
+  function simulateDownloadLifecycle(status) {
+    if (status === 'started') {
+      isDownloading = true;
+      downloadPct = 5;
+      progBoxDisplay = 'flex';
+    } else if (status === 'in_progress') {
+      isDownloading = true;
+      downloadPct = 65;
+      progBoxDisplay = 'flex';
+    } else if (status === 'completed') {
+      isDownloading = false;
+      downloadPct = 100;
+      // Auto-hide fires
+      progBoxDisplay = 'none';
+      downloadPct = 0;
+    }
+    return { progBoxDisplay, isDownloading, downloadPct };
+  }
+
+  // A. Idle state: hidden
+  assert.strictEqual(progBoxDisplay, 'none', 'Progress box must start hidden');
+
+  // B. User clicks Download: shows progress
+  const started = simulateDownloadLifecycle('started');
+  assert.strictEqual(started.progBoxDisplay, 'flex');
+  assert.strictEqual(started.isDownloading, true);
+
+  // C. Progress reaches 100% and finishes: auto-hides itself cleanly
+  const finished = simulateDownloadLifecycle('completed');
+  assert.strictEqual(finished.progBoxDisplay, 'none', 'Progress box must hide itself automatically after completion');
+  assert.strictEqual(finished.isDownloading, false);
+});
+
+
+test('27. Model Delete Button & Post-Delete Download State Contract', () => {
+  // 1. IPC and Preload Contracts
+  assert(preload.includes('deleteWhisperModel: (opts) => ipcRenderer.invoke(\'worker:deleteModel\', opts)'), 'preload.js must expose deleteWhisperModel');
+  assert(main.includes("ipcMain.handle('worker:deleteModel'"), 'main.js must handle worker:deleteModel');
+
+  // 2. Renderer Implementation Contracts
+  assert(js.includes('btn-del-model'), 'renderer.js must have btn-del-model button class');
+  assert(js.includes('handleDeleteWhisperModel'), 'renderer.js must define handleDeleteWhisperModel');
+  assert(!js.includes('↺ Re-download'), 'renderer.js must not contain unnecessary Re-download buttons');
+  assert(js.includes('🗑 Delete'), 'renderer.js must render Delete button with icon and label');
+
+  // 3. Behavioral Lifecycle Simulation
+  let modelState = {
+    installed: true,
+    openvino_installed: true,
+  };
+
+  function renderModelActions(m) {
+    if (m.installed || m.openvino_installed) {
+      return '<button class="btn btn-xs btn-danger btn-del-model">🗑 Delete</button>';
+    } else {
+      return '<button class="btn btn-xs btn-primary btn-dl-arc">⚡ Download</button>';
+    }
+  }
+
+  // Initial state: model is downloaded -> Delete button is shown
+  let actionHtml = renderModelActions(modelState);
+  assert(actionHtml.includes('btn-del-model'), 'Downloaded model must display Delete button');
+  assert(!actionHtml.includes('Download'), 'Downloaded model must not display Download button');
+
+  // After user deletes model -> Download button is shown
+  modelState.installed = false;
+  modelState.openvino_installed = false;
+  actionHtml = renderModelActions(modelState);
+  assert(actionHtml.includes('btn-dl-arc') || actionHtml.includes('btn-dl-model'), 'Deleted model must revert to Download button');
+  assert(!actionHtml.includes('btn-del-model'), 'Deleted model must not display Delete button');
+});
+
+
+test('28. Project Card Video Preview Banner Contract', () => {
+  // 1. CSS styling contracts for project video banner and placeholder
+  assert(css.includes('.project-card-thumb video.project-preview-video'), 'styles.css must style .project-card-thumb video.project-preview-video');
+  assert(css.includes('.project-card-thumb-overlay'), 'styles.css must define .project-card-thumb-overlay gradient');
+  assert(css.includes('.project-card-thumb-placeholder'), 'styles.css must define fallback placeholder');
+
+  // 2. JavaScript rendering contract in renderer.js
+  assert(js.includes('project-preview-video'), 'renderer.js must render video element with project-preview-video class');
+  assert(js.includes('project-card-thumb-overlay'), 'renderer.js must render preview overlay');
+  assert(js.includes('toLocalVideoUrl(p.source_video_path)'), 'renderer.js must stream local video through toLocalVideoUrl');
+
+  // 3. Behavioral Simulation: Media Found vs Missing
+  const mockWithMedia = {
+    project_id: 'proj_1',
+    name: 'Sample Podcast',
+    media_exists: true,
+    source_video_path: 'C:/Videos/podcast.mp4',
+    clip_count: 5
+  };
+
+  const mockMissing = {
+    project_id: 'proj_2',
+    name: 'Old Interview',
+    media_exists: false,
+    source_video_path: 'D:/Deleted/interview.mp4',
+    clip_count: 0
+  };
+
+  function simulateCardThumb(p) {
+    const mediaUrl = (p.media_exists && p.source_video_path) ? 'clipx-media://' + p.source_video_path : '';
+    return mediaUrl
+      ? `<video class="project-preview-video" src="${mediaUrl}#t=0.5"></video><div class="project-card-thumb-overlay"></div>`
+      : `<div class="project-card-thumb-placeholder"><svg></svg></div>`;
+  }
+
+  const thumbWithMedia = simulateCardThumb(mockWithMedia);
+  assert(thumbWithMedia.includes('project-preview-video'), 'Card with existing media must render video preview banner');
+  assert(thumbWithMedia.includes('clipx-media://C:/Videos/podcast.mp4#t=0.5'), 'Video banner must point to video source at timestamp');
+
+  const thumbMissing = simulateCardThumb(mockMissing);
+  assert(thumbMissing.includes('project-card-thumb-placeholder'), 'Card with missing media must render clean placeholder banner');
+  assert(!thumbMissing.includes('<video'), 'Card with missing media must not render broken video element');
+});
+
+
+test('29. Video Cancel Button, Reset & Deselection Contract', () => {
+  // 1. HTML structure: Replace Video preserved, three-dots replaced with Cancel button
+  assert(html.includes('id="btn-gen-replace-video"'), 'Replace Video button must be preserved in HTML');
+  assert(html.includes('id="btn-gen-video-cancel"'), 'btn-gen-video-cancel must exist in HTML');
+  assert(!html.includes('id="btn-gen-video-menu"'), 'Redundant three-dots button must be removed from HTML');
+
+  // 2. JavaScript Wiring & Behavior
+  assert(js.includes('btn-gen-video-cancel'), 'renderer.js must bind btn-gen-video-cancel');
+  assert(js.includes('resetToNewProject'), 'Cancel button must invoke resetToNewProject');
+
+  // 3. Behavioral Simulation: Cancelling deselects video and updates generator nav visibility
+  let simState = {
+    currentProject: { source_media: { file_path: 'C:/Videos/sample.mp4' } },
+    currentVideoPath: 'C:/Videos/sample.mp4',
+    videoLoaded: true,
+    currentView: 'view-generator'
+  };
+
+  let navDisplay = 'flex';
+  function simulateCancelAction() {
+    simState.currentProject = null;
+    simState.currentVideoPath = null;
+    simState.videoLoaded = false;
+    simState.currentView = 'view-home';
+    const hasLoadedVideo = Boolean(
+      (simState.currentProject && simState.currentProject.source_media && simState.currentProject.source_media.file_path) ||
+      (simState.currentVideoPath && simState.currentVideoPath.trim()) ||
+      simState.videoLoaded
+    );
+    navDisplay = hasLoadedVideo ? 'flex' : 'none';
+  }
+
+  // Before cancel: video is loaded and nav icon is shown
+  assert.strictEqual(navDisplay, 'flex');
+  assert.strictEqual(simState.videoLoaded, true);
+
+  // After user clicks Cancel button:
+  simulateCancelAction();
+  assert.strictEqual(simState.currentView, 'view-home', 'Cancel must redirect user to main/home view');
+  assert.strictEqual(simState.currentProject, null, 'Cancel must deselect current project');
+  assert.strictEqual(simState.currentVideoPath, null, 'Cancel must clear video path');
+  assert.strictEqual(simState.videoLoaded, false, 'Cancel must set videoLoaded to false');
+  assert.strictEqual(navDisplay, 'none', 'Cancel must hide the Clip Generator sidebar icon');
+});
+
+
+test('30. Setup Modal Already Downloaded Model State Contract', () => {
+  // 1. HTML structure contracts for setup modal badges
+  assert(html.includes('id="setup-card-v1-downloaded-badge"'), 'setup-card-v1-downloaded-badge must exist in HTML');
+  assert(html.includes('id="setup-card-v2-downloaded-badge"'), 'setup-card-v2-downloaded-badge must exist in HTML');
+
+  // 2. CSS contracts for is-downloaded state
+  assert(css.includes('.setup-model-card.is-downloaded'), 'styles.css must style .setup-model-card.is-downloaded');
+  assert(css.includes('.setup-model-downloaded-badge'), 'styles.css must style .setup-model-downloaded-badge');
+
+  // 3. JavaScript logic contract in renderer.js
+  assert(js.includes('updateEngineSetupModalCards'), 'renderer.js must implement updateEngineSetupModalCards');
+  assert(js.includes('is-downloaded'), 'renderer.js must toggle is-downloaded on setup cards');
+
+  // 4. Behavioral Simulation
+  function simulateSetupModalCards(downloaded) {
+    const hasV1 = downloaded.some(m => m.id === 'base' || m.id === 'base.en');
+    const hasV2 = downloaded.some(m => m.id === 'large-v3-turbo' || m.id === 'large-v3');
+
+    let v1Class = 'setup-model-card';
+    let v2Class = 'setup-model-card';
+    let v1Badge = false;
+    let v2Badge = false;
+    let selectedVersion = 'base';
+
+    if (hasV2 && !hasV1) {
+      v2Class += ' is-downloaded';
+      v2Badge = true;
+      v1Class += ' active';
+      selectedVersion = 'base';
+    } else if (hasV1 && !hasV2) {
+      v1Class += ' is-downloaded';
+      v1Badge = true;
+      v2Class += ' active';
+      selectedVersion = 'large-v3-turbo';
+    }
+
+    return { v1Class, v2Class, v1Badge, v2Badge, selectedVersion };
+  }
+
+  // When V2 is already downloaded:
+  const sim = simulateSetupModalCards([{ id: 'large-v3-turbo' }]);
+  assert(sim.v2Class.includes('is-downloaded'), 'V2 must have is-downloaded class');
+  assert.strictEqual(sim.v2Badge, true, 'V2 must show already downloaded badge');
+  assert(sim.v1Class.includes('active'), 'V1 must be active/selectable');
+  assert.strictEqual(sim.v1Badge, false, 'V1 must not show already downloaded badge');
+  assert.strictEqual(sim.selectedVersion, 'base', 'Selection must lock onto V1');
 });

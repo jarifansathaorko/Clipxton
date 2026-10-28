@@ -37,3 +37,5 @@ dev_keys/
 # Agent and skill caches
 .agents/
 skills-lock.json
+
+.license_store/

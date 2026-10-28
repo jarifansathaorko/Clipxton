@@ -226,6 +226,8 @@ const logsConsole = document.getElementById('logs-console');
 const bottomStatusDot = document.getElementById('bottom-status-dot');
 const bottomStatusTitle = document.getElementById('bottom-status-title');
 const bottomStatusDetail = document.getElementById('bottom-status-detail');
+const globalBottomBar = document.getElementById('global-bottom-bar');
+const globalProgressArea = document.getElementById('global-progress-area');
 const globalProgressTrack = document.getElementById('global-progress-track');
 const globalProgressFill = document.getElementById('global-progress-fill');
 const globalProgressPct = document.getElementById('global-progress-pct');
@@ -392,20 +394,33 @@ function updateBottomBar(options = {}) {
     bottomStatusDot.className = `status-indicator-dot ${status}`;
   }
 
-  if (percent !== null && percent !== undefined) {
-    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  // Only show bottom bar & progress bar when actively performing an operation (exporting, transcribing, or busy operation with percent)
+  const isPerformingAction = Boolean(
+    state.isExporting || 
+    state.isTranscribing || 
+    status === 'busy' || 
+    (percent !== null && percent !== undefined && ((typeof percent === 'number' && percent > 0 && percent < 100) || status === 'busy'))
+  );
+
+  if (isPerformingAction) {
+    if (globalBottomBar) globalBottomBar.style.display = 'flex';
+    if (globalProgressArea) globalProgressArea.style.display = 'flex';
+    const clamped = Math.max(0, Math.min(100, Math.round(percent || 0)));
     if (globalProgressFill) globalProgressFill.style.width = `${clamped}%`;
     if (globalProgressPct) {
       globalProgressPct.style.display = 'inline-block';
       globalProgressPct.textContent = `${clamped}%`;
     }
+    if (globalProgressEta) {
+      globalProgressEta.textContent = eta ? `ETA: ${eta}` : '';
+    }
   } else {
+    // Hide entire bottom bar when idle/ready to keep the interface completely clean
+    if (globalBottomBar) globalBottomBar.style.display = 'none';
+    if (globalProgressArea) globalProgressArea.style.display = 'none';
     if (globalProgressFill) globalProgressFill.style.width = '0%';
     if (globalProgressPct) globalProgressPct.style.display = 'none';
-  }
-
-  if (globalProgressEta) {
-    globalProgressEta.textContent = eta ? `ETA: ${eta}` : '';
+    if (globalProgressEta) globalProgressEta.textContent = '';
   }
 
   if (btnGlobalCancel) {
@@ -416,6 +431,25 @@ function updateBottomBar(options = {}) {
     btnGlobalExport.style.display = showExport ? 'inline-flex' : 'none';
   }
 }
+
+// ==================== GENERATOR NAV VISIBILITY ====================
+function updateGeneratorNavVisibility(forceShow = null) {
+  const navGen = document.getElementById('nav-generator');
+  if (!navGen) return;
+
+  const hasLoadedVideo = forceShow === true || Boolean(
+    (state.currentProject && state.currentProject.source_media && state.currentProject.source_media.file_path) ||
+    (state.currentVideoPath && typeof state.currentVideoPath === 'string' && state.currentVideoPath.trim()) ||
+    state.videoLoaded
+  );
+
+  if (hasLoadedVideo) {
+    navGen.style.display = 'flex';
+  } else {
+    navGen.style.display = 'none';
+  }
+}
+window.updateGeneratorNavVisibility = updateGeneratorNavVisibility;
 
 // ==================== VIEW NAVIGATION ====================
 function switchView(viewId) {
@@ -440,12 +474,12 @@ function switchView(viewId) {
   } else {
     if (generatorStepper) generatorStepper.style.display = 'none';
     const titles = {
-      'view-home': 'Home',
+      'view-home': '',
       'view-projects': 'Projects',
       'view-history': 'Export History',
       'view-settings': 'Settings & Preferences'
     };
-    if (heading) heading.innerHTML = `<h2>${titles[viewId] || ''}</h2>`;
+    if (heading) heading.innerHTML = titles[viewId] ? `<h2>${titles[viewId]}</h2>` : '';
   }
 
   // Reload data for particular views
@@ -464,7 +498,7 @@ function switchView(viewId) {
     if (btnGlobalExport) btnGlobalExport.style.display = 'none';
     if (!state.isExporting && !state.isTranscribing) {
       updateBottomBar({
-        title: 'Engine Ready',
+        title: 'Ready',
         detail: state.currentProject ? `Project: ${state.currentProject.title || state.currentProject.name || 'Untitled'}` : 'Drop or browse video to begin',
         status: 'online',
         showExport: false
@@ -710,6 +744,9 @@ async function saveAllPreferences() {
 
   try {
     localStorage.setItem('clipxton_preferences', JSON.stringify(prefs));
+    if (window.api && typeof window.api.setMinimizeToTray === 'function') {
+      await window.api.setMinimizeToTray(prefs.toggle_tray).catch(() => {});
+    }
     state.exportDir = cleanExp;
 
     // Persist API key if provided
@@ -805,6 +842,9 @@ function resetAllPreferences() {
       applyTheme('neon_black');
     }
     if (document.getElementById('toggle-tray')) document.getElementById('toggle-tray').checked = true;
+  if (window.api && typeof window.api.setMinimizeToTray === 'function') {
+    window.api.setMinimizeToTray(true).catch(() => {});
+  }
     if (document.getElementById('toggle-updates')) document.getElementById('toggle-updates').checked = true;
     if (document.getElementById('toggle-notifications')) document.getElementById('toggle-notifications').checked = true;
     if (document.getElementById('setting-default-genre')) document.getElementById('setting-default-genre').value = 'general';
@@ -863,6 +903,15 @@ function loadPreferences() {
     }
     if (typeof prefs.toggle_tray === 'boolean' && document.getElementById('toggle-tray')) {
       document.getElementById('toggle-tray').checked = prefs.toggle_tray;
+      if (window.api && typeof window.api.setMinimizeToTray === 'function') {
+        window.api.setMinimizeToTray(prefs.toggle_tray).catch(() => {});
+      }
+    } else {
+      const trayEl = document.getElementById('toggle-tray');
+      const isChecked = trayEl ? trayEl.checked : true;
+      if (window.api && typeof window.api.setMinimizeToTray === 'function') {
+        window.api.setMinimizeToTray(isChecked).catch(() => {});
+      }
     }
     if (typeof prefs.toggle_updates === 'boolean' && document.getElementById('toggle-updates')) {
       document.getElementById('toggle-updates').checked = prefs.toggle_updates;
@@ -961,6 +1010,7 @@ async function init() {
 
   // Setup UI listeners immediately for instant UI interactivity
   setupEventListeners();
+  updateGeneratorNavVisibility();
   applySubtitlePresetStyle();
   applyPreviewAspectRatio('9:16');
   updateBottomBar({ title: 'Ready', detail: 'Import a video to get started' });
@@ -1002,7 +1052,65 @@ async function init() {
 }
 
 // ==================== SETUP EVENT LISTENERS ====================
+function toggleSidebar(forceState = null) {
+  const sidebar = document.querySelector('.app-sidebar');
+  const btnExpand = document.getElementById('btn-expand-sidebar');
+  if (!sidebar) return;
+
+  const shouldCollapse = (forceState !== null) ? !!forceState : !sidebar.classList.contains('is-collapsed');
+
+  if (shouldCollapse) {
+    sidebar.classList.add('is-collapsed');
+    if (btnExpand) btnExpand.style.display = 'none';
+    localStorage.setItem('clipxton_sidebar_collapsed', 'true');
+  } else {
+    sidebar.classList.remove('is-collapsed');
+    if (btnExpand) btnExpand.style.display = 'none';
+    localStorage.setItem('clipxton_sidebar_collapsed', 'false');
+  }
+}
+window.toggleSidebar = toggleSidebar;
+
 function setupEventListeners() {
+  // Sidebar Toggle (Brand logo click toggles sidebar between minimized rail and expanded)
+  const brandBtn = document.getElementById('sidebar-brand-btn');
+  if (brandBtn) {
+    brandBtn.addEventListener('click', (e) => {
+      if (e.target.closest('#btn-collapse-sidebar')) return;
+      toggleSidebar();
+    });
+  }
+  const btnCollapseSidebar = document.getElementById('btn-collapse-sidebar');
+  if (btnCollapseSidebar) {
+    btnCollapseSidebar.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSidebar(true);
+    });
+  }
+  const btnExpandSidebar = document.getElementById('btn-expand-sidebar');
+  if (btnExpandSidebar) {
+    btnExpandSidebar.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSidebar(false);
+    });
+  }
+
+  // Keyboard shortcut Ctrl+\ / Cmd+\ to toggle sidebar
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === '\\' || e.key === '|')) {
+      e.preventDefault();
+      toggleSidebar();
+    }
+  });
+
+  // Default / saved sidebar state: in general, starts collapsed in the reference image rail mode
+  const savedSidebarState = localStorage.getItem('clipxton_sidebar_collapsed');
+  if (savedSidebarState === 'false') {
+    toggleSidebar(false);
+  } else {
+    toggleSidebar(true);
+  }
+
   // Sidebar Navigation Links
   document.querySelectorAll('.sidebar-nav .nav-item').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1079,37 +1187,6 @@ function setupEventListeners() {
   });
 
   // License Management Listeners
-  const btnImportLicense = document.getElementById('btn-import-license-file');
-  if (btnImportLicense) {
-    btnImportLicense.addEventListener('click', handleImportLicenseFile);
-  }
-
-  const btnTogglePaste = document.getElementById('btn-toggle-paste-license');
-  const pasteBox = document.getElementById('license-paste-box');
-  if (btnTogglePaste && pasteBox) {
-    btnTogglePaste.addEventListener('click', () => {
-      pasteBox.style.display = pasteBox.style.display === 'none' ? 'block' : 'none';
-    });
-  }
-
-  const btnCancelPaste = document.getElementById('btn-cancel-paste-license');
-  if (btnCancelPaste && pasteBox) {
-    btnCancelPaste.addEventListener('click', () => {
-      pasteBox.style.display = 'none';
-      const input = document.getElementById('license-raw-input');
-      if (input) input.value = '';
-    });
-  }
-
-  const btnSubmitPaste = document.getElementById('btn-submit-pasted-license');
-  if (btnSubmitPaste) {
-    btnSubmitPaste.addEventListener('click', handleSubmitPastedLicense);
-  }
-
-  const btnDeactivate = document.getElementById('btn-deactivate-license');
-  if (btnDeactivate) {
-    btnDeactivate.addEventListener('click', handleDeactivateLicense);
-  }
   const btnActivateOnline = document.getElementById('btn-activate-online-key');
   if (btnActivateOnline) {
     btnActivateOnline.addEventListener('click', handleActivateOnlineKey);
@@ -1131,40 +1208,7 @@ function setupEventListeners() {
     formStartupLicense.addEventListener('submit', handleStartupActivate);
   }
 
-  const btnStartupImportFile = document.getElementById('btn-startup-import-file');
-  if (btnStartupImportFile) {
-    btnStartupImportFile.addEventListener('click', (e) => {
-      e.preventDefault();
-      handleStartupImportFile();
-    });
-  }
 
-  const btnStartupPasteToggle = document.getElementById('btn-startup-paste-toggle');
-  const startupPasteBox = document.getElementById('startup-paste-box');
-  if (btnStartupPasteToggle && startupPasteBox) {
-    btnStartupPasteToggle.addEventListener('click', (e) => {
-      e.preventDefault();
-      startupPasteBox.style.display = startupPasteBox.style.display === 'none' ? 'block' : 'none';
-    });
-  }
-
-  const btnCancelStartupPaste = document.getElementById('btn-cancel-startup-paste');
-  if (btnCancelStartupPaste && startupPasteBox) {
-    btnCancelStartupPaste.addEventListener('click', (e) => {
-      e.preventDefault();
-      startupPasteBox.style.display = 'none';
-      const input = document.getElementById('startup-raw-license-input');
-      if (input) input.value = '';
-    });
-  }
-
-  const btnSubmitStartupPaste = document.getElementById('btn-submit-startup-paste');
-  if (btnSubmitStartupPaste) {
-    btnSubmitStartupPaste.addEventListener('click', (e) => {
-      e.preventDefault();
-      handleStartupSubmitPaste();
-    });
-  }
 
   const btnStartupQuit = document.getElementById('btn-startup-quit');
   if (btnStartupQuit) {
@@ -1226,6 +1270,9 @@ function setupEventListeners() {
         filePath = file.path;
       }
       if (filePath && typeof filePath === 'string' && filePath.trim()) {
+        state.currentVideoPath = filePath;
+        state.videoLoaded = true;
+        updateGeneratorNavVisibility();
         loadVideoFile(filePath);
       } else {
         showToast('Could not resolve file path. Please click "Browse Video File".', 'warning');
@@ -1234,6 +1281,23 @@ function setupEventListeners() {
   });
 
   // Settings Save (Single Unified Save Button with Dirty-State Display)
+    // System Tray Minimize Live Listener
+  const trayToggleEl = document.getElementById('toggle-tray');
+  if (trayToggleEl) {
+    trayToggleEl.addEventListener('change', async (e) => {
+      const enabled = e.target.checked;
+      if (window.api && typeof window.api.setMinimizeToTray === 'function') {
+        await window.api.setMinimizeToTray(enabled).catch(() => {});
+      }
+      try {
+        const raw = localStorage.getItem('clipxton_preferences');
+        const p = raw ? JSON.parse(raw) : {};
+        p.toggle_tray = enabled;
+        localStorage.setItem('clipxton_preferences', JSON.stringify(p));
+      } catch (_) {}
+    });
+  }
+
   const btnSaveBottom = document.getElementById('btn-save-all-settings-bottom');
   if (btnSaveBottom) btnSaveBottom.addEventListener('click', saveAllPreferences);
 
@@ -1897,6 +1961,9 @@ function setupEventListeners() {
 function resetToNewProject() {
   state.currentProject = null;
   state.currentTranscript = null;
+  state.currentVideoPath = null;
+  state.videoLoaded = false;
+  updateGeneratorNavVisibility();
   state.activeClipId = null;
   if (videoPlayer) {
     videoPlayer.pause();
@@ -2134,6 +2201,10 @@ async function loadVideoFile(filePath) {
     return;
   }
 
+  state.currentVideoPath = filePath;
+  state.videoLoaded = true;
+  updateGeneratorNavVisibility();
+
   log('info', `Loading media file: ${filePath}`);
   showToast('Inspecting video metadata...', 'info');
   updateBottomBar({ title: 'Probing Media', detail: filePath, status: 'busy' });
@@ -2160,8 +2231,10 @@ async function loadVideoFile(filePath) {
     const chosenCustom = document.getElementById('custom-genre-input')?.value || '';
 
     state.currentVideoPath = meta.file_path;
+    state.videoLoaded = true;
+    updateGeneratorNavVisibility();
     state.currentProject = {
-      version: '1.1.0',
+      version: '1.1.1',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -2263,6 +2336,11 @@ async function loadVideoFile(filePath) {
     log('error', `Media probe failed: ${err.message}`);
     showToast(`Failed to open media: ${err.message}`, 'error');
     updateBottomBar({ title: 'Error', detail: err.message, status: 'error' });
+    if (!state.currentProject || !state.currentProject.source_media) {
+      state.currentVideoPath = null;
+      state.videoLoaded = false;
+      updateGeneratorNavVisibility();
+    }
   }
 }
 
@@ -2338,7 +2416,7 @@ function showIntelArcDownloadModal(arcStatus) {
 
                 if (status.status === 'completed') {
                   clearInterval(pollTimer);
-                  showToast('Intel Arc OpenVINO Whisper model ready!', 'success');
+                  showToast('Hardware accelerated AI speech model ready!', 'success');
                   modal.style.display = 'none';
                   state.arcModalPrompted = true;
                   resolve(true);
@@ -2365,6 +2443,12 @@ function showIntelArcDownloadModal(arcStatus) {
   });
 }
 
+function getModelDisplayName(modelId, isArc = false) {
+  const norm = (modelId === 'base' || modelId === 'base.en' || modelId === 'v1') ? 'Model V1 (Standard)' : 'Model V2 (Enhanced)';
+  return isArc ? `${norm} [Hardware Accelerated]` : norm;
+}
+window.getModelDisplayName = getModelDisplayName;
+
 // ==================== WHISPER MODEL RESOLUTION HELPERS ====================
 function getDownloadedWhisperModels() {
   const models = state.whisperModels || (currentToolsData?.whisper?.models) || [];
@@ -2372,12 +2456,10 @@ function getDownloadedWhisperModels() {
 }
 
 async function ensureWhisperModelsLoaded() {
-  if (!state.whisperModels || state.whisperModels.length === 0) {
-    try {
-      await refreshToolsStatus();
-    } catch (e) {
-      console.warn('refreshToolsStatus failed in ensureWhisperModelsLoaded:', e);
-    }
+  try {
+    await refreshToolsStatus();
+  } catch (e) {
+    console.warn('refreshToolsStatus failed in ensureWhisperModelsLoaded:', e);
   }
   return getDownloadedWhisperModels();
 }
@@ -2387,6 +2469,15 @@ function selectDeckModel(modelKey) {
   const cardV2 = document.getElementById('card-model-v2');
   const langSelect = document.getElementById('model-language-select');
   const key = (modelKey === 'v2') ? 'v2' : 'v1';
+  const targetCard = (key === 'v2') ? cardV2 : cardV1;
+
+  // If the target model card is locked (not downloaded), do not select!
+  if (targetCard && targetCard.classList.contains('is-locked')) {
+    const modelName = (key === 'v2') ? 'Model V2 (Enhanced)' : 'Model V1 (Standard)';
+    showToast(`${modelName} is not downloaded yet. Click Download to install or choose your previously downloaded folder.`, 'warning', 4500);
+    showEngineSetupModal();
+    return;
+  }
 
   if (key === 'v1') {
     deckState.selectedModel = 'v1';
@@ -2413,21 +2504,58 @@ function selectDeckModel(modelKey) {
 
 function syncDeckModelWithDownloaded() {
   const downloaded = getDownloadedWhisperModels();
-  if (!downloaded || downloaded.length === 0) return;
+  const cardV1 = document.getElementById('card-model-v1');
+  const cardV2 = document.getElementById('card-model-v2');
+  const lockBadgeV1 = document.getElementById('model-v1-lock-badge');
+  const lockBadgeV2 = document.getElementById('model-v2-lock-badge');
 
-  const chosenKey = deckState.selectedModel || 'v1';
-  const targetIds = (chosenKey === 'v2') ? ['large-v3-turbo'] : ['base', 'base.en'];
-  const isCurrentDownloaded = downloaded.some(m => targetIds.includes(m.id));
+  const hasV1 = !!(downloaded && downloaded.some(m => m.id === 'base' || m.id === 'base.en'));
+  const hasV2 = !!(downloaded && downloaded.some(m => m.id === 'large-v3-turbo' || m.id === 'large-v3'));
 
-  // If the currently selected model is NOT downloaded, but another model IS:
-  if (!isCurrentDownloaded) {
-    const hasV2 = downloaded.some(m => m.id === 'large-v3-turbo');
-    const hasV1 = downloaded.some(m => m.id === 'base' || m.id === 'base.en');
-    if (hasV2 && !hasV1) {
-      selectDeckModel('v2');
-    } else if (hasV1 && !hasV2) {
-      selectDeckModel('v1');
+  // Update Model V1 lock state
+  if (cardV1) {
+    if (!hasV1) {
+      cardV1.classList.add('is-locked');
+      cardV1.classList.remove('selected');
+      if (lockBadgeV1) lockBadgeV1.style.display = 'inline-flex';
+      cardV1.setAttribute('title', 'Model V1 is not downloaded yet. Click to setup or locate existing folder.');
+    } else {
+      cardV1.classList.remove('is-locked');
+      if (lockBadgeV1) lockBadgeV1.style.display = 'none';
+      cardV1.setAttribute('title', 'Model V1 — Everyday speed & standard transcription');
     }
+  }
+
+  // Update Model V2 lock state
+  if (cardV2) {
+    if (!hasV2) {
+      cardV2.classList.add('is-locked');
+      cardV2.classList.remove('selected');
+      if (lockBadgeV2) lockBadgeV2.style.display = 'inline-flex';
+      cardV2.setAttribute('title', 'Model V2 is not downloaded yet. Click to setup or locate existing folder.');
+    } else {
+      cardV2.classList.remove('is-locked');
+      if (lockBadgeV2) lockBadgeV2.style.display = 'none';
+      cardV2.setAttribute('title', 'Model V2 — Enhanced precision & multilingual transcription');
+    }
+  }
+
+  // If user did not download any version: LOCK BOTH!
+  if (!hasV1 && !hasV2) {
+    deckState.selectedModel = null;
+    return;
+  }
+
+  // If currently selected model is valid and downloaded, keep it selected
+  const chosenKey = deckState.selectedModel;
+  if (chosenKey === 'v2' && hasV2) {
+    selectDeckModel('v2');
+  } else if (chosenKey === 'v1' && hasV1) {
+    selectDeckModel('v1');
+  } else if (hasV1) {
+    selectDeckModel('v1');
+  } else if (hasV2) {
+    selectDeckModel('v2');
   }
 }
 
@@ -2517,7 +2645,7 @@ async function startTranscription() {
   const downloadedModels = getDownloadedWhisperModels();
 
   if (downloadedModels.length === 0) {
-    showToast('No Whisper model downloaded yet. Please download one in Settings > Installation & Tools.', 'warning', 6000);
+    showToast('No speech model downloaded yet. Please download one in Settings > Installation & Tools.', 'warning', 6000);
     switchView('view-settings');
     document.querySelectorAll('.settings-nav-tabs .settings-tab-btn').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.settings-tab-content').forEach(c => c.classList.remove('active'));
@@ -2565,13 +2693,13 @@ async function startTranscription() {
 
   updateBottomBar({
     title: 'Transcribing speech...',
-    detail: `Whisper (${modelSize}) processing audio`,
+    detail: `${getModelDisplayName(modelSize)} processing audio`,
     percent: 10,
     status: 'busy',
     showCancel: true
   });
 
-  log('info', `Starting speech transcription with Whisper (${modelSize})...`);
+  log('info', `Starting speech transcription with ${getModelDisplayName(modelSize)}...`);
   showToast(`Extracting audio and transcribing (${modelSize})...`, 'info', 5000);
 
   const pollTimer = setInterval(async () => {
@@ -4326,9 +4454,15 @@ async function loadRecentProjectsList() {
     }
 
     const recents = projects.slice(0, 4);
-    container.innerHTML = recents.map(p => `
+    container.innerHTML = recents.map(p => {
+      const mediaUrl = (p.media_exists && p.source_video_path) ? toLocalVideoUrl(p.source_video_path) : '';
+      const thumbHtml = mediaUrl
+        ? `<video class="recent-preview-video" src="${mediaUrl}#t=0.5" preload="metadata" muted playsinline></video>`
+        : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="opacity:0.5;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
+      return `
       <div class="recent-project-item" data-id="${p.project_id}">
         <div class="recent-thumb-box">
+          ${thumbHtml}
           <span class="recent-thumb-duration">${p.clip_count || 0} clips</span>
         </div>
         <div class="recent-item-meta">
@@ -4336,7 +4470,7 @@ async function loadRecentProjectsList() {
           <span class="recent-item-sub">${p.media_exists ? '✓ Ready' : '⚠️ Missing file'}</span>
         </div>
       </div>
-    `).join('');
+    `;}).join('');
 
     container.querySelectorAll('.recent-project-item').forEach(item => {
       item.addEventListener('click', () => {
@@ -4382,9 +4516,17 @@ function renderProjectsCards(projects) {
     const filename = p.source_video_path ? p.source_video_path.split(/[\\/]/).pop() : '';
     const safeName = (p.name || 'Untitled').replace(/"/g, '&quot;');
     const safeFile = filename.replace(/"/g, '&quot;');
+    const mediaUrl = (p.media_exists && p.source_video_path) ? toLocalVideoUrl(p.source_video_path) : '';
+    const videoBannerHtml = mediaUrl
+      ? `<video class="project-preview-video" src="${mediaUrl}#t=0.5" preload="metadata" muted playsinline></video><div class="project-card-thumb-overlay"></div>`
+      : `<div class="project-card-thumb-placeholder">
+           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>
+         </div>`;
+
     return `
     <div class="project-card-item" data-id="${p.project_id}">
       <div class="project-card-thumb">
+        ${videoBannerHtml}
         <span class="project-card-badge">${p.clip_count || 0} Clips</span>
       </div>
       <div class="project-card-info">
@@ -4451,6 +4593,9 @@ async function loadProjectById(id) {
     document.getElementById('active-project-name').textContent = state.currentProject.name;
 
     if (state.currentProject.source_media && state.currentProject.source_media.file_path) {
+      state.currentVideoPath = state.currentProject.source_media.file_path;
+      state.videoLoaded = true;
+      updateGeneratorNavVisibility();
       const meta = state.currentProject.source_media;
       document.getElementById('gen-video-title').textContent = meta.file_name;
       document.getElementById('gen-video-duration-pill').textContent = formatShortTime(meta.duration_ms);
@@ -4615,6 +4760,12 @@ async function refreshToolsStatus() {
     state.hasIntelArc = hasArc;
 
     const anyDownloading = tools.whisper?.models?.some(m => m.is_downloading) || !!state.activeDownloadingModel;
+    if (!anyDownloading) {
+      const progBox = document.getElementById('model-progress-box');
+      if (progBox && !state.activeDownloadingModel) {
+        progBox.style.display = 'none';
+      }
+    }
 
     const modelsListContainer = document.getElementById('whisper-models-list');
     if (tools.whisper && tools.whisper.models) {
@@ -4638,8 +4789,8 @@ async function refreshToolsStatus() {
             if (m.openvino_installed) {
               statusActionHtml = `
                 <span class="score-badge ready-arc">✓ Already Downloaded (Intel Arc GPU)</span>
-                <button class="btn btn-xs btn-outline btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} title="Re-download model files if needed">
-                  ↺ Re-download
+                <button class="btn btn-xs btn-danger btn-del-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} title="Delete downloaded model files">
+                  🗑 Delete
                 </button>
               `;
             } else if (m.installed) {
@@ -4648,14 +4799,14 @@ async function refreshToolsStatus() {
                 <button class="btn btn-xs btn-primary btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} style="background: linear-gradient(135deg, #0ea5e9, #6366f1); border:none; box-shadow: 0 2px 8px rgba(14,165,233,0.3);">
                   ⚡ Download for Intel Arc GPU
                 </button>
-                <button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>
-                  ↺ Re-download
+                <button class="btn btn-xs btn-danger btn-del-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} title="Delete downloaded model files">
+                  🗑 Delete
                 </button>
               `;
             } else {
               statusActionHtml = `
                 <button class="btn btn-xs btn-primary btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} style="background: linear-gradient(135deg, #0ea5e9, #6366f1); border:none; box-shadow: 0 2px 8px rgba(14,165,233,0.3);">
-                  ⚡ Download for Intel Arc GPU
+                  ⚡ Download
                 </button>
               `;
             }
@@ -4663,8 +4814,8 @@ async function refreshToolsStatus() {
             if (m.installed) {
               statusActionHtml = `
                 <span class="score-badge ready">✓ Ready</span>
-                <button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>
-                  ↺ Re-download
+                <button class="btn btn-xs btn-danger btn-del-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} title="Delete downloaded model files">
+                  🗑 Delete
                 </button>
               `;
             } else {
@@ -4723,6 +4874,13 @@ async function refreshToolsStatus() {
             handleDownloadWhisperModel(modelId, true);
           });
         });
+
+        modelsListContainer.querySelectorAll('.btn-del-model').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            const modelId = e.currentTarget.getAttribute('data-model');
+            handleDeleteWhisperModel(modelId);
+          });
+        });
       }
     }
 
@@ -4749,14 +4907,14 @@ function updateDownloadedWhisperModelsDropdown(models) {
     opt.selected = true;
     select.appendChild(opt);
     if (helpText) {
-      helpText.textContent = 'No local Whisper models downloaded. Please download at least one model in the "Installation & Tools" tab.';
+      helpText.textContent = 'No local speech models downloaded. Please download at least one model in the "Installation & Tools" tab.';
       helpText.style.color = 'var(--warning)';
     }
     return;
   }
 
   if (helpText) {
-    helpText.textContent = 'Showing only downloaded Whisper speech models. Download more in the "Installation & Tools" tab.';
+    helpText.textContent = 'Showing only downloaded speech models. Download more in the "Installation & Tools" tab.';
     helpText.style.color = 'var(--text-dim)';
   }
 
@@ -4764,7 +4922,10 @@ function updateDownloadedWhisperModelsDropdown(models) {
     const opt = document.createElement('option');
     opt.value = m.id;
     const gpuTag = m.openvino_installed ? ' [Intel Arc GPU]' : '';
-    opt.textContent = `${m.name} (${m.id}, ~${m.size_mb} MB)${gpuTag} ✓`;
+    const isArcInstalled = !!m.openvino_installed;
+    const dispName = getModelDisplayName(m.id, isArcInstalled);
+    const sizeStr = (m.id === 'large-v3-turbo') ? '~1.6 GB' : '~145 MB';
+    opt.textContent = `${dispName} (${sizeStr}) ✓`;
     if (m.id === currentVal) {
       opt.selected = true;
     }
@@ -4870,10 +5031,16 @@ async function handleInstallFFmpeg() {
           if (btn) btn.disabled = false;
           showToast('FFmpeg installed and verified successfully!', 'success');
           await refreshToolsStatus();
+          setTimeout(() => {
+            if (progBox) progBox.style.display = 'none';
+          }, 1500);
         } else if (st.status === 'error') {
           clearInterval(ffmpegInstallInterval);
           if (btn) btn.disabled = false;
           showToast(`FFmpeg install failed: ${st.error || st.message}`, 'error');
+          setTimeout(() => {
+            if (progBox) progBox.style.display = 'none';
+          }, 2500);
         }
       } catch (e) {}
     }, 600);
@@ -4916,6 +5083,27 @@ function updateModelRowToDownloading(modelId, pct) {
   });
 }
 
+async function handleDeleteWhisperModel(modelId) {
+  const displayName = getModelDisplayName(modelId, state.hasIntelArc);
+  const confirmed = confirm(`Are you sure you want to delete ${displayName}? This will remove the local model files from your device.`);
+  if (!confirmed) return;
+
+  try {
+    showToast(`Deleting ${displayName}...`, 'info', 3000);
+    const res = await window.api.deleteWhisperModel({ model_id: modelId });
+    if (res && res.success) {
+      showToast(`✓ ${displayName} deleted successfully.`, 'success', 4000);
+    } else {
+      showToast(`Notice: Model files removed.`, 'info', 3000);
+    }
+  } catch (err) {
+    console.error('[DeleteModel] Error:', err);
+    showToast(`Failed to delete model: ${err.message}`, 'error', 4000);
+  } finally {
+    await refreshToolsStatus();
+  }
+}
+
 async function handleDownloadWhisperModel(modelId, preferOpenVino = false) {
   const progBox = document.getElementById('model-progress-box');
   const progMsg = document.getElementById('model-progress-msg');
@@ -4930,14 +5118,10 @@ async function handleDownloadWhisperModel(modelId, preferOpenVino = false) {
   if (progBox) progBox.style.display = 'flex';
   if (progBar) progBar.style.width = '5%';
   if (progPct) progPct.textContent = '5%';
-  if (progMsg) progMsg.textContent = isArc
-    ? `Connecting to download OpenVINO Intel Arc model (${modelId})...`
-    : `Connecting to download ${modelId}...`;
+  const displayName = getModelDisplayName(modelId, isArc);
+  if (progMsg) progMsg.textContent = `Connecting to download ${displayName}...`;
 
-  showToast(isArc
-    ? `Downloading OpenVINO Intel Arc model (${modelId})...`
-    : `Downloading Whisper model (${modelId})...`,
-    'info', 5000);
+  showToast(`Downloading ${displayName}...`, 'info', 5000);
 
   updateModelRowToDownloading(modelId, 5);
 
@@ -4961,7 +5145,17 @@ async function handleDownloadWhisperModel(modelId, preferOpenVino = false) {
 
         if (progBar) progBar.style.width = `${pct}%`;
         if (progPct) progPct.textContent = `${pct}%`;
-        if (progMsg) progMsg.textContent = st.message || `Downloading ${modelId}...`;
+        if (progMsg) {
+          let msg = st.message || `Downloading ${displayName}...`;
+          msg = msg.replace(/Systran\/faster-whisper-[^\s]+/gi, displayName)
+                   .replace(/mobiuslabsgmbh\/[^\s]+/gi, displayName)
+                   .replace(/OpenVINO\/whisper-[^\s]+/gi, displayName)
+                   .replace(/whisper/gi, 'AI')
+                   .replace(/openvino/gi, 'Hardware Accelerated')
+                   .replace(/large-v3-turbo/gi, 'Model V2')
+                   .replace(/base\.en|base/gi, 'Model V1');
+          progMsg.textContent = msg;
+        }
 
         updateModelRowToDownloading(modelId, pct);
 
@@ -4970,7 +5164,7 @@ async function handleDownloadWhisperModel(modelId, preferOpenVino = false) {
           state.activeDownloadingModel = null;
           state.activeDownloadPercent = 0;
           if (progMsg) {
-            progMsg.innerHTML = `<span style="color: #10b981; font-weight: 600;">✓ OpenVINO model ${modelId} downloaded successfully & ready for Intel Arc GPU!</span>`;
+            progMsg.innerHTML = `<span style="color: #10b981; font-weight: 600;">✓ ${displayName} downloaded successfully & ready for Intel Arc GPU!</span>`;
           }
           if (progBar) {
             progBar.style.width = '100%';
@@ -4979,17 +5173,32 @@ async function handleDownloadWhisperModel(modelId, preferOpenVino = false) {
           if (progPct) {
             progPct.textContent = '100%';
           }
-          showToast(isArc
-            ? `⚡ OpenVINO Intel Arc model ${modelId} is already downloaded and ready!`
-            : `Model ${modelId} is already downloaded and ready!`,
-            'success', 5000);
+          showToast(`⚡ ${displayName} is downloaded and ready!`, 'success', 5000);
           await refreshToolsStatus();
+
+          // Automatically hide progress box after showing completion
+          setTimeout(() => {
+            if (progBox && !state.activeDownloadingModel) {
+              progBox.style.display = 'none';
+              if (progBar) {
+                progBar.style.width = '0%';
+                progBar.style.background = '';
+              }
+              if (progPct) progPct.textContent = '0%';
+              if (progMsg) progMsg.textContent = '';
+            }
+          }, 1500);
         } else if (st.status === 'error') {
           clearInterval(modelDownloadInterval);
           state.activeDownloadingModel = null;
           state.activeDownloadPercent = 0;
           showToast(`Model download failed: ${st.error || st.message}`, 'error');
           await refreshToolsStatus();
+          setTimeout(() => {
+            if (progBox && !state.activeDownloadingModel) {
+              progBox.style.display = 'none';
+            }
+          }, 2500);
         }
       } catch (e) {}
     }, 600);
@@ -5020,20 +5229,20 @@ async function handleResetFFmpegDir() {
 }
 
 async function handleBrowseWhisperDir() {
-  const dir = await window.api.selectDirectoryWithTitle('Select Storage Folder for Whisper Models');
+  const dir = await window.api.selectDirectoryWithTitle('Select Storage Folder for Speech Models');
   if (dir) {
     const whPathEl = document.getElementById('display-whisper-dir');
     if (whPathEl) whPathEl.textContent = dir;
-    showToast(`Updating Whisper models storage to: ${dir}...`, 'info');
+    showToast(`Updating speech models storage to: ${dir}...`, 'info');
     await window.api.setToolsPaths({ whisper_models_dir: dir });
-    showToast(`Whisper models storage updated to: ${dir}`, 'success');
+    showToast(`Speech models storage updated to: ${dir}`, 'success');
     await refreshToolsStatus();
   }
 }
 
 async function handleResetWhisperDir() {
   await window.api.setToolsPaths({ whisper_models_dir: '' });
-  showToast('Reset Whisper models to standard cache', 'info');
+  showToast('Reset speech models to standard cache', 'info');
   await refreshToolsStatus();
 }
 
@@ -5080,12 +5289,75 @@ let engineSetupInterval = null;
 async function checkAndPromptEngineSetup() {
   try {
     const res = await window.api.getToolsStatus();
-    const isInstalled = res?.tools?.utilities?.installed || res?.tools?.ffmpeg?.installed;
-    if (!isInstalled) {
+    const hasFFmpeg = !!(res?.tools?.utilities?.installed || res?.tools?.ffmpeg?.installed);
+    const downloadedModels = (res?.tools?.whisper?.models || []).filter(m => !!(m.installed || m.openvino_installed));
+    const hasModel = downloadedModels.length > 0;
+
+    // Prompt user if either core utilities (FFmpeg) or speech models are not downloaded
+    if (!hasFFmpeg || !hasModel) {
       showEngineSetupModal();
     }
   } catch (e) {
     console.warn('[EngineSetup] Status check error:', e);
+  }
+}
+
+function updateEngineSetupModalCards() {
+  const downloaded = getDownloadedWhisperModels();
+  const hasV1 = !!(downloaded && downloaded.some(m => m.id === 'base' || m.id === 'base.en'));
+  const hasV2 = !!(downloaded && downloaded.some(m => m.id === 'large-v3-turbo' || m.id === 'large-v3'));
+
+  const cardV1 = document.getElementById('setup-card-v1');
+  const cardV2 = document.getElementById('setup-card-v2');
+  const badgeV1 = document.getElementById('setup-card-v1-downloaded-badge');
+  const badgeV2 = document.getElementById('setup-card-v2-downloaded-badge');
+  const radioV1 = cardV1 ? cardV1.querySelector('input[type="radio"]') : null;
+  const radioV2 = cardV2 ? cardV2.querySelector('input[type="radio"]') : null;
+
+  // Model V1 status
+  if (cardV1) {
+    if (hasV1) {
+      cardV1.classList.add('is-downloaded');
+      cardV1.classList.remove('active');
+      if (badgeV1) badgeV1.style.display = 'inline-flex';
+      cardV1.setAttribute('title', 'Model V1 is already downloaded and ready.');
+    } else {
+      cardV1.classList.remove('is-downloaded');
+      if (badgeV1) badgeV1.style.display = 'none';
+      cardV1.removeAttribute('title');
+    }
+  }
+
+  // Model V2 status
+  if (cardV2) {
+    if (hasV2) {
+      cardV2.classList.add('is-downloaded');
+      cardV2.classList.remove('active');
+      if (badgeV2) badgeV2.style.display = 'inline-flex';
+      cardV2.setAttribute('title', 'Model V2 is already downloaded and ready.');
+    } else {
+      cardV2.classList.remove('is-downloaded');
+      if (badgeV2) badgeV2.style.display = 'none';
+      cardV2.removeAttribute('title');
+    }
+  }
+
+  // Active selection logic:
+  // If V2 is already downloaded, V1 must be the only selectable one!
+  if (hasV2 && !hasV1) {
+    if (cardV1) cardV1.classList.add('active');
+    if (cardV2) cardV2.classList.remove('active');
+    if (radioV1) radioV1.checked = true;
+    if (radioV2) radioV2.checked = false;
+  } else if (hasV1 && !hasV2) {
+    if (cardV2) cardV2.classList.add('active');
+    if (cardV1) cardV1.classList.remove('active');
+    if (radioV2) radioV2.checked = true;
+    if (radioV1) radioV1.checked = false;
+  } else if (!hasV1 && !hasV2) {
+    if (cardV1) cardV1.classList.add('active');
+    if (cardV2) cardV2.classList.remove('active');
+    if (radioV1) radioV1.checked = true;
   }
 }
 
@@ -5096,12 +5368,19 @@ function showEngineSetupModal() {
 
   const pathInput = document.getElementById('engine-setup-storage-path');
   if (pathInput) {
-    const currentUtilDir = currentToolsData?.utilities?.directory || 'Default Application Storage';
+    const currentUtilDir = currentToolsData?.whisper?.storage_dir || currentToolsData?.utilities?.directory || 'Default Application Storage';
     pathInput.value = currentUtilDir;
   }
 
   const progBox = document.getElementById('engine-setup-progress-box');
   if (progBox) progBox.style.display = 'none';
+
+  const folderAlert = document.getElementById('engine-setup-folder-alert');
+  if (folderAlert) {
+    folderAlert.style.display = 'none';
+    folderAlert.className = 'engine-setup-folder-alert';
+    folderAlert.innerHTML = '';
+  }
 
   const successBanner = document.getElementById('engine-setup-success-banner');
   if (successBanner) successBanner.style.display = 'none';
@@ -5112,8 +5391,14 @@ function showEngineSetupModal() {
     btnInstall.disabled = false;
   }
 
+  const btnAlready = document.getElementById('btn-engine-setup-browse-existing');
+  if (btnAlready) btnAlready.disabled = false;
+
   const btnFinish = document.getElementById('btn-engine-setup-finish');
   if (btnFinish) btnFinish.style.display = 'none';
+
+  // Synchronize already downloaded banners on modal cards
+  updateEngineSetupModalCards();
 }
 
 function hideEngineSetupModal() {
@@ -5136,20 +5421,121 @@ function setupEngineSetupModal() {
   if (btnSkip) btnSkip.addEventListener('click', hideEngineSetupModal);
   if (btnFinish) btnFinish.addEventListener('click', hideEngineSetupModal);
 
+  // Model Selection Cards inside modal
+  const cardSetupV1 = document.getElementById('setup-card-v1');
+  const cardSetupV2 = document.getElementById('setup-card-v2');
+  if (cardSetupV1 && cardSetupV2) {
+    cardSetupV1.addEventListener('click', (e) => {
+      if (cardSetupV1.classList.contains('is-downloaded')) {
+        e.preventDefault();
+        showToast('Model V1 is already downloaded and ready to use.', 'info', 2500);
+        return;
+      }
+      cardSetupV1.classList.add('active');
+      cardSetupV2.classList.remove('active');
+      const radio = cardSetupV1.querySelector('input[type="radio"]');
+      if (radio) radio.checked = true;
+    });
+    cardSetupV2.addEventListener('click', (e) => {
+      if (cardSetupV2.classList.contains('is-downloaded')) {
+        e.preventDefault();
+        showToast('Model V2 is already downloaded and ready to use.', 'info', 2500);
+        return;
+      }
+      cardSetupV2.classList.add('active');
+      cardSetupV1.classList.remove('active');
+      const radio = cardSetupV2.querySelector('input[type="radio"]');
+      if (radio) radio.checked = true;
+    });
+  }
+
+  // Storage path browser
   const btnBrowse = document.getElementById('btn-browse-engine-dir');
   const pathInput = document.getElementById('engine-setup-storage-path');
   if (btnBrowse) {
     btnBrowse.addEventListener('click', async () => {
-      const chosen = await window.api.selectDirectoryWithTitle('Select Directory to Install Required Utilities and Core Engine');
+      const chosen = await window.api.selectDirectoryWithTitle('Select Storage Directory for Engine & Models');
       if (chosen) {
         if (pathInput) pathInput.value = chosen;
-        await window.api.setToolsPaths({ utilities_dir: chosen });
-        showToast(`Core engine directory set to: ${chosen}`, 'info');
+        await window.api.setToolsPaths({ whisper_models_dir: chosen, utilities_dir: chosen });
+        showToast(`Storage directory set to: ${chosen}`, 'info');
         await refreshToolsStatus();
       }
     });
   }
 
+  // "Already downloaded?" feature: Choose existing folder and verify models
+  const btnAlreadyDownloaded = document.getElementById('btn-engine-setup-browse-existing');
+  const folderAlert = document.getElementById('engine-setup-folder-alert');
+
+  if (btnAlreadyDownloaded) {
+    btnAlreadyDownloaded.addEventListener('click', async () => {
+      if (folderAlert) {
+        folderAlert.style.display = 'none';
+        folderAlert.className = 'engine-setup-folder-alert';
+        folderAlert.innerHTML = '';
+      }
+
+      const selectedDir = await window.api.selectDirectoryWithTitle('Select Folder Containing Downloaded Models');
+      if (!selectedDir) {
+        // User cancelled picker dialog: do nothing, do not close modal
+        return;
+      }
+
+      if (folderAlert) {
+        folderAlert.className = 'engine-setup-folder-alert';
+        folderAlert.style.background = 'rgba(99, 102, 241, 0.1)';
+        folderAlert.style.border = '1px solid rgba(99, 102, 241, 0.25)';
+        folderAlert.style.color = '#a5b4fc';
+        folderAlert.innerHTML = `<span>🔍 Analyzing folder: <code style="font-size: 11px;">${selectedDir}</code>...</span>`;
+        folderAlert.style.display = 'flex';
+      }
+
+      try {
+        const result = await window.api.checkFolderForModels(selectedDir);
+
+        if (result && result.found) {
+          // Found downloaded models!
+          if (folderAlert) {
+            folderAlert.className = 'engine-setup-folder-alert success';
+            folderAlert.innerHTML = `<span>🎉 Downloaded model verified and linked successfully! (${result.models.join(', ')})</span>`;
+            folderAlert.style.display = 'flex';
+          }
+          if (pathInput) pathInput.value = selectedDir;
+          showToast('Downloaded models verified and linked successfully! 🎉', 'success', 5000);
+
+          await refreshToolsStatus();
+          syncDeckModelWithDownloaded();
+
+          const btnInstall = document.getElementById('btn-engine-setup-install');
+          const btnFinish = document.getElementById('btn-engine-setup-finish');
+          if (btnInstall) btnInstall.style.display = 'none';
+          if (btnFinish) btnFinish.style.display = 'inline-flex';
+
+          setTimeout(() => {
+            hideEngineSetupModal();
+          }, 1500);
+        } else {
+          // NO downloaded versions found: Show warning, DO NOT CLOSE MODAL!
+          if (folderAlert) {
+            folderAlert.className = 'engine-setup-folder-alert warning';
+            folderAlert.innerHTML = `<span>⚠️ There aren't any downloaded versions in this folder.</span>`;
+            folderAlert.style.display = 'flex';
+          }
+          showToast("There aren't any downloaded versions in this folder.", 'warning', 5000);
+        }
+      } catch (err) {
+        if (folderAlert) {
+          folderAlert.className = 'engine-setup-folder-alert warning';
+          folderAlert.innerHTML = `<span>⚠️ Verification error: ${err.message || 'Could not inspect folder'}</span>`;
+          folderAlert.style.display = 'flex';
+        }
+        showToast(`Error analyzing folder: ${err.message}`, 'error');
+      }
+    });
+  }
+
+  // Unified Download & Install Button
   const btnInstall = document.getElementById('btn-engine-setup-install');
   const progBox = document.getElementById('engine-setup-progress-box');
   const progMsg = document.getElementById('engine-setup-progress-msg');
@@ -5159,24 +5545,32 @@ function setupEngineSetupModal() {
 
   if (btnInstall) {
     btnInstall.addEventListener('click', async () => {
+      // Determine chosen model version
+      const checkedRadio = document.querySelector('input[name="setup-model-version"]:checked');
+      const selectedModelSize = (checkedRadio && checkedRadio.value === 'large-v3-turbo') ? 'large-v3-turbo' : 'base';
+
       btnInstall.disabled = true;
+      if (btnAlreadyDownloaded) btnAlreadyDownloaded.disabled = true;
       if (btnBrowse) btnBrowse.disabled = true;
+      if (folderAlert) folderAlert.style.display = 'none';
+
       if (progBox) progBox.style.display = 'block';
       if (progBar) progBar.style.width = '5%';
       if (progPct) progPct.textContent = '5%';
-      if (progMsg) progMsg.textContent = 'Initializing core engine download...';
+      if (progMsg) progMsg.textContent = 'Initializing engine and utilities download...';
 
       try {
-        await window.api.downloadFFmpeg({});
+        await window.api.runEasySetup({ model_size: selectedModelSize });
+
         if (engineSetupInterval) clearInterval(engineSetupInterval);
         engineSetupInterval = setInterval(async () => {
           try {
-            const st = await window.api.getDownloadFFmpegStatus();
+            const st = await window.api.getEasySetupStatus();
             if (!st) return;
             const pct = Math.round(st.percent || 0);
             if (progBar) progBar.style.width = `${pct}%`;
             if (progPct) progPct.textContent = `${pct}%`;
-            if (progMsg) progMsg.textContent = st.message || 'Installing core utilities...';
+            if (progMsg) progMsg.textContent = st.message || 'Installing core engine & utilities...';
 
             if (st.status === 'completed') {
               clearInterval(engineSetupInterval);
@@ -5186,19 +5580,22 @@ function setupEngineSetupModal() {
               if (successBanner) successBanner.style.display = 'block';
               btnInstall.style.display = 'none';
               if (btnFinish) btnFinish.style.display = 'inline-flex';
-              showToast('🎉 Core engine installed successfully!', 'success', 5000);
+              showToast('🎉 Core engine and utilities installed successfully!', 'success', 5000);
               await refreshToolsStatus();
+              syncDeckModelWithDownloaded();
             } else if (st.status === 'error') {
               clearInterval(engineSetupInterval);
               engineSetupInterval = null;
               btnInstall.disabled = false;
+              if (btnAlreadyDownloaded) btnAlreadyDownloaded.disabled = false;
               if (btnBrowse) btnBrowse.disabled = false;
-              showToast(`Core engine setup failed: ${st.error || st.message}`, 'error');
+              showToast(`Engine setup failed: ${st.error || st.message}`, 'error');
             }
           } catch (e) {}
-        }, 600);
+        }, 500);
       } catch (err) {
         btnInstall.disabled = false;
+        if (btnAlreadyDownloaded) btnAlreadyDownloaded.disabled = false;
         if (btnBrowse) btnBrowse.disabled = false;
         showToast(`Setup error: ${err.message}`, 'error');
       }
@@ -5288,67 +5685,7 @@ async function handleStartupActivate(e) {
   }
 }
 
-async function handleStartupImportFile() {
-  const alertBox = document.getElementById('startup-license-alert');
-  try {
-    const res = await window.api.importLicenseFile();
-    if (!res) return;
-    if (res.success) {
-      showToast('Offline license verified! All features unlocked. 🎉', 'success', 5000);
-      hideStartupLicenseScreen();
-      await loadAndRenderLicense();
-      await checkAndPromptEngineSetup();
-    } else {
-      if (alertBox) {
-        alertBox.textContent = 'Offline License Error: ' + (res.error || 'Invalid signature or payload');
-        alertBox.className = 'startup-alert-box danger';
-        alertBox.style.display = 'block';
-      }
-    }
-  } catch (err) {
-    if (alertBox) {
-      alertBox.textContent = 'Import Failed: ' + err.message;
-      alertBox.className = 'startup-alert-box danger';
-      alertBox.style.display = 'block';
-    }
-  }
-}
-
-async function handleStartupSubmitPaste() {
-  const input = document.getElementById('startup-raw-license-input');
-  const alertBox = document.getElementById('startup-license-alert');
-  if (!input || !input.value.trim()) {
-    if (alertBox) {
-      alertBox.textContent = 'Please paste your offline license JSON first.';
-      alertBox.className = 'startup-alert-box danger';
-      alertBox.style.display = 'block';
-    }
-    return;
-  }
-  try {
-    const res = await window.api.importLicense(input.value.trim());
-    if (res.success) {
-      showToast('Offline license activated! All features unlocked. 🎉', 'success', 5000);
-      hideStartupLicenseScreen();
-      await loadAndRenderLicense();
-      await checkAndPromptEngineSetup();
-    } else {
-      if (alertBox) {
-        alertBox.textContent = 'Invalid Offline License: ' + (res.error || 'Signature check failed');
-        alertBox.className = 'startup-alert-box danger';
-        alertBox.style.display = 'block';
-      }
-    }
-  } catch (err) {
-    if (alertBox) {
-      alertBox.textContent = 'Activation Failed: ' + err.message;
-      alertBox.className = 'startup-alert-box danger';
-      alertBox.style.display = 'block';
-    }
-  }
-}
-
-// ==================== HYBRID ONLINE + OFFLINE LICENSING CONTROLLER ====================
+// ==================== ONLINE COMMERCIAL LICENSING CONTROLLER ====================
 async function loadAndRenderLicense() {
   try {
     const license = await window.api.getLicenseStatus();
@@ -5370,8 +5707,7 @@ async function loadAndRenderLicense() {
 
     const btnValidateNow = document.getElementById('btn-validate-now');
     const btnDeactivateDevice = document.getElementById('btn-deactivate-device');
-    const btnDeactivateOffline = document.getElementById('btn-deactivate-license');
-
+    
     if (badge) {
       if (license.mode === 'online_key') {
         if (license.status === 'active' && license.isValid) {
@@ -5387,14 +5723,7 @@ async function loadAndRenderLicense() {
           badge.textContent = (license.status || 'UNLICENSED').toUpperCase();
           badge.className = 'score-badge status-badge unlicensed';
         }
-      } else if (license.mode === 'offline_file') {
-        if (license.isValid) {
-          badge.textContent = license.isPerpetual ? 'ACTIVE (PERPETUAL OFFLINE)' : 'ACTIVE (TRIAL)';
-          badge.className = 'score-badge status-badge active';
-        } else {
-          badge.textContent = (license.status || 'INVALID').toUpperCase();
-          badge.className = 'score-badge status-badge ' + (license.status || 'invalid');
-        }
+
       } else {
         badge.textContent = 'UNLICENSED';
         badge.className = 'score-badge status-badge unlicensed';
@@ -5405,8 +5734,7 @@ async function loadAndRenderLicense() {
     if (displayType) {
       if (license.mode === 'online_key') {
         displayType.textContent = 'Online Key (' + (license.isPerpetual ? 'Perpetual' : 'Subscription') + ')';
-      } else if (license.mode === 'offline_file') {
-        displayType.textContent = 'Air-Gapped Offline File (' + (license.isPerpetual ? 'Perpetual' : 'Trial') + ')';
+
       } else {
         displayType.textContent = 'Free Community Tier';
       }
@@ -5444,8 +5772,7 @@ async function loadAndRenderLicense() {
         bannerText.innerHTML = '<strong>License Expired:</strong> Your commercial license has expired. Please enter a renewed key to continue.';
       } else if (license.mode === 'online_key' && license.isValid) {
         bannerText.innerHTML = '<strong>Online License Active:</strong> Device seat registered. All features unlocked.';
-      } else if (license.mode === 'offline_file' && license.isValid) {
-        bannerText.innerHTML = '<strong>Air-Gapped Offline License:</strong> Cryptographically verified using embedded Ed25519 public key. All features unlocked.';
+
       } else {
         bannerText.innerHTML = '<strong>Unlicensed:</strong> Please enter a commercial license key to unlock all features.';
       }
@@ -5552,63 +5879,10 @@ async function handleDeactivateDevice() {
   }
 }
 
-async function handleImportLicenseFile() {
-  try {
-    const res = await window.api.importLicenseFile();
-    if (!res) return;
-    if (res.success) {
-      showToast('Offline license file successfully verified and activated! 🎉', 'success', 5000);
-      await loadAndRenderLicense();
-    } else {
-      showToast('License activation failed: ' + (res.error || 'Invalid license file'), 'error', 6000);
-      await loadAndRenderLicense();
-    }
-  } catch (err) {
-    showToast('Error importing license: ' + err.message, 'error');
-  }
-}
-
-async function handleSubmitPastedLicense() {
-  const input = document.getElementById('license-raw-input');
-  if (!input || !input.value.trim()) {
-    showToast('Please paste your license JSON first.', 'warning');
-    return;
-  }
-  try {
-    const res = await window.api.importLicense(input.value.trim());
-    if (res.success) {
-      showToast('Offline license verified and activated! 🎉', 'success', 5000);
-      input.value = '';
-      const pasteBox = document.getElementById('license-paste-box');
-      if (pasteBox) pasteBox.style.display = 'none';
-      await loadAndRenderLicense();
-    } else {
-      showToast('Invalid license: ' + (res.error || 'Signature check failed'), 'error', 6000);
-    }
-  } catch (err) {
-    showToast('Failed to activate license: ' + err.message, 'error');
-  }
-}
-
-async function handleDeactivateLicense() {
-  const confirmed = confirm('Are you sure you want to deactivate your offline Clipxton license on this machine?\nThe application will revert to the Free Community plan.');
-  if (!confirmed) return;
-
-  try {
-    const res = await window.api.deactivateLicense();
-    if (res.success) {
-      showToast('Offline license deactivated.', 'info');
-      await loadAndRenderLicense();
-      showStartupLicenseScreen('Offline license deactivated. Please enter a license key to unlock the application.', 'info');
-    }
-  } catch (err) {
-    showToast('Failed to deactivate license: ' + err.message, 'error');
-  }
-}
-
-
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '1.1.0';
+let currentAppVersion = '1.1.1';
+
+let updateBannerDismissedVersion = null;
 
 async function initUpdater() {
   const versionBadge = document.getElementById('app-version-badge');
@@ -5616,6 +5890,15 @@ async function initUpdater() {
   const btnCheck = document.getElementById('btn-check-updates');
   const btnDownload = document.getElementById('btn-download-update');
   const btnRestart = document.getElementById('btn-restart-update');
+
+  // State 1 Banner & State 2/3 Modal Elements
+  const banner = document.getElementById('update-notification-banner');
+  const btnBannerUpdateNow = document.getElementById('btn-banner-update-now');
+  const btnBannerDismiss = document.getElementById('btn-banner-dismiss');
+  const modal = document.getElementById('modal-update-dialog');
+  const btnCancelUpdate = document.getElementById('btn-cancel-update-download');
+  const btnRetryUpdate = document.getElementById('btn-retry-update-download');
+  const btnCloseError = document.getElementById('btn-close-update-error');
 
   try {
     if (window.api && window.api.getAppVersion) {
@@ -5626,6 +5909,73 @@ async function initUpdater() {
   if (versionBadge) versionBadge.textContent = 'v' + currentAppVersion;
   if (statusTitle) statusTitle.textContent = 'Current Version: v' + currentAppVersion;
 
+  // Post-update confirmation detection
+  try {
+    const lastSeen = localStorage.getItem('clipxton_last_seen_version');
+    if (lastSeen && lastSeen !== currentAppVersion) {
+      showToast(`🎉 Clipxton has been updated to v${currentAppVersion}!`, 'success', 6000);
+    }
+    localStorage.setItem('clipxton_last_seen_version', currentAppVersion);
+  } catch (e) {}
+
+  // State 1 Banner: Update Now click
+  if (btnBannerUpdateNow) {
+    btnBannerUpdateNow.addEventListener('click', async () => {
+      if (banner) banner.style.display = 'none';
+      openUpdateModal('downloading');
+      try {
+        if (window.api && window.api.downloadUpdate) {
+          await window.api.downloadUpdate();
+        }
+      } catch (err) {
+        openUpdateModal('error', err.message);
+      }
+    });
+  }
+
+  // State 1 Banner: Dismiss click
+  if (btnBannerDismiss) {
+    btnBannerDismiss.addEventListener('click', () => {
+      if (banner) banner.style.display = 'none';
+      if (window._latestAvailableVersion) {
+        updateBannerDismissedVersion = window._latestAvailableVersion;
+      }
+    });
+  }
+
+  // State 2 Modal: Cancel download
+  if (btnCancelUpdate) {
+    btnCancelUpdate.addEventListener('click', async () => {
+      try {
+        if (window.api && window.api.cancelUpdateDownload) {
+          await window.api.cancelUpdateDownload();
+        }
+      } catch (e) {}
+      if (modal) modal.style.display = 'none';
+    });
+  }
+
+  // Error State: Retry download
+  if (btnRetryUpdate) {
+    btnRetryUpdate.addEventListener('click', async () => {
+      openUpdateModal('downloading');
+      try {
+        if (window.api && window.api.downloadUpdate) {
+          await window.api.downloadUpdate();
+        }
+      } catch (err) {
+        openUpdateModal('error', err.message);
+      }
+    });
+  }
+
+  // Error State: Dismiss modal
+  if (btnCloseError) {
+    btnCloseError.addEventListener('click', () => {
+      if (modal) modal.style.display = 'none';
+    });
+  }
+
   if (btnCheck) {
     btnCheck.addEventListener('click', async () => {
       showToast('Checking for updates...', 'info', 3000);
@@ -5634,6 +5984,8 @@ async function initUpdater() {
           const res = await window.api.checkForUpdates(true);
           if (res && res.error) {
             showToast('Update check notice: ' + res.error, 'warning', 5000);
+          } else if (res && !res.updateAvailable) {
+            showToast('Clipxton is up to date. Latest release installed.', 'success', 4000);
           }
         }
       } catch (err) {
@@ -5644,19 +5996,20 @@ async function initUpdater() {
 
   if (btnDownload) {
     btnDownload.addEventListener('click', async () => {
-      showToast('Starting update download...', 'info', 4000);
+      openUpdateModal('downloading');
       try {
         if (window.api && window.api.downloadUpdate) {
           await window.api.downloadUpdate();
         }
       } catch (err) {
-        showToast('Download error: ' + err.message, 'error', 5000);
+        openUpdateModal('error', err.message);
       }
     });
   }
 
   if (btnRestart) {
     btnRestart.addEventListener('click', async () => {
+      openUpdateModal('restart');
       try {
         if (window.api && window.api.quitAndInstallUpdate) {
           await window.api.quitAndInstallUpdate();
@@ -5681,17 +6034,43 @@ async function initUpdater() {
   }
 }
 
+function openUpdateModal(stage, errorMsg = '') {
+  const modal = document.getElementById('modal-update-dialog');
+  const stageDownloading = document.getElementById('update-stage-downloading');
+  const stageRestart = document.getElementById('update-stage-restart');
+  const stageError = document.getElementById('update-stage-error');
+  const errorMsgEl = document.getElementById('update-modal-error-msg');
+
+  if (!modal) return;
+  modal.style.display = 'flex';
+
+  if (stageDownloading) stageDownloading.style.display = (stage === 'downloading') ? 'flex' : 'none';
+  if (stageRestart) stageRestart.style.display = (stage === 'restart') ? 'flex' : 'none';
+  if (stageError) {
+    stageError.style.display = (stage === 'error') ? 'flex' : 'none';
+    if (errorMsgEl && errorMsg) errorMsgEl.textContent = errorMsg;
+  }
+}
+
 function renderUpdateStatus(status) {
   if (!status) return;
+
+  // Settings view elements
   const statusTitle = document.getElementById('update-status-title');
   const statusDetail = document.getElementById('update-status-detail');
   const badgeStatus = document.getElementById('update-badge-status');
   const btnDownload = document.getElementById('btn-download-update');
   const btnRestart = document.getElementById('btn-restart-update');
-  const progressContainer = document.getElementById('update-progress-container');
-  const progressLabel = document.getElementById('update-progress-label');
-  const progressPct = document.getElementById('update-progress-pct');
-  const progressBar = document.getElementById('update-progress-bar');
+
+  // Banner elements (State 1)
+  const banner = document.getElementById('update-notification-banner');
+  const bannerDesc = document.getElementById('update-banner-desc');
+
+  // Modal elements (States 2 & 3)
+  const modal = document.getElementById('modal-update-dialog');
+  const modalProgressMsg = document.getElementById('update-modal-progress-msg');
+  const modalProgressPct = document.getElementById('update-modal-progress-pct');
+  const modalProgressBar = document.getElementById('update-modal-progress-bar');
 
   if (status.status === 'checking') {
     if (statusDetail) statusDetail.textContent = 'Checking for updates...';
@@ -5701,33 +6080,43 @@ function renderUpdateStatus(status) {
       badgeStatus.className = 'score-badge status-badge unlicensed';
     }
   } else if (status.status === 'available') {
+    window._latestAvailableVersion = status.availableVersion;
     if (statusTitle) statusTitle.textContent = 'Update Available: v' + status.availableVersion;
-    if (statusDetail) statusDetail.textContent = status.isPortable ? 'Portable build: manual download available' : 'Ready to download update package';
+    if (statusDetail) statusDetail.textContent = 'Version ' + status.availableVersion + ' is ready to install.';
     if (badgeStatus) {
       badgeStatus.style.display = 'inline-block';
       badgeStatus.textContent = 'UPDATE AVAILABLE';
       badgeStatus.className = 'score-badge status-badge active';
     }
-    if (btnDownload) btnDownload.style.display = status.isPortable ? 'none' : 'inline-block';
+    if (btnDownload) btnDownload.style.display = 'inline-block';
     if (btnRestart) btnRestart.style.display = 'none';
-    if (progressContainer) progressContainer.style.display = 'none';
+
+    // Show State 1 Banner if not dismissed for this version and no active export/transcription
+    if (banner && updateBannerDismissedVersion !== status.availableVersion) {
+      if (!state.isTranscribing && !state.isExporting) {
+        banner.style.display = 'flex';
+        if (bannerDesc) bannerDesc.textContent = `Version ${status.availableVersion} is ready to install.`;
+      }
+    }
   } else if (status.status === 'downloading') {
-    if (statusTitle) statusTitle.textContent = 'Downloading v' + (status.availableVersion || '');
+    if (banner) banner.style.display = 'none';
+    openUpdateModal('downloading');
+
     const pct = status.downloadProgress ? status.downloadProgress.percent : 0;
-    const mbTrans = status.downloadProgress ? (status.downloadProgress.transferred / (1024 * 1024)).toFixed(1) : '0';
-    const mbTotal = status.downloadProgress ? (status.downloadProgress.total / (1024 * 1024)).toFixed(1) : '0';
-    if (statusDetail) statusDetail.textContent = `${mbTrans} MB / ${mbTotal} MB (${pct}%)`;
+    if (modalProgressPct) modalProgressPct.textContent = pct + '%';
+    if (modalProgressBar) modalProgressBar.style.width = pct + '%';
+    if (modalProgressMsg) modalProgressMsg.textContent = `Downloading update... (${pct}%)`;
+
+    if (statusTitle) statusTitle.textContent = 'Downloading v' + (status.availableVersion || '');
+    if (statusDetail) statusDetail.textContent = `Downloading update (${pct}%)...`;
     if (btnDownload) btnDownload.style.display = 'none';
     if (btnRestart) btnRestart.style.display = 'none';
-    if (progressContainer) {
-      progressContainer.style.display = 'block';
-      if (progressPct) progressPct.textContent = pct + '%';
-      if (progressBar) progressBar.style.width = pct + '%';
-      if (progressLabel) progressLabel.textContent = `Downloading update (${pct}%)...`;
-    }
   } else if (status.status === 'downloaded') {
+    if (banner) banner.style.display = 'none';
+    openUpdateModal('restart');
+
     if (statusTitle) statusTitle.textContent = 'Update Ready: v' + status.availableVersion;
-    if (statusDetail) statusDetail.textContent = 'Package verified with SHA-512 checksum. Ready to restart.';
+    if (statusDetail) statusDetail.textContent = 'Update verified and ready to install. Restarting...';
     if (badgeStatus) {
       badgeStatus.style.display = 'inline-block';
       badgeStatus.textContent = 'READY TO INSTALL';
@@ -5735,8 +6124,17 @@ function renderUpdateStatus(status) {
     }
     if (btnDownload) btnDownload.style.display = 'none';
     if (btnRestart) btnRestart.style.display = 'inline-block';
-    if (progressContainer) progressContainer.style.display = 'none';
+
+    // Automatically trigger restart after brief delay
+    setTimeout(() => {
+      if (window.api && window.api.quitAndInstallUpdate) {
+        window.api.quitAndInstallUpdate().catch(err => {
+          openUpdateModal('error', err.message);
+        });
+      }
+    }, 1200);
   } else if (status.status === 'not-available') {
+    if (banner) banner.style.display = 'none';
     if (statusTitle) statusTitle.textContent = 'Current Version: v' + currentAppVersion;
     if (statusDetail) statusDetail.textContent = 'Clipxton is up to date. Latest release installed.';
     if (badgeStatus) {
@@ -5746,9 +6144,13 @@ function renderUpdateStatus(status) {
     }
     if (btnDownload) btnDownload.style.display = 'none';
     if (btnRestart) btnRestart.style.display = 'none';
-    if (progressContainer) progressContainer.style.display = 'none';
   } else if (status.status === 'error') {
-    if (statusDetail) statusDetail.textContent = status.error || 'Failed to check updates';
+    if (banner) banner.style.display = 'none';
+    const errText = status.error || 'Failed to check or download updates';
+    if (modal && modal.style.display === 'flex') {
+      openUpdateModal('error', errText);
+    }
+    if (statusDetail) statusDetail.textContent = errText;
     if (badgeStatus) {
       badgeStatus.style.display = 'inline-block';
       badgeStatus.textContent = 'CHECK FAILED';
@@ -5756,7 +6158,6 @@ function renderUpdateStatus(status) {
     }
     if (btnDownload) btnDownload.style.display = 'none';
     if (btnRestart) btnRestart.style.display = 'none';
-    if (progressContainer) progressContainer.style.display = 'none';
   }
 }
 
@@ -6575,19 +6976,19 @@ function setupRedesignedGeneratorDeck() {
     });
   }
 
-  // Video Options Action (three-dots menu)
+  // Video Cancel Action - deselects video, hides generator sidebar icon, and returns to main/home page
+  const btnVideoCancel = document.getElementById('btn-gen-video-cancel');
+  if (btnVideoCancel) {
+    btnVideoCancel.addEventListener('click', (e) => {
+      e.stopPropagation();
+      resetToNewProject();
+      showToast('Video deselected', 'info', 2000);
+    });
+  }
+  // Backwards compatibility alias if referenced anywhere
   const btnVideoMenu = document.getElementById('btn-gen-video-menu');
   if (btnVideoMenu) {
-    btnVideoMenu.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!state.currentProject?.source_media?.file_path) {
-        showToast('No video loaded yet. Click Browse or Replace to load a video.', 'info');
-        return;
-      }
-      const videoPath = state.currentProject.source_media.file_path;
-      window.api.openFolder(videoPath);
-      showToast('Opening video folder in File Explorer...', 'info', 1800);
-    });
+    btnVideoMenu.addEventListener('click', () => resetToNewProject());
   }
 
   // Open Subtitle Customize Action
@@ -6657,6 +7058,9 @@ function setupRedesignedGeneratorDeck() {
       if (p && typeof p === 'string' && p.trim()) {
         const ext = p.toLowerCase();
         if (ext.endsWith('.mp4') || ext.endsWith('.mov') || ext.endsWith('.mkv') || ext.endsWith('.webm') || ext.endsWith('.avi') || ext.endsWith('.m4v')) {
+          state.currentVideoPath = p;
+          state.videoLoaded = true;
+          updateGeneratorNavVisibility();
           loadVideoFile(p);
         }
       }
@@ -7359,6 +7763,52 @@ function updateDeckLiveSubtitlePreview() {
   subEl.style.transform = 'translate(-50%, -50%)';
 }
 
+function updateDeckPreviewSubtitles(curSec) {
+  const subEl = document.getElementById('preview-deck-subtitle-text');
+  const innerEl = document.getElementById('preview-deck-subtitle-inner');
+  if (!innerEl) return;
+  const curMs = Math.round(curSec * 1000);
+
+  if (state.currentTranscript && state.currentTranscript.segments && state.currentTranscript.segments.length > 0) {
+    const seg = findSegmentAtTime(curMs);
+    if (seg) {
+      if (subEl) subEl.style.display = 'inline-flex';
+      if (seg.words && seg.words.length > 0) {
+        const chunks = chunkWords2to3(seg.words);
+        let targetChunk = null;
+        for (const chunk of chunks) {
+          const cStart = chunk[0].start_ms;
+          const cEnd = chunk[chunk.length - 1].end_ms + 250;
+          if (curMs >= cStart && curMs <= cEnd) {
+            targetChunk = chunk;
+            break;
+          }
+        }
+        if (targetChunk) {
+          const html = targetChunk.map(w => {
+            const isActive = (curMs >= w.start_ms && curMs <= w.end_ms);
+            return `<span style="${isActive ? 'color: var(--sub-active-color, #FFE600); font-weight: 800;' : ''}">${w.word}</span>`;
+          }).join(' ');
+          innerEl.innerHTML = html;
+          return;
+        }
+      }
+      if (seg.text) {
+        const words = seg.text.trim().split(/\s+/).slice(0, 4);
+        innerEl.textContent = words.join(' ');
+        return;
+      }
+    } else {
+      innerEl.innerHTML = '<span style="opacity: 0.25;">•••</span>';
+      return;
+    }
+  }
+
+  if (subEl) subEl.style.display = 'inline-flex';
+  innerEl.innerHTML = 'Your subtitle<br>here';
+}
+window.updateDeckPreviewSubtitles = updateDeckPreviewSubtitles;
+
 function setupDeckPreviewTransport() {
   const player = document.getElementById('preview-portrait-player');
   const btnPlay = document.getElementById('btn-deck1-play');
@@ -7385,12 +7835,19 @@ function setupDeckPreviewTransport() {
       seekBar.value = (player.currentTime / player.duration) * 100;
       if (timecode) timecode.textContent = `${formatTime(player.currentTime)} / ${formatTime(player.duration)}`;
     }
+    updateDeckPreviewSubtitles(player.currentTime);
   });
 
   if (seekBar) {
     seekBar.addEventListener('input', (e) => {
       if (player.duration) {
         player.currentTime = (parseFloat(e.target.value) / 100) * player.duration;
+        updateDeckPreviewSubtitles(player.currentTime);
+      }
+    });
+    seekBar.addEventListener('change', (e) => {
+      if (player.duration) {
+        updateDeckPreviewSubtitles(player.currentTime);
       }
     });
   }
@@ -8025,8 +8482,8 @@ async function handleGenerateAiClipsAction() {
   const downloadedModels = getDownloadedWhisperModels();
 
   if (downloadedModels.length === 0) {
-    showToast('No Whisper model downloaded yet. Please download one in Settings > Installation & Tools.', 'warning', 6000);
-    switchView('view-settings');
+    showToast('No speech model downloaded yet. Please choose or download a model to begin.', 'warning', 5000);
+    showEngineSetupModal();
     return;
   }
 
@@ -8093,7 +8550,7 @@ async function handleGenerateAiClipsAction() {
   try {
     // Milestone 1: Transcribe
     if (!state.currentTranscript || !state.currentTranscript.segments || state.currentTranscript.segments.length === 0) {
-      log('info', `Transcribing audio with ${targetWhisperModel}...`);
+      log('info', `Transcribing audio with ${getModelDisplayName(targetWhisperModel)}...`);
       const selectedGenLang = deckState.selectedLanguage || document.getElementById('model-language-select')?.value || 'auto';
       const transRes = await window.api.transcribeMedia({
         video_path: videoPath,
@@ -8173,7 +8630,7 @@ async function handleGenerateAiClipsAction() {
     }
 
     showToast(`Successfully generated ${clips.length} viral clips!`, 'success');
-    updateBottomBar({ title: 'Engine Ready', detail: `${clips.length} clips generated and ready for review`, status: 'online' });
+    updateBottomBar({ title: 'Clips Ready', detail: `${clips.length} clips generated and ready for review`, status: 'online' });
 
   } catch (err) {
     clearInterval(pollInterval);
