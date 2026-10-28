@@ -77,14 +77,12 @@ videoControls.forEach(vc => {
 });
 console.log('✓ Video preview, subtitle overlay, and trimming controls verified');
 
-// 5. Verify Settings Tabs and Installation Elements
+// 5. Verify Settings Tabs and Installation Elements (Updated per User Request: 2 Models, 1 Unified Storage, Removed Redundant Tabs)
 const settingsElements = [
   'tab-content-general',
-  'tab-content-clips',
   'tab-content-providers',
   'tab-content-installation',
   'tab-content-storage',
-  'tab-content-output',
   'tab-content-logs',
   'tab-content-license',
   'license-status-badge',
@@ -93,26 +91,34 @@ const settingsElements = [
   'btn-activate-online-key',
   'btn-validate-now',
   'btn-deactivate-device',
-  'btn-run-easy-setup',
-  'btn-install-ffmpeg',
   'whisper-models-list',
   'settings-footer-banner',
   'btn-save-all-settings-bottom',
   'btn-reset-all-settings',
   'subtitle-size-select',
-  'settings-subtitle-size',
-  'display-storage-export-dir',
-  'ffmpeg-storage-status-tag',
-  'whisper-storage-status-tag'
+  'display-utilities-dir',
+  'utilities-storage-status-tag'
 ];
 settingsElements.forEach(se => {
   assert(html.includes(`id="${se}"`), `Missing settings/installation element: ${se}`);
 });
+assert(!html.includes('id="tab-content-clips"'), 'tab-content-clips must be removed per user request');
+assert(!html.includes('id="tab-content-output"'), 'tab-content-output must be removed per user request');
+assert(!html.includes('id="btn-run-easy-setup"'), 'btn-run-easy-setup must be removed per user request');
+assert(!html.includes('id="btn-open-ffmpeg-folder"'), 'btn-open-ffmpeg-folder must be removed per user request');
+assert(!html.includes('id="btn-install-ffmpeg"'), 'btn-install-ffmpeg must be removed from Settings per user request');
+assert(html.includes('id="engine-setup-modal"'), 'engine-setup-modal must be defined in HTML');
+assert(html.includes('id="btn-engine-setup-install"'), 'btn-engine-setup-install must be defined in HTML');
+assert(html.includes('id="engine-setup-progress-bar"'), 'engine-setup-progress-bar must be defined in HTML');
+assert(html.includes('id="btn-browse-engine-dir"'), 'btn-browse-engine-dir must be defined in HTML');
+assert(!html.includes('id="setting-clip-count"'), 'setting-clip-count must be removed from General settings tab');
+assert(!html.includes('id="setting-min-dur"'), 'setting-min-dur must be removed from General settings tab');
+assert(!html.includes('id="setting-max-dur"'), 'setting-max-dur must be removed from General settings tab');
 assert(js.includes('saveAllPreferences'), 'renderer.js must implement saveAllPreferences');
 assert(js.includes('resetAllPreferences'), 'renderer.js must implement resetAllPreferences');
 assert(js.includes('checkSettingsDirty'), 'renderer.js must implement checkSettingsDirty for single save bar visibility');
 assert(js.includes('getEffectiveExportSettings'), 'renderer.js must implement getEffectiveExportSettings for reliable subtitle export enforcement');
-console.log('✓ Settings tabs, Easy Setup, Unified Save Settings, and Storage Paths verified');
+console.log('✓ Settings tabs, Unified Utilities Storage Path, and Save Settings verified');
 
 // 5b. Verify Offline Licensing Preload & Renderer Contracts
 const preloadPath = path.join(__dirname, 'preload.js');
@@ -312,7 +318,6 @@ const onscreenTextElements = [
   'onscreen-text-input',
   'onscreen-text-resize-handle',
   'check-burn-in-title',
-  'settings-check-burn-in-title'
 ];
 onscreenTextElements.forEach(id => {
   assert(html.includes(`id="${id}"`), `Missing on-screen title hook element: ${id}`);
@@ -327,5 +332,26 @@ assert(js.includes('function updateOnscreenTextForActiveClip('), 'renderer.js mu
 assert(js.includes('function startEditingOnscreenText('), 'renderer.js must implement startEditingOnscreenText');
 assert(js.includes('function commitEditingOnscreenText('), 'renderer.js must implement commitEditingOnscreenText');
 console.log('✓ On-Screen Title Hook, movable/resizable overlay, and burn-in contracts verified');
+
+
+// 14. Verify Project Context Menu & Deletion Modal Contracts
+const projContextElements = [
+  'project-context-menu',
+  'context-delete-project',
+  'delete-project-modal',
+  'delete-project-target-name',
+  'btn-close-delete-proj-modal',
+  'btn-cancel-delete-project',
+  'btn-confirm-delete-project'
+];
+projContextElements.forEach(id => {
+  assert(html.includes(`id="${id}"`), `Missing project context menu/modal element: ${id}`);
+});
+assert(css.includes('.project-context-menu'), 'styles.css must style .project-context-menu');
+assert(css.includes('.project-context-menu-item.danger'), 'styles.css must style .project-context-menu-item.danger');
+assert(js.includes('function setupProjectContextMenu'), 'renderer.js must implement setupProjectContextMenu');
+assert(js.includes('function showProjectContextMenu'), 'renderer.js must implement showProjectContextMenu');
+assert(js.includes('function hideProjectContextMenu'), 'renderer.js must implement hideProjectContextMenu');
+console.log('✓ Project right-click context menu and delete modal contracts verified');
 
 console.log('All UI structure assertions passed successfully!');

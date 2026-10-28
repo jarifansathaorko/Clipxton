@@ -287,6 +287,21 @@ function formatDurationHuman(ms) {
   return `${m}m ${s}s`;
 }
 
+function formatTime(seconds) {
+  if (seconds == null || isNaN(seconds) || !isFinite(seconds) || seconds < 0) {
+    return '00:00';
+  }
+  const totalSec = Math.floor(seconds);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+window.formatTime = formatTime;
+
 // Safe Local Video URI Generator
 function toLocalVideoUrl(filePath) {
   if (!filePath || typeof filePath !== 'string') return '';
@@ -298,6 +313,64 @@ function toLocalVideoUrl(filePath) {
     return encodeURIComponent(seg);
   }).join('/');
   return 'clipx-media://local' + encodedSegments;
+}
+
+// Extract native Windows or POSIX file path from media URL or custom protocol
+function extractFilePathFromMediaUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  try {
+    if (url.startsWith('clipx-media://') || url.startsWith('file://')) {
+      const parsed = new URL(url);
+      let p = decodeURIComponent(parsed.pathname || '');
+      if (/^\/[a-zA-Z]:/.test(p)) {
+        p = p.substring(1);
+      }
+      return p.replace(/\//g, '\\');
+    }
+  } catch (e) {}
+  let clean = url.replace(/^clipx-media:\/\//i, '').replace(/^file:\/\/\/?/i, '');
+  try {
+    clean = decodeURIComponent(clean);
+  } catch (e) {}
+  if (/^\/[a-zA-Z]:/.test(clean)) {
+    clean = clean.substring(1);
+  }
+  return clean.replace(/\//g, '\\');
+}
+
+// Live Dynamic Aspect Ratio Viewport Controller
+function applyPreviewAspectRatio(ratio = '9:16') {
+  deckState.selectedAspectRatio = ratio;
+  if (state.currentProject && state.currentProject.settings) {
+    state.currentProject.settings.aspect_ratio = ratio;
+  }
+
+  const vp1 = document.getElementById('preview-portrait-container');
+  if (vp1) {
+    vp1.classList.remove('ratio-9-16', 'ratio-1-1', 'ratio-16-9', 'ratio-4-5');
+    if (ratio === '9:16') vp1.classList.add('ratio-9-16');
+    else if (ratio === '1:1') vp1.classList.add('ratio-1-1');
+    else if (ratio === '16:9') vp1.classList.add('ratio-16-9');
+    else if (ratio === '4:5') vp1.classList.add('ratio-4-5');
+    else vp1.classList.add('ratio-9-16');
+  }
+
+  const vp2 = document.getElementById('video-viewport');
+  if (vp2) {
+    vp2.classList.remove('ratio-9-16', 'ratio-1-1', 'ratio-16-9', 'ratio-4-5');
+    if (ratio === '9:16') vp2.classList.add('ratio-9-16');
+    else if (ratio === '1:1') vp2.classList.add('ratio-1-1');
+    else if (ratio === '16:9') vp2.classList.add('ratio-16-9');
+    else if (ratio === '4:5') vp2.classList.add('ratio-4-5');
+    else vp2.classList.add('ratio-9-16');
+  }
+
+  const aspectSelect = document.getElementById('clip-aspect-select');
+  if (aspectSelect && aspectSelect.value !== ratio) {
+    aspectSelect.value = ratio;
+  }
+
+  updateCropOverlay();
 }
 
 // ==================== UNIFIED BOTTOM BAR CONTROLLER ====================
@@ -384,6 +457,7 @@ function switchView(viewId) {
     refreshToolsStatus().catch(() => {});
   } else if (viewId === 'view-home') {
     loadRecentProjectsList();
+    loadAndRenderCustomTemplates().catch(() => {});
   }
 
   if (viewId !== 'view-generator') {
@@ -419,12 +493,20 @@ function setGeneratorStep(stepNum) {
 }
 
 function renderGeneratorSubviews() {
+  const loadingScreen = document.getElementById('generation-loading-screen');
+  const stepper = document.getElementById('generator-stepper');
+  if (stepper) stepper.style.display = 'none';
+
   if (state.currentGenStep === 1) {
     if (deckSteps12) deckSteps12.style.display = 'grid';
     if (deckStep3) deckStep3.style.display = 'none';
+    if (loadingScreen) loadingScreen.style.display = 'none';
   } else {
     if (deckSteps12) deckSteps12.style.display = 'none';
     if (deckStep3) deckStep3.style.display = 'grid';
+    if (loadingScreen) loadingScreen.style.display = 'none';
+    const btnBackToHandoff = document.getElementById('btn-back-to-handoff');
+    if (btnBackToHandoff) btnBackToHandoff.style.display = 'none';
     updateCropOverlay();
   }
   updateExportCounts();
@@ -463,7 +545,7 @@ function getSettingsFormData() {
     toggle_notifications: notifToggleEl ? notifToggleEl.checked : true,
     crop_mode: state.defaultCropMode || getActiveCropMode(),
     aspect_ratio: state.defaultAspectRatio || (state.currentProject?.settings?.aspect_ratio || '9:16'),
-    whisper_model: whisperModelEl ? whisperModelEl.value : 'base.en',
+    whisper_model: whisperModelEl ? whisperModelEl.value : 'base',
     default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
     api_provider: apiProviderEl ? apiProviderEl.value : 'openai',
     api_key: apiKeyEl ? apiKeyEl.value.trim() : '',
@@ -605,7 +687,7 @@ async function saveAllPreferences() {
     toggle_updates: updatesToggleEl ? updatesToggleEl.checked : true,
     toggle_notifications: notifToggleEl ? notifToggleEl.checked : true,
 
-    whisper_model: whisperModelEl ? whisperModelEl.value : 'base.en',
+    whisper_model: whisperModelEl ? whisperModelEl.value : 'base',
     default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
 
     api_provider: apiProviderEl ? apiProviderEl.value : 'openai',
@@ -798,7 +880,7 @@ function loadPreferences() {
     // Clip Settings
     if (prefs.whisper_model) {
       state.preferredWhisperModel = prefs.whisper_model;
-      const modelSelect = document.getElementById('setting-whisper-model');
+      const prefWhisperEl = document.getElementById('setting-whisper-model');
       if (modelSelect && modelSelect.options.length > 0 && Array.from(modelSelect.options).some(o => o.value === prefs.whisper_model)) {
         modelSelect.value = prefs.whisper_model;
       }
@@ -880,6 +962,7 @@ async function init() {
   // Setup UI listeners immediately for instant UI interactivity
   setupEventListeners();
   applySubtitlePresetStyle();
+  applyPreviewAspectRatio('9:16');
   updateBottomBar({ title: 'Ready', detail: 'Import a video to get started' });
   loadAndRenderLicense().catch(() => {});
   initUpdater().catch(() => {});
@@ -936,6 +1019,10 @@ function setupEventListeners() {
   setupProjectSelectorDropdown();
   setupSubtitleDragAndDrop();
   setupOnscreenTextControls();
+  setupRedesignedGeneratorDeck();
+  setupTemplateModal();
+  setupEngineSetupModal();
+  setupProjectContextMenu();
 
   if (btnGlobalCancel) {
     btnGlobalCancel.addEventListener('click', async () => {
@@ -960,8 +1047,10 @@ function setupEventListeners() {
       }
     });
   }
-  document.getElementById('btn-quick-settings').addEventListener('click', () => switchView('view-settings'));
-  document.getElementById('btn-home-view-all-projects').addEventListener('click', () => switchView('view-projects'));
+  const btnQuickSettings = document.getElementById('btn-quick-settings');
+  if (btnQuickSettings) btnQuickSettings.addEventListener('click', () => switchView('view-settings'));
+  const btnHomeViewAllProjects = document.getElementById('btn-home-view-all-projects');
+  if (btnHomeViewAllProjects) btnHomeViewAllProjects.addEventListener('click', () => switchView('view-projects'));
 
   // Stepper buttons (1: AI Clip Generation, 2: Generated Clips)
   [1, 2].forEach(n => {
@@ -1151,6 +1240,26 @@ function setupEventListeners() {
   const btnResetAll = document.getElementById('btn-reset-all-settings');
   if (btnResetAll) btnResetAll.addEventListener('click', resetAllPreferences);
 
+  // AI Provider Shortcuts in Manual Handoff Drawer
+  const btnChatgpt = document.getElementById('btn-provider-chatgpt');
+  if (btnChatgpt) btnChatgpt.addEventListener('click', () => window.api.openExternal('https://chatgpt.com/'));
+
+  const btnClaude = document.getElementById('btn-provider-claude');
+  if (btnClaude) btnClaude.addEventListener('click', () => window.api.openExternal('https://claude.ai/'));
+
+  const btnGemini = document.getElementById('btn-provider-gemini');
+  if (btnGemini) btnGemini.addEventListener('click', () => window.api.openExternal('https://gemini.google.com/'));
+
+
+  // Save API Key Button in Settings
+  const btnSaveApiKey = document.getElementById('btn-save-api-key');
+  if (btnSaveApiKey) {
+    btnSaveApiKey.addEventListener('click', async () => {
+      await saveAllPreferences();
+      showToast('AI Provider API credentials saved successfully!', 'success');
+    });
+  }
+
   // Theme Switcher Live Listener
   const themeSelect = document.getElementById('setting-theme');
   if (themeSelect) {
@@ -1175,19 +1284,28 @@ function setupEventListeners() {
 
   // Play/Pause transport controls
   const btnPlayPause = document.getElementById('btn-play-pause');
-  btnPlayPause.addEventListener('click', togglePlayPause);
+  if (btnPlayPause) btnPlayPause.addEventListener('click', togglePlayPause);
 
-  document.getElementById('btn-step-back').addEventListener('click', () => {
-    videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - 1.0);
-  });
-  document.getElementById('btn-step-fwd').addEventListener('click', () => {
-    videoPlayer.currentTime = Math.min(videoPlayer.duration || 0, videoPlayer.currentTime + 1.0);
-  });
+  const btnStepBack = document.getElementById('btn-step-back');
+  if (btnStepBack) {
+    btnStepBack.addEventListener('click', () => {
+      videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - 1.0);
+    });
+  }
+  const btnStepFwd = document.getElementById('btn-step-fwd');
+  if (btnStepFwd) {
+    btnStepFwd.addEventListener('click', () => {
+      videoPlayer.currentTime = Math.min(videoPlayer.duration || 0, videoPlayer.currentTime + 1.0);
+    });
+  }
 
   // Set In / Out Buttons
-  document.getElementById('btn-set-in').addEventListener('click', setClipInPoint);
-  document.getElementById('btn-set-out').addEventListener('click', setClipOutPoint);
-  document.getElementById('btn-restore-ai').addEventListener('click', restoreAiBoundaries);
+  const btnSetIn = document.getElementById('btn-set-in');
+  if (btnSetIn) btnSetIn.addEventListener('click', setClipInPoint);
+  const btnSetOut = document.getElementById('btn-set-out');
+  if (btnSetOut) btnSetOut.addEventListener('click', setClipOutPoint);
+  const btnRestoreAi = document.getElementById('btn-restore-ai');
+  if (btnRestoreAi) btnRestoreAi.addEventListener('click', restoreAiBoundaries);
 
   // Keyboard Shortcuts
   window.addEventListener('keydown', (e) => {
@@ -1512,11 +1630,14 @@ function setupEventListeners() {
   });
 
   // Copy Packet Button
-  document.getElementById('btn-copy-packet').addEventListener('click', () => {
-    const box = document.getElementById('packet-preview-box');
-    navigator.clipboard.writeText(box.textContent);
-    showToast('Copied full request packet & entire transcript to clipboard!', 'success');
-  });
+  const btnCopyPacket = document.getElementById('btn-copy-packet');
+  if (btnCopyPacket) {
+    btnCopyPacket.addEventListener('click', () => {
+      const box = document.getElementById('packet-preview-box');
+      if (box) navigator.clipboard.writeText(box.textContent);
+      showToast('Copied full request packet & entire transcript to clipboard!', 'success');
+    });
+  }
 
   // External AI Provider Links
   const btnOpenChatGPT = document.getElementById('btn-open-chatgpt');
@@ -1538,7 +1659,8 @@ function setupEventListeners() {
   }
 
   // Validate & Load Clips Button
-  document.getElementById('btn-validate-apply-clips').addEventListener('click', handleValidateAndApplyClips);
+  const btnValidateApply = document.getElementById('btn-validate-apply-clips');
+  if (btnValidateApply) btnValidateApply.addEventListener('click', handleValidateAndApplyClips);
 
   // Transcription Buttons (Manual Start & Retranscribe)
   const btnStartTrans = document.getElementById('btn-start-transcription');
@@ -1562,13 +1684,19 @@ function setupEventListeners() {
     });
   }
 
-  // Chunk pagination
-  document.getElementById('btn-prev-chunk').addEventListener('click', () => {
-    if (state.currentChunkIndex > 0) fetchAndDisplayChunk(state.currentChunkIndex - 1);
-  });
-  document.getElementById('btn-next-chunk').addEventListener('click', () => {
-    if (state.currentChunkIndex < state.totalChunks - 1) fetchAndDisplayChunk(state.currentChunkIndex + 1);
-  });
+  // Chunk pagination (if present)
+  const btnPrevChunk = document.getElementById('btn-prev-chunk');
+  if (btnPrevChunk) {
+    btnPrevChunk.addEventListener('click', () => {
+      if (state.currentChunkIndex > 0) fetchAndDisplayChunk(state.currentChunkIndex - 1);
+    });
+  }
+  const btnNextChunk = document.getElementById('btn-next-chunk');
+  if (btnNextChunk) {
+    btnNextChunk.addEventListener('click', () => {
+      if (state.currentChunkIndex < state.totalChunks - 1) fetchAndDisplayChunk(state.currentChunkIndex + 1);
+    });
+  }
 
   // Select All Clips Checkbox
   const checkSelectAll = document.getElementById('check-select-all-clips');
@@ -1586,11 +1714,13 @@ function setupEventListeners() {
   }
 
   // Batch Export Buttons (In deck and in global bottom bar!)
-  document.getElementById('btn-export-all').addEventListener('click', handleExportAllAcceptedClips);
-  btnGlobalExport.addEventListener('click', handleExportAllAcceptedClips);
+  const btnExportAll = document.getElementById('btn-export-all');
+  if (btnExportAll) btnExportAll.addEventListener('click', handleExportAllAcceptedClips);
+  if (btnGlobalExport) btnGlobalExport.addEventListener('click', handleExportAllAcceptedClips);
 
-  // Change Export Directory
-  document.getElementById('btn-change-export-dir').addEventListener('click', handleChangeExportDir);
+  // Change Export Directory (if present)
+  const btnChangeExportDir = document.getElementById('btn-change-export-dir');
+  if (btnChangeExportDir) btnChangeExportDir.addEventListener('click', handleChangeExportDir);
 
   // Subtitle Controls Sync & Interactivity
   const presetSelect = document.getElementById('preset-select');
@@ -1625,12 +1755,15 @@ function setupEventListeners() {
   }
 
   function handleFontSizeChange(val) {
-    const num = parseInt(val, 10) || 28;
+    const num = parseInt(val, 10) || 24;
     if (subtitleSizeSelect && subtitleSizeSelect.value !== String(num)) subtitleSizeSelect.value = String(num);
     if (settingsSubtitleSize && settingsSubtitleSize.value !== String(num)) settingsSubtitleSize.value = String(num);
     if (state.currentProject && state.currentProject.settings) {
       if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
       state.currentProject.settings.subtitle_style.font_size = num;
+    }
+    if (typeof deckState !== 'undefined' && deckState.subCustom) {
+      deckState.subCustom.size = num;
     }
     applySubtitlePresetStyle();
     checkSettingsDirty();
@@ -1688,7 +1821,8 @@ function setupEventListeners() {
   if (settingsCheckExportSrt) settingsCheckExportSrt.addEventListener('change', (e) => handleExportSrtChange(e.target.checked));
 
   // New Project Button in Projects View
-  document.getElementById('btn-new-project-page').addEventListener('click', resetToNewProject);
+  const btnNewProjPage = document.getElementById('btn-new-project-page');
+  if (btnNewProjPage) btnNewProjPage.addEventListener('click', resetToNewProject);
 
   // Tools Actions in Settings
   const btnRunEasySetup = document.getElementById('btn-run-easy-setup');
@@ -1712,12 +1846,20 @@ function setupEventListeners() {
   const btnResetWh = document.getElementById('btn-reset-whisper-dir');
   if (btnResetWh) btnResetWh.addEventListener('click', handleResetWhisperDir);
 
+  const btnBrowseUtil = document.getElementById('btn-browse-utilities-dir');
+  if (btnBrowseUtil) btnBrowseUtil.addEventListener('click', handleBrowseUtilitiesDir);
+
+  const btnResetUtil = document.getElementById('btn-reset-utilities-dir');
+  if (btnResetUtil) btnResetUtil.addEventListener('click', handleResetUtilitiesDir);
+
   // Logs buttons
-  document.getElementById('btn-clear-logs').addEventListener('click', () => {
+  const btnClearLogs = document.getElementById('btn-clear-logs');
+  if (btnClearLogs) btnClearLogs.addEventListener('click', () => {
     state.logs = [];
     logsConsole.textContent = '';
   });
-  document.getElementById('btn-copy-logs').addEventListener('click', () => {
+  const btnCopyLogs = document.getElementById('btn-copy-logs');
+  if (btnCopyLogs) btnCopyLogs.addEventListener('click', () => {
     navigator.clipboard.writeText(state.logs.join('\n'));
     showToast('Logs copied to clipboard', 'info');
   });
@@ -1733,7 +1875,8 @@ function setupEventListeners() {
   }
 
   // Genre select change
-  document.getElementById('genre-select').addEventListener('change', () => {
+  const genreSelect = document.getElementById('genre-select');
+  if (genreSelect) genreSelect.addEventListener('change', () => {
     if (state.currentTranscript) {
       fetchAndDisplayChunk(state.currentChunkIndex);
     }
@@ -2004,57 +2147,36 @@ async function loadVideoFile(filePath) {
     }
 
     if (videoPlayer) videoPlayer.pause();
-
-    // Prompt user with interactive Clip Setup modal
-    const setupChoices = await promptClipSetup(meta);
-    if (!setupChoices) {
-      showToast('Video setup cancelled.', 'info');
-      updateBottomBar({ title: 'Engine Ready', detail: 'Ready for video import', status: 'idle' });
-      return;
-    }
+    const prevPort = document.getElementById('preview-portrait-player');
+    if (prevPort) prevPort.pause();
 
     const projectName = meta.file_name.replace(/\.[^/.]+$/, "");
-    const prefGpu = document.getElementById('setting-gpu').value || 'auto';
+    const prefGpu = document.getElementById('setting-gpu')?.value || 'auto';
+    const chosenAspect = deckState.selectedAspectRatio || document.getElementById('clip-aspect-select')?.value || '9:16';
+    const chosenCount = parseInt(document.getElementById('deck-clip-count')?.value, 10) || 1;
+    const chosenMinDur = parseInt(document.getElementById('deck-min-dur')?.value, 10) || 30;
+    const chosenMaxDur = parseInt(document.getElementById('deck-max-dur')?.value, 10) || 60;
+    const chosenGenre = document.getElementById('genre-select')?.value || 'general';
+    const chosenCustom = document.getElementById('custom-genre-input')?.value || '';
 
-    // If user checked "Remember as default preferences", persist immediately
-    if (setupChoices.save_defaults) {
-      if (document.getElementById('setting-clip-count')) document.getElementById('setting-clip-count').value = setupChoices.clip_count;
-      if (document.getElementById('setting-min-dur')) document.getElementById('setting-min-dur').value = setupChoices.min_duration_sec;
-      if (document.getElementById('setting-max-dur')) document.getElementById('setting-max-dur').value = setupChoices.max_duration_sec;
-      state.defaultCropMode = setupChoices.crop_mode;
-      state.defaultAspectRatio = setupChoices.aspect_ratio;
-      saveAllPreferences().catch(err => console.warn('Could not save default preferences:', err));
-    }
-
-    // Populate Column 2 quick-edit deck inputs
-    const deckCountEl = document.getElementById('deck-clip-count');
-    if (deckCountEl) deckCountEl.value = setupChoices.clip_count;
-    const deckMinEl = document.getElementById('deck-min-dur');
-    if (deckMinEl) deckMinEl.value = setupChoices.min_duration_sec;
-    const deckMaxEl = document.getElementById('deck-max-dur');
-    if (deckMaxEl) deckMaxEl.value = setupChoices.max_duration_sec;
-    const genreSelect = document.getElementById('genre-select');
-    if (genreSelect && setupChoices.genre) genreSelect.value = setupChoices.genre;
-    const customGenreInput = document.getElementById('custom-genre-input');
-    if (customGenreInput && setupChoices.custom_style !== undefined) customGenreInput.value = setupChoices.custom_style;
-
+    state.currentVideoPath = meta.file_path;
     state.currentProject = {
-      version: '1.0.5',
+      version: '1.1.0',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
       last_modified: new Date().toISOString(),
       source_media: meta,
       settings: {
-        aspect_ratio: setupChoices.aspect_ratio || '9:16',
-        crop_mode: setupChoices.crop_mode || 'crop',
+        aspect_ratio: chosenAspect,
+        crop_mode: (chosenAspect === '16:9' ? 'fit' : 'crop'),
         resolution: '1080p',
         crop_x_percent: 0.5,
-        genre: setupChoices.genre || 'general',
-        custom_style: setupChoices.custom_style || '',
-        clip_count: setupChoices.clip_count,
-        min_duration_sec: setupChoices.min_duration_sec,
-        max_duration_sec: setupChoices.max_duration_sec,
+        genre: chosenGenre,
+        custom_style: chosenCustom,
+        clip_count: chosenCount,
+        min_duration_sec: chosenMinDur,
+        max_duration_sec: chosenMaxDur,
         subtitle_style: (() => {
           const pKey = document.getElementById('preset-select')?.value || 'tiktok_pop';
           const pObj = (state.presets && state.presets[pKey]) ? state.presets[pKey] : {};
@@ -2082,29 +2204,60 @@ async function loadVideoFile(filePath) {
       clips: []
     };
 
-    // Update Header and Generator Col 1 elements
-    document.getElementById('active-project-name').textContent = projectName;
-    document.getElementById('gen-video-title').textContent = meta.file_name;
-    document.getElementById('gen-video-duration-pill').textContent = formatShortTime(meta.duration_ms);
+    // Update Header and Generator Elements
+    const activeProjEl = document.getElementById('active-project-name');
+    if (activeProjEl) activeProjEl.textContent = projectName;
+    const genTitleEl = document.getElementById('gen-video-title');
+    if (genTitleEl) genTitleEl.textContent = meta.file_name;
+    const genDurEl = document.getElementById('gen-video-duration-pill');
+    if (genDurEl) genDurEl.textContent = formatShortTime(meta.duration_ms);
     const fileSizeMb = (meta.file_size_bytes / (1024 * 1024)).toFixed(1);
-    document.getElementById('gen-video-specs').textContent = `${fileSizeMb} MB • ${formatShortTime(meta.duration_ms)} • ${meta.width}x${meta.height}`;
-    document.getElementById('video-specs-label').textContent = `${meta.width}x${meta.height} | ${meta.fps}fps | ${meta.video_codec.toUpperCase()}`;
+    const genSpecsEl = document.getElementById('gen-video-specs');
+    if (genSpecsEl) genSpecsEl.textContent = `${fileSizeMb} MB • ${formatShortTime(meta.duration_ms)} • ${meta.width}x${meta.height}`;
+    const specsLabelEl = document.getElementById('video-specs-label');
+    if (specsLabelEl) specsLabelEl.textContent = `${meta.width}x${meta.height} | ${meta.fps}fps | ${meta.video_codec.toUpperCase()}`;
 
-    // Load video player URIs
+    // Update dynamic timecode
+    try {
+      const deck1Timecode = document.getElementById('deck1-timecode');
+      if (deck1Timecode) {
+        deck1Timecode.textContent = `00:00 / ${formatTime((meta.duration_ms || 0) / 1000.0)}`;
+      }
+    } catch (e) {
+      console.warn('Error updating deck1Timecode:', e);
+    }
+
+    // Load video player URIs safely
     const localUrl = toLocalVideoUrl(meta.file_path);
-    videoPlayer.src = localUrl;
+    if (videoPlayer) {
+      videoPlayer.src = localUrl;
+      videoPlayer.load();
+    }
     if (thumbPreviewPlayer) thumbPreviewPlayer.src = localUrl;
+    if (prevPort) {
+      prevPort.src = localUrl;
+      prevPort.load();
+    }
+    const tplPort = document.getElementById('tpl-preview-player');
+    if (tplPort) tplPort.src = localUrl;
 
     // Switch to Clip Generator View, Step 1
     switchView('view-generator');
     setGeneratorStep(1);
 
+    // Apply active preview aspect ratio framing
+    applyPreviewAspectRatio(chosenAspect);
+
+    // Instantly persist project to SQLite database
+    window.api.saveProject(state.currentProject, null).catch(err => console.warn('Project auto-save error:', err));
+
     updateSourceAspectRatioLabel();
     updateCropOverlay();
     applySubtitlePresetStyle();
     resetTranscriptBoxToPrompt();
-    setActiveCropMode(setupChoices.crop_mode || 'crop');
-    showToast(`Loaded ${meta.file_name} (${formatShortTime(meta.duration_ms)}). Configured for ${setupChoices.clip_count} clip(s) (${setupChoices.min_duration_sec}s–${setupChoices.max_duration_sec}s, ${setupChoices.aspect_ratio}). Click "Start Transcription" to begin.`, 'info');
+    setActiveCropMode(chosenAspect === '16:9' ? 'fit' : 'crop');
+    updateBottomBar({ title: 'Video Ready', detail: `${meta.file_name} (${formatShortTime(meta.duration_ms)})`, status: 'online' });
+    showToast(`Loaded ${meta.file_name} (${formatShortTime(meta.duration_ms)}). Video ready for AI clipping!`, 'success');
 
   } catch (err) {
     log('error', `Media probe failed: ${err.message}`);
@@ -2212,6 +2365,98 @@ function showIntelArcDownloadModal(arcStatus) {
   });
 }
 
+// ==================== WHISPER MODEL RESOLUTION HELPERS ====================
+function getDownloadedWhisperModels() {
+  const models = state.whisperModels || (currentToolsData?.whisper?.models) || [];
+  return models.filter(m => !!(m.installed || m.openvino_installed));
+}
+
+async function ensureWhisperModelsLoaded() {
+  if (!state.whisperModels || state.whisperModels.length === 0) {
+    try {
+      await refreshToolsStatus();
+    } catch (e) {
+      console.warn('refreshToolsStatus failed in ensureWhisperModelsLoaded:', e);
+    }
+  }
+  return getDownloadedWhisperModels();
+}
+
+function selectDeckModel(modelKey) {
+  const cardV1 = document.getElementById('card-model-v1');
+  const cardV2 = document.getElementById('card-model-v2');
+  const langSelect = document.getElementById('model-language-select');
+  const key = (modelKey === 'v2') ? 'v2' : 'v1';
+
+  if (key === 'v1') {
+    deckState.selectedModel = 'v1';
+    if (cardV1) cardV1.classList.add('selected');
+    if (cardV2) cardV2.classList.remove('selected');
+    state.preferredWhisperModel = 'base';
+  } else {
+    deckState.selectedModel = 'v2';
+    if (cardV2) cardV2.classList.add('selected');
+    if (cardV1) cardV1.classList.remove('selected');
+    state.preferredWhisperModel = 'large-v3-turbo';
+  }
+
+  const whisperModelEl = document.getElementById('setting-whisper-model');
+  if (whisperModelEl) {
+    const val = (key === 'v2') ? 'large-v3-turbo' : 'base';
+    const hasOption = Array.from(whisperModelEl.options).some(o => o.value === val);
+    if (hasOption) whisperModelEl.value = val;
+  }
+  if (langSelect) {
+    langSelect.disabled = false;
+  }
+}
+
+function syncDeckModelWithDownloaded() {
+  const downloaded = getDownloadedWhisperModels();
+  if (!downloaded || downloaded.length === 0) return;
+
+  const chosenKey = deckState.selectedModel || 'v1';
+  const targetIds = (chosenKey === 'v2') ? ['large-v3-turbo'] : ['base', 'base.en'];
+  const isCurrentDownloaded = downloaded.some(m => targetIds.includes(m.id));
+
+  // If the currently selected model is NOT downloaded, but another model IS:
+  if (!isCurrentDownloaded) {
+    const hasV2 = downloaded.some(m => m.id === 'large-v3-turbo');
+    const hasV1 = downloaded.some(m => m.id === 'base' || m.id === 'base.en');
+    if (hasV2 && !hasV1) {
+      selectDeckModel('v2');
+    } else if (hasV1 && !hasV2) {
+      selectDeckModel('v1');
+    }
+  }
+}
+
+function getEffectiveWhisperModel() {
+  const downloaded = getDownloadedWhisperModels();
+  const chosenKey = deckState.selectedModel || 'v1';
+  const preferredIds = (chosenKey === 'v2') ? ['large-v3-turbo'] : ['base', 'base.en'];
+
+  // 1. Check if user's chosen deck model is downloaded
+  const match = downloaded.find(m => preferredIds.includes(m.id));
+  if (match) return match.id;
+
+  // 2. If user's chosen model isn't downloaded, fall back to any downloaded model
+  if (downloaded.length > 0) {
+    return downloaded[0].id;
+  }
+
+  // 3. Fallback default if nothing is downloaded yet
+  return (chosenKey === 'v2') ? 'large-v3-turbo' : 'base';
+}
+
+if (typeof window !== 'undefined') {
+  window.getDownloadedWhisperModels = getDownloadedWhisperModels;
+  window.getEffectiveWhisperModel = getEffectiveWhisperModel;
+  window.selectDeckModel = selectDeckModel;
+  window.syncDeckModelWithDownloaded = syncDeckModelWithDownloaded;
+  window.ensureWhisperModelsLoaded = ensureWhisperModelsLoaded;
+}
+
 // ==================== TRANSCRIPTION ====================
 function resetTranscriptBoxToPrompt() {
   const btnStart = document.getElementById('btn-start-transcription');
@@ -2258,7 +2503,8 @@ async function startTranscription() {
     try {
       const arcStatus = await window.api.getIntelArcStatus();
       if (arcStatus && arcStatus.gpu && arcStatus.gpu.available) {
-        if (arcStatus.model && !arcStatus.model.installed) {
+        const hasAnyModel = getDownloadedWhisperModels().length > 0;
+        if (!hasAnyModel && arcStatus.model && !arcStatus.model.installed) {
           await showIntelArcDownloadModal(arcStatus);
         }
       }
@@ -2266,11 +2512,11 @@ async function startTranscription() {
       console.warn('Intel Arc status check error:', e);
     }
   }
-  const videoPath = state.currentProject.source_media.file_path;
-  const modelSelect = document.getElementById('setting-whisper-model');
-  const modelSize = modelSelect ? modelSelect.value : '';
 
-  if (!modelSize) {
+  await ensureWhisperModelsLoaded();
+  const downloadedModels = getDownloadedWhisperModels();
+
+  if (downloadedModels.length === 0) {
     showToast('No Whisper model downloaded yet. Please download one in Settings > Installation & Tools.', 'warning', 6000);
     switchView('view-settings');
     document.querySelectorAll('.settings-nav-tabs .settings-tab-btn').forEach(b => b.classList.remove('active'));
@@ -2281,6 +2527,21 @@ async function startTranscription() {
     if (installContent) installContent.classList.add('active');
     return;
   }
+
+  // Check if chosen model is downloaded; if not, notify and switch to available model
+  const chosenKey = deckState.selectedModel || 'v1';
+  const targetIds = (chosenKey === 'v2') ? ['large-v3-turbo'] : ['base', 'base.en'];
+  const hasTarget = downloadedModels.some(m => targetIds.includes(m.id));
+  if (!hasTarget) {
+    const fallbackId = downloadedModels[0].id;
+    const fallbackName = (fallbackId === 'large-v3-turbo') ? 'Model V2 (Enhanced)' : 'Model V1 (Standard)';
+    const chosenName = (chosenKey === 'v2') ? 'Model V2 (Enhanced)' : 'Model V1 (Standard)';
+    showToast(`${chosenName} is not installed. Using ${fallbackName} instead.`, 'info', 4000);
+    selectDeckModel(fallbackId === 'large-v3-turbo' ? 'v2' : 'v1');
+  }
+
+  const modelSize = getEffectiveWhisperModel();
+  const videoPath = state.currentProject.source_media.file_path;
 
   const statusText = document.getElementById('gen-transcript-status-text');
   const statusDot = document.getElementById('transcript-status-dot');
@@ -2349,9 +2610,11 @@ async function startTranscription() {
   }, 600);
 
   try {
+    const selectedLang = deckState.selectedLanguage || document.getElementById('model-language-select')?.value || 'auto';
     const res = await window.api.transcribeMedia({
       video_path: videoPath,
-      model_size: modelSize
+      model_size: modelSize,
+      language: (selectedLang && selectedLang !== 'auto') ? selectedLang : undefined
     });
 
     if (res && (res.cancelled || res.status === 'cancelled')) {
@@ -2910,17 +3173,30 @@ function findNearestClipSegment(curMs, activeClip) {
   let closest = null;
   let minDiff = Infinity;
 
-  // Single pass without allocating intermediate arrays (O(N) time, O(1) space, early break)
-  for (let i = 0; i < segs.length; i++) {
+  // Optimal O(log N) binary search to find starting segment index inside activeClip
+  let low = 0;
+  let high = segs.length - 1;
+  let startIdx = 0;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (segs[mid].end_ms >= activeClip.start_ms) {
+      startIdx = mid;
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+
+  // Scan only segments in the activeClip boundary window with early break
+  for (let i = startIdx; i < segs.length; i++) {
     const s = segs[i];
-    if (s.end_ms >= activeClip.start_ms && s.start_ms <= activeClip.end_ms) {
+    if (s.start_ms > activeClip.end_ms) break;
+    if (s.end_ms >= activeClip.start_ms) {
       const diff = Math.abs(curMs - s.start_ms);
       if (diff < minDiff) {
         minDiff = diff;
         closest = s;
       }
-    } else if (s.start_ms > activeClip.end_ms && closest !== null) {
-      break;
     }
   }
   return closest;
@@ -3453,8 +3729,10 @@ async function togglePlayPause() {
 
 // ==================== EXPORT OPERATIONS ====================
 function getEffectiveExportSettings() {
+  const targetClip = arguments[0] || null;
   if (!state.currentProject) return {};
   const s = JSON.parse(JSON.stringify(state.currentProject.settings || {}));
+  const activeClip = targetClip || getActiveClip();
 
   const deckBurnIn = document.getElementById('check-burn-in');
   const settingsBurnIn = document.getElementById('settings-check-burn-in');
@@ -3463,7 +3741,9 @@ function getEffectiveExportSettings() {
   const deckBurnInTitle = document.getElementById('check-burn-in-title');
   const settingsBurnInTitle = document.getElementById('settings-check-burn-in-title');
   const isBurnInTitle = deckBurnInTitle ? deckBurnInTitle.checked : (settingsBurnInTitle ? settingsBurnInTitle.checked : (s.burn_in_title ?? true));
-  s.burn_in_title = isBurnInTitle;
+  const customHeadline = deckState.headlineCustom || {};
+  s.burn_in_title = (customHeadline.enabled !== undefined) ? customHeadline.enabled : isBurnInTitle;
+  s.headline_style = { ...customHeadline };
   if (state.currentProject && state.currentProject.settings) {
     state.currentProject.settings.burn_in_title = isBurnInTitle;
   }
@@ -3478,26 +3758,67 @@ function getEffectiveExportSettings() {
 
   const deckSize = parseInt(document.getElementById('subtitle-size-select')?.value, 10);
   const settingsSize = parseInt(document.getElementById('settings-subtitle-size')?.value, 10);
-  const fontSize = deckSize || settingsSize || s.subtitle_style?.font_size || 28;
+  const fontSize = deckSize || settingsSize || s.subtitle_style?.font_size || 24;
 
-  const presetObj = (state.presets && state.presets[presetKey]) ? state.presets[presetKey] : {};
+  const presetObj = (state.presets && state.presets[presetKey]) ||
+                    BUILTIN_CAPTION_PRESETS[presetKey] ||
+                    BUILTIN_CAPTION_PRESETS['tiktok_pop'] || {};
+
+  const customSub = deckState.subCustom || {};
+  const isCustomMode = (presetKey === 'custom');
+
+  // Subtitle custom positioning: prefer clip's own position, then settings, then default 0.5, 0.85
+  const subPosX = (activeClip?.subtitle_pos_x_percent !== undefined && activeClip?.subtitle_pos_x_percent !== null)
+    ? activeClip.subtitle_pos_x_percent
+    : (s.subtitle_style?.pos_x_percent ?? 0.5);
+  const subPosY = (activeClip?.subtitle_pos_y_percent !== undefined && activeClip?.subtitle_pos_y_percent !== null)
+    ? activeClip.subtitle_pos_y_percent
+    : (s.subtitle_style?.pos_y_percent ?? (presetObj.position === 'center' ? 0.5 : (presetObj.position === 'top' ? 0.15 : 0.85)));
+
+  // Title / hook parameters: prioritize active clip / live DOM overlay
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const cssTitleSize = overlay ? parseInt(getComputedStyle(overlay).getPropertyValue('--title-font-size'), 10) : null;
+  const titleFontSize = activeClip?.on_screen_text_font_size || cssTitleSize || 24;
+  const titlePosX = (activeClip?.on_screen_text_pos_x_percent !== undefined && activeClip?.on_screen_text_pos_x_percent !== null)
+    ? activeClip.on_screen_text_pos_x_percent
+    : 0.5;
+  const titlePosY = (activeClip?.on_screen_text_pos_y_percent !== undefined && activeClip?.on_screen_text_pos_y_percent !== null)
+    ? activeClip.on_screen_text_pos_y_percent
+    : 0.18;
+  const titleWidthPct = (activeClip?.on_screen_text_width_percent !== undefined && activeClip?.on_screen_text_width_percent !== null)
+    ? activeClip.on_screen_text_width_percent
+    : 0.82;
 
   s.subtitle_style = {
     preset: presetKey,
     burn_in: isBurnIn,
     export_srt: isExportSrt,
     font_size: fontSize,
-    font_family: presetObj.font_family || s.subtitle_style?.font_family || 'Arial',
-    primary_color: presetObj.primary_color || s.subtitle_style?.primary_color || '#FFFFFF',
-    highlight_color: presetObj.highlight_color || s.subtitle_style?.highlight_color || '#FFE600',
-    stroke_color: presetObj.stroke_color || s.subtitle_style?.stroke_color || '#000000',
-    stroke_width: presetObj.stroke_width ?? s.subtitle_style?.stroke_width ?? 4,
-    position: presetObj.position || s.subtitle_style?.position || 'bottom',
-    margin_bottom: presetObj.margin_bottom ?? s.subtitle_style?.margin_bottom ?? 80,
-    karaoke_effect: presetObj.karaoke_effect ?? s.subtitle_style?.karaoke_effect ?? true,
-    pos_x_percent: state.currentProject?.settings?.subtitle_style?.pos_x_percent ?? null,
-    pos_y_percent: state.currentProject?.settings?.subtitle_style?.pos_y_percent ?? null
+    font_family: isCustomMode ? (customSub.font || 'Poppins') : (s.subtitle_style?.font_family || presetObj.font_family || 'Arial'),
+    primary_color: isCustomMode ? (customSub.color || '#FFFFFF') : (s.subtitle_style?.primary_color || presetObj.primary_color || '#FFFFFF'),
+    highlight_color: isCustomMode ? (customSub.highlightColor || '#FFE600') : (s.subtitle_style?.highlight_color || presetObj.highlight_color || '#FFE600'),
+    stroke_color: isCustomMode ? (customSub.outlineColor || '#000000') : (s.subtitle_style?.stroke_color || presetObj.stroke_color || '#000000'),
+    stroke_width: isCustomMode ? (customSub.outlineWidth ?? 4) : ((s.subtitle_style?.stroke_width !== undefined) ? s.subtitle_style.stroke_width : (presetObj.stroke_width ?? 4)),
+    position: isCustomMode ? ((customSub.pos && customSub.pos.includes('center')) ? 'center' : ((customSub.pos && customSub.pos.includes('top')) ? 'top' : 'bottom')) : (s.subtitle_style?.position || presetObj.position || 'bottom'),
+    margin_bottom: (s.subtitle_style?.margin_bottom !== undefined) ? s.subtitle_style.margin_bottom : (presetObj.margin_bottom ?? 80),
+    karaoke_effect: presetObj.karaoke_effect !== false,
+    pos_x_percent: subPosX,
+    pos_y_percent: subPosY,
+    title_font_size: titleFontSize,
+    title_font_family: activeClip?.on_screen_text_font_family || 'Montserrat',
+    title_color: activeClip?.on_screen_text_color || '#FFFFFF',
+    title_pos_x_percent: titlePosX,
+    title_pos_y_percent: titlePosY,
+    title_width_percent: titleWidthPct
   };
+
+  s.burn_in_title = isBurnInTitle;
+  if (activeClip) {
+    if (activeClip.on_screen_text_font_size === undefined) activeClip.on_screen_text_font_size = titleFontSize;
+    if (activeClip.on_screen_text_pos_x_percent === undefined) activeClip.on_screen_text_pos_x_percent = titlePosX;
+    if (activeClip.on_screen_text_pos_y_percent === undefined) activeClip.on_screen_text_pos_y_percent = titlePosY;
+    if (activeClip.on_screen_text_width_percent === undefined) activeClip.on_screen_text_width_percent = titleWidthPct;
+  }
 
   s.crop_mode = getActiveCropMode();
   s.aspect_ratio = state.currentProject.settings.aspect_ratio || '9:16';
@@ -3513,6 +3834,15 @@ async function exportSingleClip(clip) {
     showToast('Another export is already in progress, please wait...', 'warning');
     return;
   }
+
+  // Prompt user for export destination folder
+  const targetDir = await window.api.selectDirectoryWithTitle('Select Destination Folder to Export Clip');
+  if (!targetDir) {
+    showToast('Export cancelled: No destination folder selected.', 'info');
+    return;
+  }
+  state.exportDir = targetDir;
+
   state.isExporting = true;
   updateBottomBar({
     title: `Exporting "${clip.title}"`,
@@ -3539,7 +3869,7 @@ async function exportSingleClip(clip) {
   }, 400);
 
   try {
-    const activeSettings = getEffectiveExportSettings();
+    const activeSettings = getEffectiveExportSettings(clip);
     const res = await window.api.exportClip({
       source_media: state.currentProject.source_media,
       clip: clip,
@@ -3621,6 +3951,14 @@ async function handleExportAllAcceptedClips() {
     return;
   }
 
+  // Prompt user for export destination folder
+  const targetDir = await window.api.selectDirectoryWithTitle('Select Destination Folder to Export Clips');
+  if (!targetDir) {
+    showToast('Export cancelled: No destination folder selected.', 'info');
+    return;
+  }
+  state.exportDir = targetDir;
+
   state.isExporting = true;
   btnGlobalExport.disabled = true;
   let wasCancelled = false;
@@ -3656,7 +3994,7 @@ async function handleExportAllAcceptedClips() {
       }, 400);
 
       try {
-        const batchSettings = getEffectiveExportSettings();
+        const batchSettings = getEffectiveExportSettings(clip);
         const res = await window.api.exportClip({
           source_media: state.currentProject.source_media,
           clip: clip,
@@ -3812,6 +4150,166 @@ function renderHistoryPage() {
   }
 }
 
+
+// ==================== PROJECT CONTEXT MENU & DELETION ====================
+let projectContextMenuState = {
+  targetId: null,
+  targetName: ''
+};
+
+function showProjectContextMenu(clientX, clientY, projectId, projectName) {
+  const menu = document.getElementById('project-context-menu');
+  if (!menu) return;
+
+  projectContextMenuState.targetId = projectId;
+  projectContextMenuState.targetName = projectName || 'Untitled Project';
+
+  menu.style.display = 'block';
+
+  // Calculate viewport boundaries
+  const menuRect = menu.getBoundingClientRect();
+  const width = menuRect.width || 180;
+  const height = menuRect.height || 48;
+
+  let left = clientX;
+  let top = clientY;
+
+  if (left + width > window.innerWidth - 8) {
+    left = window.innerWidth - width - 8;
+  }
+  if (top + height > window.innerHeight - 8) {
+    top = window.innerHeight - height - 8;
+  }
+
+  menu.style.left = `${Math.max(8, left)}px`;
+  menu.style.top = `${Math.max(8, top)}px`;
+}
+
+function hideProjectContextMenu() {
+  const menu = document.getElementById('project-context-menu');
+  if (menu) {
+    menu.style.display = 'none';
+  }
+}
+
+function setupProjectContextMenu() {
+  const menu = document.getElementById('project-context-menu');
+  const deleteItem = document.getElementById('context-delete-project');
+  const modal = document.getElementById('delete-project-modal');
+  const targetLabel = document.getElementById('delete-project-target-name');
+  const btnClose = document.getElementById('btn-close-delete-proj-modal');
+  const btnCancel = document.getElementById('btn-cancel-delete-project');
+  const btnConfirm = document.getElementById('btn-confirm-delete-project');
+
+  function openConfirmModal() {
+    hideProjectContextMenu();
+    if (!modal) return;
+    if (targetLabel) {
+      targetLabel.textContent = `"${projectContextMenuState.targetName}"`;
+    }
+    modal.style.display = 'flex';
+  }
+
+  function closeConfirmModal() {
+    if (modal) modal.style.display = 'none';
+    if (btnConfirm) {
+      btnConfirm.disabled = false;
+      btnConfirm.innerHTML = `
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="3 6 5 6 21 6"></polyline>
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+        </svg>
+        <span>Delete Project</span>
+      `;
+    }
+  }
+
+  if (deleteItem) {
+    deleteItem.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openConfirmModal();
+    });
+  }
+
+  if (btnClose) btnClose.addEventListener('click', closeConfirmModal);
+  if (btnCancel) btnCancel.addEventListener('click', closeConfirmModal);
+
+  // Close modal when clicking backdrop
+  if (modal) {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeConfirmModal();
+    });
+  }
+
+  // Dismiss context menu on click outside or Escape
+  document.addEventListener('click', (e) => {
+    if (menu && !menu.contains(e.target)) {
+      hideProjectContextMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      hideProjectContextMenu();
+      closeConfirmModal();
+    }
+  });
+
+  window.addEventListener('resize', hideProjectContextMenu);
+
+  // Confirm deletion action
+  if (btnConfirm) {
+    btnConfirm.addEventListener('click', async () => {
+      const projId = projectContextMenuState.targetId;
+      const projName = projectContextMenuState.targetName;
+      if (!projId) {
+        closeConfirmModal();
+        return;
+      }
+
+      btnConfirm.disabled = true;
+      btnConfirm.innerHTML = `<span>Deleting...</span>`;
+
+      try {
+        const res = await window.api.deleteProject(projId);
+        if (res && res.success !== false) {
+          showToast(`Project "${projName}" deleted successfully`, 'info');
+
+          // If the deleted project is currently active in generator/player, reset
+          const currentId = state.currentProject?.id || state.currentProject?.project_id;
+          if (currentId === projId) {
+            resetToNewProject();
+          }
+
+          // Refresh Projects page and list
+          const projSearch = document.getElementById('projects-search-input');
+          const query = projSearch ? projSearch.value.toLowerCase().trim() : '';
+
+          const listRes = await window.api.listProjects();
+          const projects = listRes.projects || [];
+          state.projectsList = projects;
+
+          if (query) {
+            const filtered = projects.filter(p => p.name.toLowerCase().includes(query));
+            renderProjectsCards(filtered);
+          } else {
+            renderProjectsCards(projects);
+          }
+
+          loadRecentProjectsList();
+        } else {
+          showToast(`Could not delete project: ${res?.error || 'Unknown error'}`, 'error');
+        }
+      } catch (err) {
+        console.error('Failed to delete project:', err);
+        showToast(`Failed to delete project: ${err.message}`, 'error');
+      } finally {
+        closeConfirmModal();
+      }
+    });
+  }
+}
+
 // ==================== PROJECTS LIST & PAGE ====================
 async function loadRecentProjectsList() {
   try {
@@ -3844,6 +4342,14 @@ async function loadRecentProjectsList() {
       item.addEventListener('click', () => {
         const id = item.getAttribute('data-id');
         loadProjectById(id);
+      });
+      item.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const id = item.getAttribute('data-id');
+        const proj = (state.projectsList || []).find(p => p.project_id === id);
+        const name = proj ? proj.name : (item.querySelector('.recent-item-title')?.textContent || 'Untitled');
+        showProjectContextMenu(e.clientX, e.clientY, id, name);
       });
     });
 
@@ -3895,6 +4401,23 @@ function renderProjectsCards(projects) {
     </div>
   `;
   }).join('');
+
+  grid.querySelectorAll('.project-card-item').forEach(card => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-relink-proj') || e.target.closest('.btn-load-proj')) return;
+      const id = card.getAttribute('data-id');
+      if (id) loadProjectById(id);
+    });
+
+    card.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = card.getAttribute('data-id');
+      const proj = (projects || state.projectsList || []).find(p => p.project_id === id);
+      const name = proj ? proj.name : (card.querySelector('.project-card-title')?.textContent || 'Untitled');
+      showProjectContextMenu(e.clientX, e.clientY, id, name);
+    });
+  });
 
   grid.querySelectorAll('.btn-load-proj').forEach(btn => {
     btn.addEventListener('click', (e) => {
@@ -4030,6 +4553,21 @@ async function refreshToolsStatus() {
     const storageExportEl = document.getElementById('display-storage-export-dir');
     if (storageExportEl) storageExportEl.textContent = state.exportDir || 'exports/';
 
+    const utilPathEl = document.getElementById('display-utilities-dir');
+    const activeUtilDir = (tools.utilities && tools.utilities.directory) || 'Default Application Data Directory';
+    if (utilPathEl) utilPathEl.textContent = activeUtilDir;
+
+    const utilTag = document.getElementById('utilities-storage-status-tag');
+    if (utilTag && tools.utilities) {
+      if (tools.utilities.installed) {
+        utilTag.textContent = 'Ready ✓';
+        utilTag.className = 'storage-status-tag ready';
+      } else {
+        utilTag.textContent = 'Configured ✓';
+        utilTag.className = 'storage-status-tag ready';
+      }
+    }
+
     const ffTag = document.getElementById('ffmpeg-storage-status-tag');
     if (ffTag && tools.ffmpeg) {
       if (tools.ffmpeg.installed) {
@@ -4045,7 +4583,7 @@ async function refreshToolsStatus() {
 
     const whTag = document.getElementById('whisper-storage-status-tag');
     if (whTag && tools.whisper) {
-      const installedCount = (tools.whisper.models || []).filter(m => m.installed).length;
+      const installedCount = (tools.whisper.models || []).filter(m => m.installed || m.openvino_installed).length;
       whTag.textContent = `${installedCount} Model${installedCount === 1 ? '' : 's'} Ready ✓`;
       whTag.style.background = 'rgba(99, 102, 241, 0.15)';
       whTag.style.color = '#a5b4fc';
@@ -4080,53 +4618,93 @@ async function refreshToolsStatus() {
 
     const modelsListContainer = document.getElementById('whisper-models-list');
     if (tools.whisper && tools.whisper.models) {
+      state.whisperModels = tools.whisper.models;
       updateDownloadedWhisperModelsDropdown(tools.whisper.models);
+      syncDeckModelWithDownloaded();
       if (modelsListContainer) {
         modelsListContainer.innerHTML = tools.whisper.models.map(m => {
           const isDownloading = m.is_downloading || (state.activeDownloadingModel === m.id);
           const dlPct = Math.round(m.download_percent || state.activeDownloadPercent || 0);
 
-          let badgeHtml = '';
-          let buttonsHtml = '';
+          let statusActionHtml = '';
 
           if (isDownloading) {
-            badgeHtml = `<span class="score-badge downloading" style="background: rgba(234, 179, 8, 0.15); color: #eab308; border: 1px solid rgba(234, 179, 8, 0.3);">⏳ Downloading (${dlPct}%)</span>`;
-            buttonsHtml = `<button class="btn btn-xs btn-outline" disabled style="opacity: 0.65; cursor: not-allowed;">⏳ Downloading...</button>`;
+            statusActionHtml = `
+              <span class="score-badge downloading" style="background: rgba(234, 179, 8, 0.15); color: #eab308; border: 1px solid rgba(234, 179, 8, 0.3);">
+                ⏳ Downloading (${dlPct}%)
+              </span>
+            `;
           } else if (hasArc) {
             if (m.openvino_installed) {
-              badgeHtml = `<span class="score-badge">Installed ✓</span> <span class="score-badge arc-badge" style="background: rgba(14, 165, 233, 0.15); color: #38bdf8; border: 1px solid rgba(14, 165, 233, 0.3);">⚡ Intel Arc GPU</span>`;
-              buttonsHtml = `<button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>↺ Re-download</button>`;
+              statusActionHtml = `
+                <span class="score-badge ready-arc">✓ Already Downloaded (Intel Arc GPU)</span>
+                <button class="btn btn-xs btn-outline btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} title="Re-download model files if needed">
+                  ↺ Re-download
+                </button>
+              `;
             } else if (m.installed) {
-              badgeHtml = `<span class="score-badge" style="background: rgba(148, 163, 184, 0.15); color: #94a3b8;">Installed (CPU only)</span>`;
-              buttonsHtml = `
-                <button class="btn btn-xs btn-primary btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} style="background: linear-gradient(135deg, #0ea5e9, #6366f1); border:none; margin-right: 6px; box-shadow: 0 2px 8px rgba(14,165,233,0.3);">⚡ Enable Intel Arc GPU</button>
-                <button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>↺ Re-download</button>
+              statusActionHtml = `
+                <span class="score-badge ready-cpu">✓ Ready (CPU)</span>
+                <button class="btn btn-xs btn-primary btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} style="background: linear-gradient(135deg, #0ea5e9, #6366f1); border:none; box-shadow: 0 2px 8px rgba(14,165,233,0.3);">
+                  ⚡ Download for Intel Arc GPU
+                </button>
+                <button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>
+                  ↺ Re-download
+                </button>
               `;
             } else {
-              badgeHtml = `<span style="font-size:10px; color:var(--text-dim);">~${m.size_mb} MB</span>`;
-              buttonsHtml = `
-                <button class="btn btn-xs btn-primary btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} style="background: linear-gradient(135deg, #0ea5e9, #6366f1); border:none; box-shadow: 0 2px 8px rgba(14,165,233,0.3);">⚡ Download for Intel Arc GPU</button>
+              statusActionHtml = `
+                <button class="btn btn-xs btn-primary btn-dl-arc" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''} style="background: linear-gradient(135deg, #0ea5e9, #6366f1); border:none; box-shadow: 0 2px 8px rgba(14,165,233,0.3);">
+                  ⚡ Download for Intel Arc GPU
+                </button>
               `;
             }
           } else {
             if (m.installed) {
-              badgeHtml = `<span class="score-badge">Installed ✓</span>`;
-              buttonsHtml = `<button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>↺ Re-download</button>`;
+              statusActionHtml = `
+                <span class="score-badge ready">✓ Ready</span>
+                <button class="btn btn-xs btn-outline btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>
+                  ↺ Re-download
+                </button>
+              `;
             } else {
-              badgeHtml = `<span style="font-size:10px; color:var(--text-dim);">~${m.size_mb} MB</span>`;
-              buttonsHtml = `<button class="btn btn-xs btn-primary btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>⬇ Download</button>`;
+              statusActionHtml = `
+                <button class="btn btn-xs btn-primary btn-dl-model" data-model="${m.id}" ${anyDownloading ? 'disabled' : ''}>
+                  Download
+                </button>
+              `;
             }
+          }
+
+          let displayName = m.name;
+          let displayDesc = m.description;
+          let versionPill = '';
+          let sizePill = `<span class="tool-model-size">~${m.size_mb || 145} MB</span>`;
+
+          if (m.id === 'base' || m.id === 'base.en') {
+            displayName = 'Model V1 — Standard';
+            displayDesc = 'Faster processing. A great choice for everyday videos.';
+            versionPill = '<span class="tool-model-pill">V1</span>';
+            sizePill = '<span class="tool-model-size">~145 MB</span>';
+          } else if (m.id === 'large-v3-turbo') {
+            displayName = 'Model V2 — Enhanced';
+            displayDesc = 'More detailed transcription with multilingual support.';
+            versionPill = '<span class="tool-model-pill">V2</span>';
+            sizePill = '<span class="tool-model-size">~1.6 GB</span>';
           }
 
           return `
             <div class="tool-model-item" id="tool-model-row-${m.id}">
-              <div class="tool-model-title">
-                <span>${m.name}</span>
-                ${badgeHtml}
+              <div class="tool-model-info">
+                <div class="tool-model-header">
+                  <span class="tool-model-name">${displayName}</span>
+                  ${versionPill}
+                  ${sizePill}
+                </div>
+                <div class="tool-model-desc">${displayDesc}</div>
               </div>
-              <div class="tool-model-desc">${m.description}</div>
-              <div class="tool-model-actions" style="margin-top: 4px;">
-                ${buttonsHtml}
+              <div class="tool-model-actions">
+                ${statusActionHtml}
               </div>
             </div>
           `;
@@ -4159,7 +4737,7 @@ function updateDownloadedWhisperModelsDropdown(models) {
   if (!select) return;
 
   const currentVal = select.value || state.preferredWhisperModel || '';
-  const installed = (models || []).filter(m => m.installed);
+  const installed = (models || []).filter(m => m.installed || m.openvino_installed);
 
   select.innerHTML = '';
 
@@ -4347,7 +4925,7 @@ async function handleDownloadWhisperModel(modelId, preferOpenVino = false) {
   state.activeDownloadingModel = modelId;
   state.activeDownloadPercent = 5;
 
-  const isArc = preferOpenVino || (state.hasIntelArc && ['tiny.en', 'base.en', 'small.en', 'medium.en', 'large-v3'].includes(modelId));
+  const isArc = preferOpenVino || (state.hasIntelArc && ['tiny.en', 'base.en', 'small.en', 'medium.en', 'large-v3', 'large-v3-turbo'].includes(modelId));
 
   if (progBox) progBox.style.display = 'flex';
   if (progBar) progBar.style.width = '5%';
@@ -4391,9 +4969,19 @@ async function handleDownloadWhisperModel(modelId, preferOpenVino = false) {
           clearInterval(modelDownloadInterval);
           state.activeDownloadingModel = null;
           state.activeDownloadPercent = 0;
+          if (progMsg) {
+            progMsg.innerHTML = `<span style="color: #10b981; font-weight: 600;">✓ OpenVINO model ${modelId} downloaded successfully & ready for Intel Arc GPU!</span>`;
+          }
+          if (progBar) {
+            progBar.style.width = '100%';
+            progBar.style.background = '#10b981';
+          }
+          if (progPct) {
+            progPct.textContent = '100%';
+          }
           showToast(isArc
-            ? `⚡ OpenVINO Intel Arc model ${modelId} installed and ready!`
-            : `Model ${modelId} downloaded successfully!`,
+            ? `⚡ OpenVINO Intel Arc model ${modelId} is already downloaded and ready!`
+            : `Model ${modelId} is already downloaded and ready!`,
             'success', 5000);
           await refreshToolsStatus();
         } else if (st.status === 'error') {
@@ -4449,11 +5037,172 @@ async function handleResetWhisperDir() {
   await refreshToolsStatus();
 }
 
+async function handleBrowseUtilitiesDir() {
+  try {
+    const selectFn = window.api.selectDirectoryWithTitle || window.api.selectDirectory || window.api.selectOutputDirectory;
+    if (!selectFn) {
+      showToast('Folder selection dialog is unavailable', 'error');
+      return;
+    }
+    const dir = await selectFn('Select Storage Folder for Application Utilities');
+    if (dir) {
+      const utilPathEl = document.getElementById('display-utilities-dir');
+      if (utilPathEl) utilPathEl.textContent = dir;
+      showToast(`Updating core utilities storage to: ${dir}...`, 'info');
+      await window.api.setToolsPaths({ utilities_dir: dir });
+      showToast(`Core utilities storage updated to: ${dir}`, 'success');
+      await refreshToolsStatus();
+    }
+  } catch (err) {
+    console.error('Failed to select utilities directory:', err);
+    showToast(`Failed to select directory: ${err.message}`, 'error');
+  }
+}
+
+async function handleResetUtilitiesDir() {
+  await window.api.setToolsPaths({ utilities_dir: '' });
+  showToast('Reset utilities storage to standard app data directory', 'info');
+  await refreshToolsStatus();
+}
+
 async function handleOpenFFmpegFolder() {
   if (currentToolsData && currentToolsData.ffmpeg && currentToolsData.ffmpeg.directory) {
     window.api.openFolder(currentToolsData.ffmpeg.directory);
   } else {
     showToast('FFmpeg directory not configured.', 'warning');
+  }
+}
+
+
+// ==================== REQUIRED UTILITIES & CORE ENGINE SETUP ====================
+let engineSetupInterval = null;
+
+async function checkAndPromptEngineSetup() {
+  try {
+    const res = await window.api.getToolsStatus();
+    const isInstalled = res?.tools?.utilities?.installed || res?.tools?.ffmpeg?.installed;
+    if (!isInstalled) {
+      showEngineSetupModal();
+    }
+  } catch (e) {
+    console.warn('[EngineSetup] Status check error:', e);
+  }
+}
+
+function showEngineSetupModal() {
+  const modal = document.getElementById('engine-setup-modal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+
+  const pathInput = document.getElementById('engine-setup-storage-path');
+  if (pathInput) {
+    const currentUtilDir = currentToolsData?.utilities?.directory || 'Default Application Storage';
+    pathInput.value = currentUtilDir;
+  }
+
+  const progBox = document.getElementById('engine-setup-progress-box');
+  if (progBox) progBox.style.display = 'none';
+
+  const successBanner = document.getElementById('engine-setup-success-banner');
+  if (successBanner) successBanner.style.display = 'none';
+
+  const btnInstall = document.getElementById('btn-engine-setup-install');
+  if (btnInstall) {
+    btnInstall.style.display = 'inline-flex';
+    btnInstall.disabled = false;
+  }
+
+  const btnFinish = document.getElementById('btn-engine-setup-finish');
+  if (btnFinish) btnFinish.style.display = 'none';
+}
+
+function hideEngineSetupModal() {
+  const modal = document.getElementById('engine-setup-modal');
+  if (modal) modal.style.display = 'none';
+  if (engineSetupInterval) {
+    clearInterval(engineSetupInterval);
+    engineSetupInterval = null;
+  }
+}
+
+function setupEngineSetupModal() {
+  const modal = document.getElementById('engine-setup-modal');
+  if (!modal) return;
+
+  const btnClose = document.getElementById('btn-engine-setup-close');
+  const btnSkip = document.getElementById('btn-engine-setup-skip');
+  const btnFinish = document.getElementById('btn-engine-setup-finish');
+  if (btnClose) btnClose.addEventListener('click', hideEngineSetupModal);
+  if (btnSkip) btnSkip.addEventListener('click', hideEngineSetupModal);
+  if (btnFinish) btnFinish.addEventListener('click', hideEngineSetupModal);
+
+  const btnBrowse = document.getElementById('btn-browse-engine-dir');
+  const pathInput = document.getElementById('engine-setup-storage-path');
+  if (btnBrowse) {
+    btnBrowse.addEventListener('click', async () => {
+      const chosen = await window.api.selectDirectoryWithTitle('Select Directory to Install Required Utilities and Core Engine');
+      if (chosen) {
+        if (pathInput) pathInput.value = chosen;
+        await window.api.setToolsPaths({ utilities_dir: chosen });
+        showToast(`Core engine directory set to: ${chosen}`, 'info');
+        await refreshToolsStatus();
+      }
+    });
+  }
+
+  const btnInstall = document.getElementById('btn-engine-setup-install');
+  const progBox = document.getElementById('engine-setup-progress-box');
+  const progMsg = document.getElementById('engine-setup-progress-msg');
+  const progPct = document.getElementById('engine-setup-progress-pct');
+  const progBar = document.getElementById('engine-setup-progress-bar');
+  const successBanner = document.getElementById('engine-setup-success-banner');
+
+  if (btnInstall) {
+    btnInstall.addEventListener('click', async () => {
+      btnInstall.disabled = true;
+      if (btnBrowse) btnBrowse.disabled = true;
+      if (progBox) progBox.style.display = 'block';
+      if (progBar) progBar.style.width = '5%';
+      if (progPct) progPct.textContent = '5%';
+      if (progMsg) progMsg.textContent = 'Initializing core engine download...';
+
+      try {
+        await window.api.downloadFFmpeg({});
+        if (engineSetupInterval) clearInterval(engineSetupInterval);
+        engineSetupInterval = setInterval(async () => {
+          try {
+            const st = await window.api.getDownloadFFmpegStatus();
+            if (!st) return;
+            const pct = Math.round(st.percent || 0);
+            if (progBar) progBar.style.width = `${pct}%`;
+            if (progPct) progPct.textContent = `${pct}%`;
+            if (progMsg) progMsg.textContent = st.message || 'Installing core utilities...';
+
+            if (st.status === 'completed') {
+              clearInterval(engineSetupInterval);
+              engineSetupInterval = null;
+              if (progBar) progBar.style.width = '100%';
+              if (progPct) progPct.textContent = '100%';
+              if (successBanner) successBanner.style.display = 'block';
+              btnInstall.style.display = 'none';
+              if (btnFinish) btnFinish.style.display = 'inline-flex';
+              showToast('🎉 Core engine installed successfully!', 'success', 5000);
+              await refreshToolsStatus();
+            } else if (st.status === 'error') {
+              clearInterval(engineSetupInterval);
+              engineSetupInterval = null;
+              btnInstall.disabled = false;
+              if (btnBrowse) btnBrowse.disabled = false;
+              showToast(`Core engine setup failed: ${st.error || st.message}`, 'error');
+            }
+          } catch (e) {}
+        }, 600);
+      } catch (err) {
+        btnInstall.disabled = false;
+        if (btnBrowse) btnBrowse.disabled = false;
+        showToast(`Setup error: ${err.message}`, 'error');
+      }
+    });
   }
 }
 
@@ -4516,6 +5265,7 @@ async function handleStartupActivate(e) {
       showToast('License key activated successfully! All features unlocked. 🎉', 'success', 5000);
       hideStartupLicenseScreen();
       await loadAndRenderLicense();
+      await checkAndPromptEngineSetup();
     } else {
       const err = res ? (res.error || 'Server rejected key') : 'Server communication failed';
       if (alertBox) {
@@ -4547,6 +5297,7 @@ async function handleStartupImportFile() {
       showToast('Offline license verified! All features unlocked. 🎉', 'success', 5000);
       hideStartupLicenseScreen();
       await loadAndRenderLicense();
+      await checkAndPromptEngineSetup();
     } else {
       if (alertBox) {
         alertBox.textContent = 'Offline License Error: ' + (res.error || 'Invalid signature or payload');
@@ -4580,6 +5331,7 @@ async function handleStartupSubmitPaste() {
       showToast('Offline license activated! All features unlocked. 🎉', 'success', 5000);
       hideStartupLicenseScreen();
       await loadAndRenderLicense();
+      await checkAndPromptEngineSetup();
     } else {
       if (alertBox) {
         alertBox.textContent = 'Invalid Offline License: ' + (res.error || 'Signature check failed');
@@ -4758,6 +5510,7 @@ async function handleActivateOnlineKey() {
       showToast('License key activated successfully! 🎉', 'success', 5000);
       input.value = '';
       await loadAndRenderLicense();
+      await checkAndPromptEngineSetup();
     } else {
       showToast('Activation failed: ' + (res ? res.error : 'Server error'), 'error', 7000);
     }
@@ -4855,7 +5608,7 @@ async function handleDeactivateLicense() {
 
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '1.0.5';
+let currentAppVersion = '1.1.0';
 
 async function initUpdater() {
   const versionBadge = document.getElementById('app-version-badge');
@@ -5192,10 +5945,12 @@ async function populateProjectDropdownList() {
 function setupSubtitleDragAndDrop() {
   const overlay = document.getElementById('subtitle-overlay');
   const canvas = document.getElementById('viewport-canvas');
+  const resizeHandle = document.getElementById('subtitle-resize-handle');
   if (!overlay || !canvas) return;
 
   overlay.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
+    if (e.target.closest('#subtitle-resize-handle')) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -5212,7 +5967,36 @@ function setupSubtitleDragAndDrop() {
     subtitleDragState.offsetY = e.clientY - overlayCenterY;
   });
 
+  if (resizeHandle) {
+    resizeHandle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      subtitleDragState.isResizing = true;
+      subtitleDragState.startMouseX = e.clientX;
+      subtitleDragState.startMouseY = e.clientY;
+      const curSize = parseInt(document.getElementById('sub-custom-size')?.value, 10) || 42;
+      subtitleDragState.startFontSize = curSize;
+      overlay.classList.add('is-resizing');
+    });
+  }
+
   window.addEventListener('mousemove', (e) => {
+    if (subtitleDragState.isResizing) {
+      e.preventDefault();
+      const delta = ((e.clientX - subtitleDragState.startMouseX) + (e.clientY - subtitleDragState.startMouseY)) / 2;
+      const newSize = Math.max(12, Math.min(96, Math.round((subtitleDragState.startFontSize || 42) + delta * 0.4)));
+      deckState.subCustom.size = newSize;
+      const subSizeInput = document.getElementById('sub-custom-size');
+      if (subSizeInput) subSizeInput.value = newSize;
+      const subTextEl = document.getElementById('subtitle-text');
+      if (subTextEl) subTextEl.style.setProperty('--sub-font-size', `${newSize}px`);
+      if (state.currentProject?.settings?.subtitle_style) {
+        state.currentProject.settings.subtitle_style.font_size = newSize;
+      }
+      return;
+    }
+
     if (!subtitleDragState.isDragging) return;
     e.preventDefault();
 
@@ -5237,6 +6021,13 @@ function setupSubtitleDragAndDrop() {
   });
 
   window.addEventListener('mouseup', () => {
+    if (subtitleDragState.isResizing) {
+      subtitleDragState.isResizing = false;
+      overlay.classList.remove('is-resizing');
+      debouncedSaveProject();
+      return;
+    }
+
     if (!subtitleDragState.isDragging) return;
     subtitleDragState.isDragging = false;
     overlay.classList.remove('is-dragging');
@@ -5692,3 +6483,1717 @@ function setupOnscreenTextControls() {
     });
   }
 }
+
+
+// ==================== REDESIGNED GENERATOR DECK CONTROLLER ====================
+
+let deckState = {
+  selectedModel: 'v1', // 'v1' (base.en) or 'v2' (large-v3-turbo)
+  selectedLanguage: 'auto',
+  autoClips: true,
+  selectedAspectRatio: '9:16',
+  targetLength: '30_60',
+  selectedTemplateId: 'tpl_default',
+  selectedCaptionPreset: 'tiktok_pop',
+  customTemplates: [],
+  subCustom: {
+    font: 'Poppins',
+    size: 42,
+    case: 'bold',
+    color: '#FFE600',
+    highlightColor: '#FFFFFF',
+    outlineColor: '#000000',
+    outlineWidth: 6,
+    pos: 'bottom-center',
+    pos_x_percent: 0.5,
+    pos_y_percent: 0.82,
+    bg: 'none',
+    shadow: true
+  },
+  headlineCustom: {
+    enabled: true,
+    text: 'YOUR HEADLINE GOES HERE',
+    color: '#FFFFFF',
+    font: 'Poppins',
+    size: 36,
+    case: 'uppercase',
+    outlineColor: '#000000',
+    outlineWidth: 4,
+    pos: 'top-center',
+    pos_x_percent: 0.5,
+    pos_y_percent: 0.12,
+    bg: 'none',
+    shadow: true
+  }
+};
+
+function setupRedesignedGeneratorDeck() {
+  // 1. AI Model Selection Cards (V1 vs V2)
+  const cardV1 = document.getElementById('card-model-v1');
+  const cardV2 = document.getElementById('card-model-v2');
+  const langSelect = document.getElementById('model-language-select');
+
+  if (cardV1) cardV1.addEventListener('click', () => selectDeckModel('v1'));
+  if (cardV2) cardV2.addEventListener('click', () => selectDeckModel('v2'));
+
+  // Initial sync with installed models if already loaded
+  syncDeckModelWithDownloaded();
+
+  // Language Dropdown
+  if (langSelect) {
+    langSelect.addEventListener('change', (e) => {
+      deckState.selectedLanguage = e.target.value;
+    });
+  }
+
+  // Auto-clips Toggle
+  const toggleAutoClips = document.getElementById('toggle-auto-clips');
+  const manualDrawer = document.getElementById('manual-handoff-drawer');
+  const btnGenClipsBar = document.querySelector('.gen-bottom-action-bar');
+  if (toggleAutoClips) {
+    toggleAutoClips.addEventListener('change', (e) => {
+      deckState.autoClips = e.target.checked;
+      if (manualDrawer) {
+        manualDrawer.style.display = e.target.checked ? 'none' : 'block';
+      }
+      if (btnGenClipsBar) {
+        btnGenClipsBar.style.display = e.target.checked ? 'flex' : 'none';
+      }
+    });
+  }
+
+  // Replace Video Action
+  const btnReplace = document.getElementById('btn-gen-replace-video');
+  if (btnReplace) {
+    btnReplace.addEventListener('click', async () => {
+      try {
+        const filePath = await window.api.openVideoFile();
+        if (filePath) await loadVideoFile(filePath);
+      } catch (err) {
+        showToast(`Failed to select video: ${err.message}`, 'error');
+      }
+    });
+  }
+
+  // Video Options Action (three-dots menu)
+  const btnVideoMenu = document.getElementById('btn-gen-video-menu');
+  if (btnVideoMenu) {
+    btnVideoMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!state.currentProject?.source_media?.file_path) {
+        showToast('No video loaded yet. Click Browse or Replace to load a video.', 'info');
+        return;
+      }
+      const videoPath = state.currentProject.source_media.file_path;
+      window.api.openFolder(videoPath);
+      showToast('Opening video folder in File Explorer...', 'info', 1800);
+    });
+  }
+
+  // Open Subtitle Customize Action
+  const btnOpenSubCustom = document.getElementById('btn-open-subtitle-customize');
+  if (btnOpenSubCustom) {
+    btnOpenSubCustom.addEventListener('click', () => {
+      const subCard = document.getElementById('subtitle-customize-card');
+      if (subCard) {
+        subCard.classList.remove('collapsed');
+        subCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        showToast('Subtitle Customizer opened', 'info', 1200);
+      }
+    });
+  }
+
+  // Toggle Preview Column Action
+  const btnCollapsePrev = document.getElementById('btn-collapse-preview');
+  if (btnCollapsePrev) {
+    btnCollapsePrev.addEventListener('click', () => {
+      const prevCol = document.querySelector('.gen-preview-column');
+      if (prevCol) {
+        prevCol.classList.toggle('collapsed');
+        const isCol = prevCol.classList.contains('collapsed');
+        btnCollapsePrev.innerHTML = isCol
+          ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>'
+          : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+      }
+    });
+  }
+
+  // 2. Clip Length & Format
+  const aspectSelect = document.getElementById('clip-aspect-select');
+  if (aspectSelect) {
+    aspectSelect.addEventListener('change', (e) => {
+      deckState.selectedAspectRatio = e.target.value;
+      applyPreviewAspectRatio(e.target.value);
+    });
+  }
+
+  // Choose Video button in Live Preview header
+  const btnPrevBrowse = document.getElementById('btn-preview-browse-video');
+  if (btnPrevBrowse) {
+    btnPrevBrowse.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleSelectVideo();
+    });
+  }
+
+  // Global Drag & Drop: dropping a video file anywhere on the application window imports it
+  window.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  window.addEventListener('drop', (e) => {
+    // If drop occurred inside mediaDropzone, let its specific handler run
+    if (e.target.closest('#media-dropzone')) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const file = e.dataTransfer.files[0];
+      let p = '';
+      if (window.api && typeof window.api.getPathForFile === 'function') {
+        try { p = window.api.getPathForFile(file); } catch (err) {}
+      }
+      if (!p && file.path) p = file.path;
+      if (p && typeof p === 'string' && p.trim()) {
+        const ext = p.toLowerCase();
+        if (ext.endsWith('.mp4') || ext.endsWith('.mov') || ext.endsWith('.mkv') || ext.endsWith('.webm') || ext.endsWith('.avi') || ext.endsWith('.m4v')) {
+          loadVideoFile(p);
+        }
+      }
+    }
+  });
+
+  const lengthSelect = document.getElementById('clip-target-length-select');
+  const minDurInput = document.getElementById('deck-min-dur');
+  const maxDurInput = document.getElementById('deck-max-dur');
+  const customDurRow = document.getElementById('custom-duration-row');
+
+  function updateCustomDurationVisibility() {
+    if (!lengthSelect) return;
+    const isCustom = lengthSelect.value === 'custom';
+    if (customDurRow) {
+      customDurRow.style.display = isCustom ? 'grid' : 'none';
+    }
+  }
+
+  if (lengthSelect) {
+    lengthSelect.addEventListener('change', (e) => {
+      deckState.targetLength = e.target.value;
+      if (e.target.value === 'under_30') {
+        if (minDurInput) minDurInput.value = 10;
+        if (maxDurInput) maxDurInput.value = 30;
+      } else if (e.target.value === '30_60') {
+        if (minDurInput) minDurInput.value = 30;
+        if (maxDurInput) maxDurInput.value = 60;
+      } else if (e.target.value === '60_90') {
+        if (minDurInput) minDurInput.value = 60;
+        if (maxDurInput) maxDurInput.value = 90;
+      }
+      updateCustomDurationVisibility();
+    });
+
+    // Check on startup
+    updateCustomDurationVisibility();
+  }
+
+  // 3. Template Tabs (Featured vs My template)
+  const tabFeatured = document.getElementById('tab-tpl-featured');
+  const tabMyTpl = document.getElementById('tab-tpl-my-templates');
+  const tplFeaturedBox = document.getElementById('tpl-featured-container');
+  const tplMyTplBox = document.getElementById('tpl-my-templates-container');
+
+  if (tabFeatured && tabMyTpl) {
+    tabFeatured.addEventListener('click', () => {
+      tabFeatured.classList.add('active');
+      tabMyTpl.classList.remove('active');
+      if (tplFeaturedBox) tplFeaturedBox.style.display = 'flex';
+      if (tplMyTplBox) tplMyTplBox.style.display = 'none';
+    });
+
+    tabMyTpl.addEventListener('click', () => {
+      tabMyTpl.classList.add('active');
+      tabFeatured.classList.remove('active');
+      if (tplFeaturedBox) tplFeaturedBox.style.display = 'none';
+      if (tplMyTplBox) tplMyTplBox.style.display = 'block';
+      loadAndRenderCustomTemplates();
+    });
+  }
+
+  // Template Carousel Nav
+  const btnPrev = document.getElementById('btn-tpl-carousel-prev');
+  const btnNext = document.getElementById('btn-tpl-carousel-next');
+  const tplTrack = document.getElementById('tpl-featured-track');
+  if (btnPrev && tplTrack) {
+    btnPrev.addEventListener('click', () => {
+      tplTrack.scrollBy({ left: -220, behavior: 'smooth' });
+    });
+  }
+  if (btnNext && tplTrack) {
+    btnNext.addEventListener('click', () => {
+      tplTrack.scrollBy({ left: 220, behavior: 'smooth' });
+    });
+  }
+
+  // Featured Template Cards Click
+  document.querySelectorAll('#tpl-featured-track .template-card-item').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('#tpl-featured-track .template-card-item, #tpl-saved-cards-track .template-card-item')
+        .forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+      const tplId = card.getAttribute('data-template-id');
+      applyFeaturedTemplate(tplId);
+    });
+  });
+
+  // 4. Subtitle Presets (Section 4)
+  document.querySelectorAll('#deck-sub-presets-track .sub-preset-mini-card').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#deck-sub-presets-track .sub-preset-mini-card').forEach(c => c.classList.remove('selected'));
+      chip.classList.add('selected');
+      const pKey = chip.getAttribute('data-preset');
+      deckState.selectedCaptionPreset = pKey;
+      applyDeckCaptionPreset(pKey);
+    });
+  });
+
+  // Subtitle Customizer Drawer
+  const btnCollapseSub = document.getElementById('btn-collapse-sub-custom');
+  const subCard = document.getElementById('subtitle-customize-card');
+  if (btnCollapseSub && subCard) {
+    btnCollapseSub.addEventListener('click', () => {
+      subCard.classList.toggle('collapsed');
+    });
+  }
+
+  // Subtitle Inputs & Live Preview Sync
+  setupSubtitleCustomizerInputs();
+
+  // Preview Transport Controls
+  setupDeckPreviewTransport();
+
+  // Primary Action: "Generate AI Clips ->"
+  const btnGenClips = document.getElementById('btn-generate-ai-clips-action');
+  if (btnGenClips) {
+    btnGenClips.addEventListener('click', handleGenerateAiClipsAction);
+  }
+
+  // Loading Screen Cancel Button
+  const btnLoadingCancel = document.getElementById('btn-loading-cancel');
+  if (btnLoadingCancel) {
+    btnLoadingCancel.addEventListener('click', handleCancelAiGeneration);
+  }
+}
+
+function updateDeckLiveTitlePreview() {
+  const titleEl = document.getElementById('preview-deck-title-text');
+  const innerEl = document.getElementById('preview-deck-title-inner');
+  if (!titleEl) return;
+  const cfg = deckState.headlineCustom || {};
+  if (!cfg.enabled) {
+    titleEl.style.display = 'none';
+    return;
+  }
+  titleEl.style.display = 'inline-flex';
+  const targetTextEl = innerEl || titleEl;
+  targetTextEl.textContent = cfg.text || 'YOUR HEADLINE GOES HERE';
+  targetTextEl.style.fontFamily = cfg.font || 'Poppins';
+  targetTextEl.style.color = cfg.color || '#FFFFFF';
+
+  const previewScale = 0.55;
+  targetTextEl.style.fontSize = Math.max(12, Math.round((cfg.size || 36) * previewScale)) + 'px';
+
+  if (cfg.case === 'uppercase') targetTextEl.style.textTransform = 'uppercase';
+  else if (cfg.case === 'normal') targetTextEl.style.textTransform = 'none';
+  else targetTextEl.style.textTransform = 'uppercase';
+
+  if (cfg.outlineWidth > 0) {
+    const scaledOutline = Math.max(1, Math.round((cfg.outlineWidth || 4) * previewScale));
+    targetTextEl.style.webkitTextStroke = `${scaledOutline}px ${cfg.outlineColor || '#000000'}`;
+  } else {
+    targetTextEl.style.webkitTextStroke = 'none';
+  }
+
+  if (cfg.shadow) {
+    targetTextEl.style.textShadow = '0 2px 5px rgba(0,0,0,0.85)';
+  } else {
+    targetTextEl.style.textShadow = 'none';
+  }
+
+  if (cfg.bg === 'semi_black') {
+    titleEl.style.background = 'rgba(0, 0, 0, 0.7)';
+  } else if (cfg.bg === 'solid_black') {
+    titleEl.style.background = '#000000';
+  } else if (cfg.bg === 'crimson') {
+    titleEl.style.background = 'rgba(220, 38, 38, 0.85)';
+  } else if (cfg.bg === 'yellow') {
+    titleEl.style.background = '#FFE600';
+    targetTextEl.style.color = '#000000';
+  } else {
+    titleEl.style.background = 'transparent';
+  }
+
+  const x = (cfg.pos_x_percent !== undefined) ? cfg.pos_x_percent : 0.5;
+  const y = (cfg.pos_y_percent !== undefined) ? cfg.pos_y_percent : 0.12;
+  titleEl.style.left = `${(x * 100).toFixed(2)}%`;
+  titleEl.style.top = `${(y * 100).toFixed(2)}%`;
+  titleEl.style.transform = 'translate(-50%, -50%)';
+}
+
+function applyFeaturedTemplate(tplId) {
+  deckState.selectedTemplateId = tplId;
+  const presets = {
+    tpl_default: {
+      sub: { font: 'Poppins', size: 42, case: 'bold', color: '#FFE600', highlightColor: '#FFFFFF', outlineColor: '#000000', outlineWidth: 6, shadow: true, bg: 'none', pos: 'bottom-center' },
+      title: { enabled: true, color: '#FFFFFF', font: 'Poppins', size: 24, bg: 'transparent', shadow: '0 2px 4px #000', stroke: 'none' },
+      layout: 'fit',
+      bg: 'blur'
+    },
+    tpl_modern: {
+      sub: { font: 'Inter', size: 36, case: 'normal', color: '#FFFFFF', highlightColor: '#38BDF8', outlineColor: '#0F172A', outlineWidth: 2, shadow: false, bg: 'semi_black', pos: 'bottom-center' },
+      title: { enabled: true, color: '#FFFFFF', font: 'Inter', size: 22, bg: 'rgba(0,0,0,0.65)', shadow: 'none', stroke: 'none' },
+      layout: 'fill',
+      bg: 'solid'
+    },
+    tpl_bouncy: {
+      sub: { font: 'Arial Black', size: 44, case: 'bold', color: '#10D89A', highlightColor: '#FFFFFF', outlineColor: '#000000', outlineWidth: 6, shadow: true, bg: 'none', pos: 'center-center' },
+      title: { enabled: true, color: '#10D89A', font: 'Arial Black', size: 24, bg: 'transparent', shadow: '0 0 10px rgba(16,216,154,0.7), 0 2px 4px #000', stroke: 'none' },
+      layout: 'fit',
+      bg: 'blur'
+    },
+    tpl_mrbeast: {
+      sub: { font: 'Impact', size: 48, case: 'bold', color: '#FFDE00', highlightColor: '#FF2A2A', outlineColor: '#000000', outlineWidth: 8, shadow: true, bg: 'none', pos: 'center-center' },
+      title: { enabled: true, color: '#FFDE00', font: 'Impact', size: 26, bg: 'transparent', shadow: '0 3px 6px #000', stroke: '1.5px #000' },
+      layout: 'fit',
+      bg: 'blur'
+    },
+    tpl_business: {
+      sub: { font: 'Poppins', size: 38, case: 'bold', color: '#F8FAFC', highlightColor: '#FFDF73', outlineColor: '#1E293B', outlineWidth: 3, shadow: false, bg: 'none', pos: 'bottom-center' },
+      title: { enabled: true, color: '#FFDF73', font: 'Poppins', size: 22, bg: 'transparent', shadow: '0 2px 6px rgba(0,0,0,0.8)', stroke: 'none' },
+      layout: 'fill',
+      bg: 'gradient'
+    },
+    tpl_anime: {
+      sub: { font: 'Trebuchet MS', size: 42, case: 'bold', color: '#00D9FF', highlightColor: '#F43F5E', outlineColor: '#713BFF', outlineWidth: 6, shadow: true, bg: 'none', pos: 'bottom-center' },
+      title: { enabled: true, color: '#00D9FF', font: 'Trebuchet MS', size: 24, bg: 'transparent', shadow: '0 0 10px rgba(113,59,255,0.8)', stroke: 'none' },
+      layout: 'fit',
+      bg: 'blur'
+    }
+  };
+
+  const chosen = presets[tplId] || presets.tpl_default;
+  Object.assign(deckState.subCustom, chosen.sub);
+  Object.assign(deckState.headlineCustom, chosen.title);
+
+  // Sync inputs for both Subtitles and Headline
+  const fontEl = document.getElementById('sub-custom-font');
+  if (fontEl) fontEl.value = chosen.sub.font;
+  const sizeEl = document.getElementById('sub-custom-size');
+  if (sizeEl) sizeEl.value = chosen.sub.size;
+  const caseEl = document.getElementById('sub-custom-case');
+  if (caseEl) caseEl.value = chosen.sub.case;
+  const colorEl = document.getElementById('sub-custom-color');
+  const colorPicker = document.getElementById('sub-custom-color-picker');
+  if (colorEl) colorEl.value = chosen.sub.color;
+  if (colorPicker) colorPicker.value = chosen.sub.color;
+
+  const headFontEl = document.getElementById('headline-custom-font');
+  if (headFontEl && chosen.title.font) headFontEl.value = chosen.title.font;
+  const headSizeEl = document.getElementById('headline-custom-size');
+  if (headSizeEl && chosen.title.size) headSizeEl.value = chosen.title.size;
+  const headColorEl = document.getElementById('headline-custom-color');
+  const headColorPicker = document.getElementById('headline-custom-color-picker');
+  if (headColorEl && chosen.title.color) headColorEl.value = chosen.title.color;
+  if (headColorPicker && chosen.title.color) headColorPicker.value = chosen.title.color;
+  const outColorEl = document.getElementById('sub-custom-outline-color');
+  const outColorPicker = document.getElementById('sub-custom-outline-picker');
+  if (outColorEl) outColorEl.value = chosen.sub.outlineColor;
+  if (outColorPicker) outColorPicker.value = chosen.sub.outlineColor;
+  const outWEl = document.getElementById('sub-custom-outline-width');
+  if (outWEl) outWEl.value = chosen.sub.outlineWidth;
+  const shadowEl = document.getElementById('sub-custom-shadow');
+  if (shadowEl) shadowEl.checked = chosen.sub.shadow;
+  const bgEl = document.getElementById('sub-custom-bg');
+  if (bgEl) bgEl.value = chosen.sub.bg;
+
+  // Apply layout & background
+  const player = document.getElementById('preview-portrait-player');
+  const container = document.getElementById('preview-portrait-container');
+  if (player && chosen.layout) {
+    const isFit = (chosen.layout === 'fit');
+    player.style.objectFit = isFit ? 'contain' : 'cover';
+    if (container) container.classList.toggle('fit-screen', isFit);
+  }
+
+  const prevViewport = document.querySelector('.preview-portrait-viewport');
+  if (prevViewport && chosen.bg) {
+    if (chosen.bg === 'blur') prevViewport.style.background = 'radial-gradient(circle, #1E293B, #0B1120)';
+    else if (chosen.bg === 'solid') prevViewport.style.background = '#111827';
+    else if (chosen.bg === 'gradient') prevViewport.style.background = 'linear-gradient(135deg, #713BFF, #00D9FF)';
+    else prevViewport.style.background = '#000000';
+  }
+
+  updateDeckLiveSubtitlePreview();
+  updateDeckLiveTitlePreview();
+}
+
+function applyDeckCaptionPreset(presetKey) {
+  const p = (state.presets && state.presets[presetKey]) ? state.presets[presetKey] : BUILTIN_CAPTION_PRESETS[presetKey];
+  if (!p) return;
+  deckState.subCustom.font = (p.font_family || 'Arial').split(',')[0].replace(/['"]/g, '').trim();
+  deckState.subCustom.size = p.font_size || 40;
+  deckState.subCustom.color = p.primary_color || '#FFFFFF';
+  deckState.subCustom.outlineColor = p.stroke_color || '#000000';
+  deckState.subCustom.outlineWidth = p.stroke_width ?? 5;
+  deckState.subCustom.shadow = !!p.shadow;
+  deckState.subCustom.bg = p.background_box ? 'semi_black' : 'none';
+
+  const fontEl = document.getElementById('sub-custom-font');
+  if (fontEl) fontEl.value = deckState.subCustom.font;
+  const sizeEl = document.getElementById('sub-custom-size');
+  if (sizeEl) sizeEl.value = deckState.subCustom.size;
+  const colorEl = document.getElementById('sub-custom-color');
+  const colorPicker = document.getElementById('sub-custom-color-picker');
+  if (colorEl) colorEl.value = deckState.subCustom.color;
+  if (colorPicker) colorPicker.value = deckState.subCustom.color;
+  const outColorEl = document.getElementById('sub-custom-outline-color');
+  const outColorPicker = document.getElementById('sub-custom-outline-picker');
+  if (outColorEl) outColorEl.value = deckState.subCustom.outlineColor;
+  if (outColorPicker) outColorPicker.value = deckState.subCustom.outlineColor;
+  const outWEl = document.getElementById('sub-custom-outline-width');
+  if (outWEl) outWEl.value = deckState.subCustom.outlineWidth;
+  const shadowEl = document.getElementById('sub-custom-shadow');
+  if (shadowEl) shadowEl.checked = deckState.subCustom.shadow;
+
+  updateDeckLiveSubtitlePreview();
+}
+
+function setupSubtitleCustomizerInputs() {
+  const fontEl = document.getElementById('sub-custom-font');
+  const sizeEl = document.getElementById('sub-custom-size');
+  const caseEl = document.getElementById('sub-custom-case');
+  const colorEl = document.getElementById('sub-custom-color');
+  const colorPicker = document.getElementById('sub-custom-color-picker');
+  const outColorEl = document.getElementById('sub-custom-outline-color');
+  const outColorPicker = document.getElementById('sub-custom-outline-picker');
+  const outWEl = document.getElementById('sub-custom-outline-width');
+  const bgEl = document.getElementById('sub-custom-bg');
+  const shadowEl = document.getElementById('sub-custom-shadow');
+
+  if (fontEl) fontEl.addEventListener('change', (e) => { deckState.subCustom.font = e.target.value; updateDeckLiveSubtitlePreview(); });
+  if (sizeEl) sizeEl.addEventListener('input', (e) => { deckState.subCustom.size = parseInt(e.target.value, 10) || 40; updateDeckLiveSubtitlePreview(); });
+  if (caseEl) caseEl.addEventListener('change', (e) => { deckState.subCustom.case = e.target.value; updateDeckLiveSubtitlePreview(); });
+
+  if (colorPicker && colorEl) {
+    colorPicker.addEventListener('input', (e) => { colorEl.value = e.target.value; deckState.subCustom.color = e.target.value; updateDeckLiveSubtitlePreview(); });
+    colorEl.addEventListener('input', (e) => { colorPicker.value = e.target.value; deckState.subCustom.color = e.target.value; updateDeckLiveSubtitlePreview(); });
+  }
+
+  if (outColorPicker && outColorEl) {
+    outColorPicker.addEventListener('input', (e) => { outColorEl.value = e.target.value; deckState.subCustom.outlineColor = e.target.value; updateDeckLiveSubtitlePreview(); });
+    outColorEl.addEventListener('input', (e) => { outColorPicker.value = e.target.value; deckState.subCustom.outlineColor = e.target.value; updateDeckLiveSubtitlePreview(); });
+  }
+
+  if (outWEl) outWEl.addEventListener('input', (e) => { deckState.subCustom.outlineWidth = parseInt(e.target.value, 10) || 0; updateDeckLiveSubtitlePreview(); });
+  if (bgEl) bgEl.addEventListener('change', (e) => { deckState.subCustom.bg = e.target.value; updateDeckLiveSubtitlePreview(); });
+  if (shadowEl) shadowEl.addEventListener('change', (e) => { deckState.subCustom.shadow = e.target.checked; updateDeckLiveSubtitlePreview(); });
+
+  // 3x3 Position Grid - Wire both .pos-dot-btn and .pos-grid-cell
+  const posMap = {
+    tl: 'top-left',
+    tc: 'top-center',
+    tr: 'top-right',
+    ml: 'middle-left',
+    mc: 'middle-center',
+    mr: 'middle-right',
+    bl: 'bottom-left',
+    bc: 'bottom-center',
+    br: 'bottom-right'
+  };
+
+  document.querySelectorAll('#sub-custom-pos-grid .pos-dot-btn, #sub-custom-pos-grid .pos-grid-cell').forEach(dot => {
+    dot.addEventListener('click', () => {
+      document.querySelectorAll('#sub-custom-pos-grid .pos-dot-btn, #sub-custom-pos-grid .pos-grid-cell').forEach(d => {
+        d.classList.remove('selected', 'active');
+      });
+      dot.classList.add('selected', 'active');
+      const rawPos = dot.getAttribute('data-pos') || 'bc';
+      deckState.subCustom.pos = posMap[rawPos] || rawPos;
+      updateDeckLiveSubtitlePreview();
+    });
+  });
+
+  // Setup Tabs, Headline Controls & Mouse Drag/Resize
+  setupCustomizeTabs();
+  setupHeadlineCustomControls();
+  setupDeckPreviewDragAndResize();
+
+  updateDeckLiveSubtitlePreview();
+  updateDeckLiveTitlePreview();
+}
+
+function setupCustomizeTabs() {
+  const tabSub = document.getElementById('tab-btn-subtitles');
+  const tabHead = document.getElementById('tab-btn-headline');
+  const paneSub = document.getElementById('pane-custom-subtitles');
+  const paneHead = document.getElementById('pane-custom-headline');
+
+  if (tabSub && tabHead && paneSub && paneHead) {
+    tabSub.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      tabSub.classList.add('active');
+      tabHead.classList.remove('active');
+      paneSub.style.display = 'block';
+      paneHead.style.display = 'none';
+    });
+
+    tabHead.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      tabHead.classList.add('active');
+      tabSub.classList.remove('active');
+      paneHead.style.display = 'block';
+      paneSub.style.display = 'none';
+    });
+  }
+}
+
+function setupHeadlineCustomControls() {
+  const fontEl = document.getElementById('headline-custom-font');
+  const sizeEl = document.getElementById('headline-custom-size');
+  const caseEl = document.getElementById('headline-custom-case');
+  const colorPicker = document.getElementById('headline-custom-color-picker');
+  const colorEl = document.getElementById('headline-custom-color');
+  const outColorPicker = document.getElementById('headline-custom-outline-picker');
+  const outColorEl = document.getElementById('headline-custom-outline-color');
+  const outWEl = document.getElementById('headline-custom-outline-width');
+  const bgEl = document.getElementById('headline-custom-bg');
+  const shadowEl = document.getElementById('headline-custom-shadow');
+  const toggleEl = document.getElementById('deck-toggle-title-hook');
+  const textInputEl = document.getElementById('deck-input-title-hook');
+
+  if (fontEl) fontEl.addEventListener('change', (e) => { deckState.headlineCustom.font = e.target.value; updateDeckLiveTitlePreview(); });
+  if (sizeEl) sizeEl.addEventListener('input', (e) => { deckState.headlineCustom.size = parseInt(e.target.value, 10) || 36; updateDeckLiveTitlePreview(); });
+  if (caseEl) caseEl.addEventListener('change', (e) => { deckState.headlineCustom.case = e.target.value; updateDeckLiveTitlePreview(); });
+
+  if (colorPicker && colorEl) {
+    colorPicker.addEventListener('input', (e) => { colorEl.value = e.target.value; deckState.headlineCustom.color = e.target.value; updateDeckLiveTitlePreview(); });
+    colorEl.addEventListener('input', (e) => { colorPicker.value = e.target.value; deckState.headlineCustom.color = e.target.value; updateDeckLiveTitlePreview(); });
+  }
+
+  if (outColorPicker && outColorEl) {
+    outColorPicker.addEventListener('input', (e) => { outColorEl.value = e.target.value; deckState.headlineCustom.outlineColor = e.target.value; updateDeckLiveTitlePreview(); });
+    outColorEl.addEventListener('input', (e) => { outColorPicker.value = e.target.value; deckState.headlineCustom.outlineColor = e.target.value; updateDeckLiveTitlePreview(); });
+  }
+
+  if (outWEl) outWEl.addEventListener('input', (e) => { deckState.headlineCustom.outlineWidth = parseInt(e.target.value, 10) || 0; updateDeckLiveTitlePreview(); });
+  if (bgEl) bgEl.addEventListener('change', (e) => { deckState.headlineCustom.bg = e.target.value; updateDeckLiveTitlePreview(); });
+  if (shadowEl) shadowEl.addEventListener('change', (e) => { deckState.headlineCustom.shadow = e.target.checked; updateDeckLiveTitlePreview(); });
+
+  if (toggleEl) {
+    toggleEl.addEventListener('change', (e) => {
+      deckState.headlineCustom.enabled = e.target.checked;
+      updateDeckLiveTitlePreview();
+    });
+  }
+
+  if (textInputEl) {
+    textInputEl.addEventListener('input', (e) => {
+      deckState.headlineCustom.text = e.target.value.trim() || 'YOUR HEADLINE GOES HERE';
+      updateDeckLiveTitlePreview();
+    });
+  }
+
+  // 3x3 Headline Position Grid
+  const headPosMap = {
+    tl: { x: 0.25, y: 0.12, name: 'top-left' },
+    tc: { x: 0.50, y: 0.12, name: 'top-center' },
+    tr: { x: 0.75, y: 0.12, name: 'top-right' },
+    ml: { x: 0.25, y: 0.50, name: 'middle-left' },
+    mc: { x: 0.50, y: 0.50, name: 'middle-center' },
+    mr: { x: 0.75, y: 0.50, name: 'middle-right' },
+    bl: { x: 0.25, y: 0.82, name: 'bottom-left' },
+    bc: { x: 0.50, y: 0.82, name: 'bottom-center' },
+    br: { x: 0.75, y: 0.82, name: 'bottom-right' }
+  };
+
+  document.querySelectorAll('#headline-custom-pos-grid .pos-dot-btn').forEach(dot => {
+    dot.addEventListener('click', () => {
+      document.querySelectorAll('#headline-custom-pos-grid .pos-dot-btn').forEach(d => d.classList.remove('selected', 'active'));
+      dot.classList.add('selected', 'active');
+      const rawPos = dot.getAttribute('data-pos') || 'tc';
+      const m = headPosMap[rawPos] || headPosMap.tc;
+      deckState.headlineCustom.pos_x_percent = m.x;
+      deckState.headlineCustom.pos_y_percent = m.y;
+      deckState.headlineCustom.pos = m.name;
+      updateDeckLiveTitlePreview();
+    });
+  });
+}
+
+function setupDeckPreviewDragAndResize() {
+  const container = document.getElementById('preview-portrait-container');
+  const subEl = document.getElementById('preview-deck-subtitle-text');
+  const subHandle = document.getElementById('preview-sub-resize-handle');
+  const titleEl = document.getElementById('preview-deck-title-text');
+  const titleHandle = document.getElementById('preview-title-resize-handle');
+
+  if (!container) return;
+
+  let activeDrag = null; // { type: 'sub' | 'title', offsetX, offsetY }
+  let activeResize = null; // { type: 'sub' | 'title', startMouseX, startMouseY, startSize }
+
+  // 1. Subtitle Drag & Resize
+  if (subEl) {
+    subEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('#preview-sub-resize-handle')) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const elRect = subEl.getBoundingClientRect();
+      const elCenterX = elRect.left + elRect.width / 2;
+      const elCenterY = elRect.top + elRect.height / 2;
+
+      activeDrag = {
+        type: 'sub',
+        offsetX: e.clientX - elCenterX,
+        offsetY: e.clientY - elCenterY
+      };
+      subEl.classList.add('is-dragging');
+    });
+
+    subEl.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      deckState.subCustom.pos_x_percent = 0.5;
+      deckState.subCustom.pos_y_percent = 0.82;
+      deckState.subCustom.pos = 'bottom-center';
+      updateDeckLiveSubtitlePreview();
+      showToast('Subtitle position reset', 'info', 1200);
+    });
+  }
+
+  if (subHandle) {
+    subHandle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      activeResize = {
+        type: 'sub',
+        startMouseX: e.clientX,
+        startMouseY: e.clientY,
+        startSize: deckState.subCustom.size || 42
+      };
+      if (subEl) subEl.classList.add('is-resizing');
+    });
+  }
+
+  // 2. Headline Drag & Resize
+  if (titleEl) {
+    titleEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('#preview-title-resize-handle')) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const elRect = titleEl.getBoundingClientRect();
+      const elCenterX = elRect.left + elRect.width / 2;
+      const elCenterY = elRect.top + elRect.height / 2;
+
+      activeDrag = {
+        type: 'title',
+        offsetX: e.clientX - elCenterX,
+        offsetY: e.clientY - elCenterY
+      };
+      titleEl.classList.add('is-dragging');
+    });
+
+    titleEl.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      deckState.headlineCustom.pos_x_percent = 0.5;
+      deckState.headlineCustom.pos_y_percent = 0.12;
+      deckState.headlineCustom.pos = 'top-center';
+      updateDeckLiveTitlePreview();
+      showToast('Title position reset', 'info', 1200);
+    });
+  }
+
+  if (titleHandle) {
+    titleHandle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      activeResize = {
+        type: 'title',
+        startMouseX: e.clientX,
+        startMouseY: e.clientY,
+        startSize: deckState.headlineCustom.size || 36
+      };
+      if (titleEl) titleEl.classList.add('is-resizing');
+    });
+  }
+
+  // 3. Global Mouse Move for Drag & Resize
+  window.addEventListener('mousemove', (e) => {
+    if (activeDrag) {
+      e.preventDefault();
+      const cRect = container.getBoundingClientRect();
+      if (!cRect || cRect.width === 0 || cRect.height === 0) return;
+
+      const targetCenterX = (e.clientX - activeDrag.offsetX) - cRect.left;
+      const targetCenterY = (e.clientY - activeDrag.offsetY) - cRect.top;
+
+      const minX = cRect.width * 0.05;
+      const maxX = cRect.width * 0.95;
+      const minY = cRect.height * 0.05;
+      const maxY = cRect.height * 0.95;
+
+      const clampedX = Math.max(minX, Math.min(maxX, targetCenterX));
+      const clampedY = Math.max(minY, Math.min(maxY, targetCenterY));
+
+      const pctX = clampedX / cRect.width;
+      const pctY = clampedY / cRect.height;
+
+      if (activeDrag.type === 'sub') {
+        deckState.subCustom.pos_x_percent = pctX;
+        deckState.subCustom.pos_y_percent = pctY;
+        updateDeckLiveSubtitlePreview();
+        if (state.currentProject?.settings?.subtitle_style) {
+          state.currentProject.settings.subtitle_style.pos_x_percent = pctX;
+          state.currentProject.settings.subtitle_style.pos_y_percent = pctY;
+        }
+      } else if (activeDrag.type === 'title') {
+        deckState.headlineCustom.pos_x_percent = pctX;
+        deckState.headlineCustom.pos_y_percent = pctY;
+        updateDeckLiveTitlePreview();
+      }
+      return;
+    }
+
+    if (activeResize) {
+      e.preventDefault();
+      const delta = ((e.clientX - activeResize.startMouseX) + (e.clientY - activeResize.startMouseY)) / 2;
+      const newSize = Math.max(12, Math.min(96, Math.round(activeResize.startSize + delta * 0.4)));
+
+      if (activeResize.type === 'sub') {
+        deckState.subCustom.size = newSize;
+        const sizeInput = document.getElementById('sub-custom-size');
+        if (sizeInput) sizeInput.value = newSize;
+        updateDeckLiveSubtitlePreview();
+      } else if (activeResize.type === 'title') {
+        deckState.headlineCustom.size = newSize;
+        const sizeInput = document.getElementById('headline-custom-size');
+        if (sizeInput) sizeInput.value = newSize;
+        updateDeckLiveTitlePreview();
+      }
+      return;
+    }
+  });
+
+  // 4. Global Mouse Up
+  window.addEventListener('mouseup', () => {
+    if (activeDrag) {
+      if (activeDrag.type === 'sub' && subEl) subEl.classList.remove('is-dragging');
+      if (activeDrag.type === 'title' && titleEl) titleEl.classList.remove('is-dragging');
+      activeDrag = null;
+      debouncedSaveProject();
+    }
+    if (activeResize) {
+      if (activeResize.type === 'sub' && subEl) subEl.classList.remove('is-resizing');
+      if (activeResize.type === 'title' && titleEl) titleEl.classList.remove('is-resizing');
+      activeResize = null;
+      debouncedSaveProject();
+    }
+  });
+}
+
+function updateDeckLiveSubtitlePreview() {
+  const subEl = document.getElementById('preview-deck-subtitle-text');
+  const innerEl = document.getElementById('preview-deck-subtitle-inner');
+  if (!subEl) return;
+  const cfg = deckState.subCustom;
+
+  const targetTextEl = innerEl || subEl;
+  targetTextEl.style.fontFamily = cfg.font || 'Poppins';
+  const previewScale = 0.45;
+  targetTextEl.style.fontSize = Math.max(13, Math.round((cfg.size || 42) * previewScale)) + 'px';
+  targetTextEl.style.color = cfg.color || '#FFE600';
+
+  if (cfg.case === 'uppercase') targetTextEl.style.textTransform = 'uppercase';
+  else if (cfg.case === 'normal') targetTextEl.style.textTransform = 'none';
+  else targetTextEl.style.textTransform = 'uppercase';
+
+  if (cfg.outlineWidth > 0) {
+    const scaledOutline = Math.max(1, Math.round((cfg.outlineWidth || 6) * previewScale));
+    targetTextEl.style.webkitTextStroke = `${scaledOutline}px ${cfg.outlineColor || '#000'}`;
+  } else {
+    targetTextEl.style.webkitTextStroke = 'none';
+  }
+
+  if (cfg.shadow) {
+    targetTextEl.style.textShadow = '0 2px 5px rgba(0,0,0,0.85)';
+  } else {
+    targetTextEl.style.textShadow = 'none';
+  }
+
+  if (cfg.bg === 'semi_black' || cfg.bg === 'boxed') {
+    subEl.style.background = 'rgba(0, 0, 0, 0.75)';
+  } else if (cfg.bg === 'solid_black') {
+    subEl.style.background = '#000000';
+  } else if (cfg.bg === 'blur' || cfg.bg === 'highlight') {
+    subEl.style.background = 'rgba(15, 23, 42, 0.75)';
+    subEl.style.backdropFilter = 'blur(4px)';
+  } else {
+    subEl.style.background = 'transparent';
+    subEl.style.backdropFilter = 'none';
+  }
+
+  const x = (cfg.pos_x_percent !== undefined) ? cfg.pos_x_percent : 0.5;
+  const y = (cfg.pos_y_percent !== undefined) ? cfg.pos_y_percent : 0.82;
+  subEl.style.left = `${(x * 100).toFixed(2)}%`;
+  subEl.style.top = `${(y * 100).toFixed(2)}%`;
+  subEl.style.bottom = 'auto';
+  subEl.style.right = 'auto';
+  subEl.style.transform = 'translate(-50%, -50%)';
+}
+
+function setupDeckPreviewTransport() {
+  const player = document.getElementById('preview-portrait-player');
+  const btnPlay = document.getElementById('btn-deck1-play');
+  const seekBar = document.getElementById('deck1-seek-bar');
+  const timecode = document.getElementById('deck1-timecode');
+  const btnFit = document.getElementById('btn-deck1-fit-screen');
+
+  if (!player) return;
+
+  if (btnPlay) {
+    btnPlay.addEventListener('click', () => {
+      if (player.paused) {
+        player.play().catch(() => {});
+        btnPlay.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>';
+      } else {
+        player.pause();
+        btnPlay.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
+      }
+    });
+  }
+
+  player.addEventListener('timeupdate', () => {
+    if (player.duration && seekBar) {
+      seekBar.value = (player.currentTime / player.duration) * 100;
+      if (timecode) timecode.textContent = `${formatTime(player.currentTime)} / ${formatTime(player.duration)}`;
+    }
+  });
+
+  if (seekBar) {
+    seekBar.addEventListener('input', (e) => {
+      if (player.duration) {
+        player.currentTime = (parseFloat(e.target.value) / 100) * player.duration;
+      }
+    });
+  }
+
+  if (btnFit) {
+    btnFit.addEventListener('click', () => {
+      const container = document.getElementById('preview-portrait-container');
+      const isFit = container ? container.classList.toggle('fit-screen') : (player.style.objectFit === 'contain');
+      player.style.objectFit = isFit ? 'contain' : 'cover';
+      btnFit.classList.toggle('active', isFit);
+      showToast(isFit ? 'Framing: Fit to Screen (Letterbox)' : 'Framing: Zoom & Fill', 'info', 1200);
+    });
+  }
+}
+
+// ==================== TEMPLATES PERSISTENCE & MODAL ====================
+
+function applyCustomTemplate(tpl) {
+  if (!tpl) return;
+  deckState.selectedTemplateId = tpl.template_id;
+
+  // 1. Sync & Apply Subtitle Style
+  if (tpl.subtitle_style) {
+    Object.assign(deckState.subCustom, tpl.subtitle_style);
+
+    const fontEl = document.getElementById('sub-custom-font');
+    if (fontEl && tpl.subtitle_style.font) fontEl.value = tpl.subtitle_style.font;
+    const sizeEl = document.getElementById('sub-custom-size');
+    if (sizeEl && tpl.subtitle_style.size) sizeEl.value = tpl.subtitle_style.size;
+    const caseEl = document.getElementById('sub-custom-case');
+    if (caseEl && tpl.subtitle_style.case) caseEl.value = tpl.subtitle_style.case;
+    const colorEl = document.getElementById('sub-custom-color');
+    const colorPicker = document.getElementById('sub-custom-color-picker');
+    if (colorEl && tpl.subtitle_style.color) colorEl.value = tpl.subtitle_style.color;
+    if (colorPicker && tpl.subtitle_style.color) colorPicker.value = tpl.subtitle_style.color;
+    const outWEl = document.getElementById('sub-custom-out-width');
+    if (outWEl && tpl.subtitle_style.outlineWidth != null) outWEl.value = tpl.subtitle_style.outlineWidth;
+    const bgEl = document.getElementById('sub-custom-bg');
+    if (bgEl && tpl.subtitle_style.bg) bgEl.value = tpl.subtitle_style.bg;
+
+    updateDeckLiveSubtitlePreview();
+  }
+
+  // 2. Apply Framing Layout (Fill vs Fit)
+  if (tpl.layout) {
+    const player = document.getElementById('preview-portrait-player');
+    const container = document.getElementById('preview-portrait-container');
+    const isFit = (tpl.layout === 'fit');
+    if (player) player.style.objectFit = isFit ? 'contain' : 'cover';
+    if (container) container.classList.toggle('fit-screen', isFit);
+    const btnFit = document.getElementById('btn-deck-fit-screen');
+    if (btnFit) btnFit.classList.toggle('active', isFit);
+  }
+
+  // 3. Apply Background Mode
+  const prevViewport = document.querySelector('.preview-portrait-viewport');
+  if (prevViewport && tpl.background_type) {
+    if (tpl.background_type === 'blur') prevViewport.style.background = 'radial-gradient(circle, #1E293B, #0B1120)';
+    else if (tpl.background_type === 'solid') prevViewport.style.background = '#111827';
+    else if (tpl.background_type === 'gradient') prevViewport.style.background = 'linear-gradient(135deg, #713BFF, #00D9FF)';
+    else prevViewport.style.background = '#000000';
+  }
+
+  // 4. Apply Headline overlay if enabled
+  const titleToggle = document.getElementById('check-enable-onscreen-title');
+  const titleOverlay = document.getElementById('onscreen-title-overlay');
+  if (tpl.headline_enabled && tpl.headline_style) {
+    if (titleToggle) titleToggle.checked = true;
+    if (titleOverlay) {
+      titleOverlay.style.display = 'block';
+      if (tpl.headline_style.color) titleOverlay.style.color = tpl.headline_style.color;
+      if (tpl.headline_style.background) titleOverlay.style.background = tpl.headline_style.background;
+    }
+  }
+
+  showToast(`Applied custom template "${tpl.name}"`, 'success', 1500);
+}
+
+async function loadAndRenderCustomTemplates() {
+  const container = document.getElementById('tpl-saved-cards-track');
+  if (!container) return;
+
+  try {
+    const res = await window.api.listCustomTemplates();
+    const templates = (res && res.templates) ? res.templates : [];
+    deckState.customTemplates = templates;
+
+    container.innerHTML = `
+      <div class="create-new-template-box" id="btn-create-template-empty" title="Create a new custom styling template">
+        <span class="plus-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span>
+        <span style="font-size: 12px; font-weight: 600;">Create new</span>
+      </div>
+    `;
+
+    // Re-bind create button
+    const btnCreate = document.getElementById('btn-create-template-empty');
+    if (btnCreate) {
+      btnCreate.addEventListener('click', openTemplateModal);
+    }
+
+    templates.forEach(tpl => {
+      const card = document.createElement('div');
+      card.className = `template-card-item ${tpl.template_id === deckState.selectedTemplateId ? 'selected' : ''}`;
+      card.dataset.customId = tpl.template_id;
+
+      let bgStyle = 'background: #0E1628;';
+      if (tpl.background_type === 'blur') bgStyle = 'background: radial-gradient(circle, #1E293B, #0B1120);';
+      else if (tpl.background_type === 'solid') bgStyle = 'background: #111827;';
+      else if (tpl.background_type === 'gradient') bgStyle = 'background: linear-gradient(135deg, #713BFF, #00D9FF);';
+
+      card.innerHTML = `
+        <div class="tpl-check-badge"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
+        <div class="template-card-thumb-bg" style="${bgStyle} display: flex; align-items: center; justify-content: center; position: relative;">
+          ${tpl.logo_path ? `<img src="${tpl.logo_path}" style="max-height: 24px; max-width: 60px; object-fit: contain; margin-bottom: 8px;">` : ''}
+        </div>
+        <span class="template-card-subtitle-overlay" style="color: ${tpl.subtitle_style?.color || '#FFD700'}; font-weight: 800;">${escapeHtml(tpl.name.toUpperCase())}</span>
+        <div class="template-card-label-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px;">
+          <span>${escapeHtml(tpl.name)}</span>
+          <button type="button" class="btn-delete-template" data-tpl-id="${tpl.template_id}" title="Delete template" style="background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; padding: 0 4px;">✕</button>
+        </div>
+      `;
+
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-delete-template')) return;
+        document.querySelectorAll('#tpl-featured-track .template-card-item, #tpl-saved-cards-track .template-card-item').forEach(c => c.classList.remove('selected'));
+        card.classList.add('selected');
+        applyCustomTemplate(tpl);
+      });
+
+      const delBtn = card.querySelector('.btn-delete-template');
+      if (delBtn) {
+        delBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          try {
+            await window.api.deleteCustomTemplate(tpl.template_id);
+            showToast(`Deleted template "${tpl.name}"`, 'info');
+            loadAndRenderCustomTemplates();
+          } catch (err) {
+            showToast(`Could not delete template: ${err.message}`, 'error');
+          }
+        });
+      }
+
+      container.appendChild(card);
+    });
+  } catch (err) {
+    console.warn('Could not list custom templates:', err);
+    // Even if fetching fails, guarantee "+ Create new" button is interactive
+    const btnCreate = document.getElementById('btn-create-template-empty');
+    if (btnCreate) {
+      btnCreate.addEventListener('click', openTemplateModal);
+    }
+  }
+}
+
+function openTemplateModal() {
+  const modal = document.getElementById('template-modal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+
+  // Clear name input for fresh entry
+  const nameInput = document.getElementById('tpl-input-name');
+  const charCount = document.getElementById('tpl-char-count');
+  if (nameInput) nameInput.value = '';
+  if (charCount) charCount.textContent = '0/50';
+
+  // Mirror video in modal preview
+  const tplPlayer = document.getElementById('tpl-preview-player');
+  if (tplPlayer) {
+    const srcUrl = (videoPlayer && videoPlayer.src) ? videoPlayer.src : (state.currentVideoPath ? toLocalVideoUrl(state.currentVideoPath) : '');
+    if (srcUrl) {
+      tplPlayer.src = srcUrl;
+      tplPlayer.play().catch(() => {});
+    }
+  }
+}
+
+function closeTemplateModal() {
+  const modal = document.getElementById('template-modal');
+  if (modal) modal.style.display = 'none';
+  const tplPlayer = document.getElementById('tpl-preview-player');
+  if (tplPlayer) tplPlayer.pause();
+}
+
+function setupTemplateModal() {
+  const modal = document.getElementById('template-modal');
+  if (!modal) return;
+
+  // Immediate binding for the "+ Create new" button in the static HTML
+  const initialBtnCreate = document.getElementById('btn-create-template-empty');
+  if (initialBtnCreate) {
+    initialBtnCreate.addEventListener('click', openTemplateModal);
+  }
+
+  const nameInput = document.getElementById('tpl-input-name');
+  const charCount = document.getElementById('tpl-char-count');
+  if (nameInput && charCount) {
+    nameInput.addEventListener('input', (e) => {
+      charCount.textContent = `${e.target.value.length}/50`;
+    });
+  }
+
+  // Strict Layout Choices: Fill and Fit
+  let currentModalLayout = 'fill';
+  const btnFill = document.getElementById('tpl-btn-layout-fill');
+  const btnFit = document.getElementById('tpl-btn-layout-fit');
+  const tplPlayer = document.getElementById('tpl-preview-player');
+
+  if (btnFill && btnFit) {
+    btnFill.addEventListener('click', () => {
+      btnFill.classList.add('selected');
+      btnFit.classList.remove('selected');
+      currentModalLayout = 'fill';
+      if (tplPlayer) tplPlayer.style.objectFit = 'cover';
+    });
+    btnFit.addEventListener('click', () => {
+      btnFit.classList.add('selected');
+      btnFill.classList.remove('selected');
+      currentModalLayout = 'fit';
+      if (tplPlayer) tplPlayer.style.objectFit = 'contain';
+    });
+  }
+
+  // Subtitles Toggle & Presets in Modal
+  let currentModalSubPreset = 'tiktok_pop';
+  const subToggle = document.getElementById('tpl-toggle-subtitles');
+  const subLive = document.getElementById('tpl-live-subtitle-text');
+  if (subToggle && subLive) {
+    subToggle.addEventListener('change', (e) => {
+      subLive.style.display = e.target.checked ? 'block' : 'none';
+    });
+  }
+
+  // Support both data-preset and data-sub-style on chips
+  document.querySelectorAll('#tpl-sub-presets-track .sub-preset-mini-card').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#tpl-sub-presets-track .sub-preset-mini-card').forEach(c => c.classList.remove('selected'));
+      chip.classList.add('selected');
+      const pKey = chip.getAttribute('data-preset') || chip.getAttribute('data-sub-style') || 'tiktok_pop';
+      currentModalSubPreset = pKey;
+      const p = BUILTIN_CAPTION_PRESETS[pKey];
+      if (p && subLive) {
+        subLive.style.color = p.primary_color || p.highlight_color || '#FFE600';
+        subLive.style.fontFamily = p.font_family || 'Arial';
+        subLive.style.textShadow = p.shadow ? '0 2px 4px #000' : 'none';
+        subLive.style.webkitTextStroke = (p.stroke_width > 0) ? `${p.stroke_width}px ${p.stroke_color || '#000'}` : 'none';
+        if (pKey === 'boxed_badge') {
+          subLive.style.background = '#FFFFFF';
+          subLive.style.color = '#000000';
+          subLive.style.padding = '4px 10px';
+          subLive.style.borderRadius = '4px';
+          subLive.style.webkitTextStroke = 'none';
+        } else {
+          subLive.style.background = 'transparent';
+          subLive.style.padding = '0';
+        }
+      }
+    });
+  });
+
+  // Headline Toggle & Presets in Modal
+  let currentModalHeadlineStyle = 'modern_white';
+  const headToggle = document.getElementById('tpl-toggle-headline');
+  const headLive = document.getElementById('tpl-live-headline-text');
+  if (headToggle && headLive) {
+    headToggle.addEventListener('change', (e) => {
+      headLive.style.display = e.target.checked ? 'block' : 'none';
+    });
+  }
+
+  document.querySelectorAll('#tpl-headline-presets-track .sub-preset-mini-card').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#tpl-headline-presets-track .sub-preset-mini-card').forEach(c => c.classList.remove('selected'));
+      chip.classList.add('selected');
+      const hStyle = chip.getAttribute('data-headline-style') || 'modern_white';
+      currentModalHeadlineStyle = hStyle;
+      if (headLive) {
+        if (hStyle === 'modern_white') {
+          headLive.style.color = '#FFFFFF';
+          headLive.style.textShadow = '0 2px 4px #000';
+          headLive.style.background = 'transparent';
+          headLive.style.padding = '0';
+        } else if (hStyle === 'bold_yellow') {
+          headLive.style.color = '#FFE600';
+          headLive.style.textShadow = '0 2px 6px #000';
+          headLive.style.background = 'transparent';
+          headLive.style.padding = '0';
+        } else if (hStyle === 'crimson_glow') {
+          headLive.style.color = '#FF2A2A';
+          headLive.style.textShadow = '0 0 8px #FF2A2A, 0 2px 4px #000';
+          headLive.style.background = 'transparent';
+          headLive.style.padding = '0';
+        } else if (hStyle === 'boxed_stenciled') {
+          headLive.style.color = '#000000';
+          headLive.style.background = '#FFFFFF';
+          headLive.style.padding = '4px 10px';
+          headLive.style.borderRadius = '4px';
+          headLive.style.textShadow = 'none';
+        }
+      }
+    });
+  });
+
+  // Background Options
+  let currentModalBg = 'blur';
+  const vp = document.getElementById('tpl-preview-viewport');
+  document.querySelectorAll('.bg-options-row .bg-option-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.bg-options-row .bg-option-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      currentModalBg = btn.getAttribute('data-bg') || 'none';
+      if (vp) {
+        if (currentModalBg === 'none') vp.style.background = '#000';
+        else if (currentModalBg === 'blur') vp.style.background = 'radial-gradient(circle, #1E293B, #0B1120)';
+        else if (currentModalBg === 'solid') vp.style.background = '#111827';
+        else if (currentModalBg === 'gradient') vp.style.background = 'linear-gradient(135deg, #713BFF, #00D9FF)';
+        else if (currentModalBg === 'image') vp.style.background = '#0E1628';
+      }
+    });
+  });
+
+  // Logo upload with image dialog support
+  let currentLogoPath = '';
+  const btnLogo = document.getElementById('tpl-btn-add-logo');
+  if (btnLogo) {
+    btnLogo.addEventListener('click', async () => {
+      try {
+        const file = (window.api && window.api.openImageFile) ? await window.api.openImageFile() : await window.api.openVideoFile();
+        if (file) {
+          currentLogoPath = file;
+          const logoThumb = document.querySelector('.logo-preview-thumb');
+          const logoImg = logoThumb ? logoThumb.querySelector('img') : null;
+          if (logoImg) logoImg.src = toLocalVideoUrl(file) || file;
+          if (logoThumb) logoThumb.style.display = 'flex';
+          showToast('Logo attached to template', 'info');
+        }
+      } catch (e) {
+        console.warn('Logo pick error:', e);
+      }
+    });
+  }
+
+  // Close and Cancel buttons (support both btn-close-template-modal and tpl-modal-close)
+  const btnClose = document.getElementById('btn-close-template-modal') || document.getElementById('tpl-modal-close');
+  const btnCancel = document.getElementById('btn-cancel-template');
+  if (btnClose) btnClose.addEventListener('click', closeTemplateModal);
+  if (btnCancel) btnCancel.addEventListener('click', closeTemplateModal);
+
+  // Logo removal action
+  const btnRemoveLogo = document.querySelector('.btn-remove-logo');
+  if (btnRemoveLogo) {
+    btnRemoveLogo.addEventListener('click', () => {
+      currentLogoPath = '';
+      const logoThumb = document.querySelector('.logo-preview-thumb');
+      if (logoThumb) logoThumb.style.display = 'none';
+      showToast('Logo removed from template', 'info');
+    });
+  }
+
+  // Template Modal Video Live Preview Transport Controls
+  const tplPlayBtn = document.getElementById('btn-tpl-play');
+  const tplSeekBar = document.getElementById('tpl-seek-bar');
+  const tplTimecode = document.getElementById('tpl-timecode');
+
+  if (tplPlayBtn && tplPlayer) {
+    tplPlayBtn.addEventListener('click', () => {
+      if (tplPlayer.paused) {
+        tplPlayer.play().catch(() => {});
+        tplPlayBtn.textContent = '⏸';
+      } else {
+        tplPlayer.pause();
+        tplPlayBtn.textContent = '▶';
+      }
+    });
+  }
+
+  if (tplPlayer) {
+    tplPlayer.addEventListener('timeupdate', () => {
+      if (tplPlayer.duration && tplSeekBar) {
+        tplSeekBar.value = (tplPlayer.currentTime / tplPlayer.duration) * 100;
+        if (tplTimecode) {
+          tplTimecode.textContent = `${formatTime(tplPlayer.currentTime)} / ${formatTime(tplPlayer.duration)}`;
+        }
+      }
+    });
+    tplPlayer.addEventListener('ended', () => {
+      if (tplPlayBtn) tplPlayBtn.textContent = '▶';
+    });
+  }
+
+  if (tplSeekBar && tplPlayer) {
+    tplSeekBar.addEventListener('input', (e) => {
+      if (tplPlayer.duration) {
+        tplPlayer.currentTime = (parseFloat(e.target.value) / 100) * tplPlayer.duration;
+      }
+    });
+  }
+
+  // Save Template Action
+  const btnSave = document.getElementById('btn-save-template');
+  if (btnSave) {
+    btnSave.addEventListener('click', async () => {
+      let name = nameInput ? nameInput.value.trim() : '';
+      if (!name) {
+        const count = (deckState.customTemplates && deckState.customTemplates.length) ? (deckState.customTemplates.length + 1) : 1;
+        name = `Custom Template ${count}`;
+      }
+
+      const presetToCustomMap = {
+        tiktok_pop: { font: 'Arial', size: 42, case: 'bold', color: '#FFE600', outlineColor: '#000000', outlineWidth: 6, shadow: true, bg: 'none' },
+        clean_minimal: { font: 'Segoe UI', size: 36, case: 'normal', color: '#FFFFFF', outlineColor: '#000000', outlineWidth: 2, shadow: false, bg: 'none' },
+        karaoke_vibrant: { font: 'Arial Black', size: 44, case: 'bold', color: '#00FF66', outlineColor: '#111111', outlineWidth: 4, shadow: true, bg: 'none' },
+        pastel_dream: { font: 'Poppins', size: 38, case: 'bold', color: '#c084fc', outlineColor: '#000000', outlineWidth: 4, shadow: true, bg: 'none' },
+        crimson_action: { font: 'Impact', size: 44, case: 'bold', color: '#FF2A2A', outlineColor: '#000000', outlineWidth: 6, shadow: true, bg: 'none' },
+        golden_luxury: { font: 'Poppins', size: 40, case: 'bold', color: '#FFDF73', outlineColor: '#B45309', outlineWidth: 3, shadow: true, bg: 'none' },
+        boxed_badge: { font: 'Arial Black', size: 36, case: 'bold', color: '#000000', outlineColor: '#FFFFFF', outlineWidth: 0, shadow: false, bg: 'solid_black' }
+      };
+
+      const selectedSubStyle = presetToCustomMap[currentModalSubPreset] || { ...deckState.subCustom };
+
+      const headlineStyleMap = {
+        modern_white: { color: '#FFFFFF', background: 'transparent' },
+        bold_yellow: { color: '#FFE600', background: 'transparent' },
+        crimson_glow: { color: '#FF2A2A', background: 'transparent' },
+        boxed_stenciled: { color: '#000000', background: '#FFFFFF' }
+      };
+
+      const newTpl = {
+        template_id: `tpl_custom_${Date.now()}`,
+        name: name,
+        layout: currentModalLayout,
+        subtitles_enabled: subToggle ? subToggle.checked : true,
+        subtitle_preset: currentModalSubPreset,
+        subtitle_style: selectedSubStyle,
+        headline_enabled: headToggle ? headToggle.checked : true,
+        headline_style: headlineStyleMap[currentModalHeadlineStyle] || { color: '#FFFFFF', background: 'transparent' },
+        background_type: currentModalBg,
+        logo_path: currentLogoPath
+      };
+
+      try {
+        btnSave.disabled = true;
+        await window.api.saveCustomTemplate(newTpl);
+        showToast(`Template "${name}" saved!`, 'success');
+        closeTemplateModal();
+        if (nameInput) nameInput.value = '';
+        if (charCount) charCount.textContent = '0/50';
+        await loadAndRenderCustomTemplates();
+      } catch (err) {
+        showToast(`Error saving template: ${err.message}`, 'error');
+      } finally {
+        btnSave.disabled = false;
+      }
+    });
+  }
+}
+
+// ==================== AI GENERATION PIPELINE & LOADING SCREEN ====================
+
+function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targetCount) {
+  const segments = (transcriptData && transcriptData.segments) ? transcriptData.segments : [];
+  if (!segments || segments.length === 0) return [];
+
+  const totalDurMs = segments[segments.length - 1].end_ms || 0;
+  const minDurMs = (minDurSec || 15) * 1000;
+  const maxDurMs = (maxDurSec || 60) * 1000;
+
+  if (totalDurMs <= minDurMs) {
+    return [{
+      id: 'clip_1',
+      original_start_ms: 0,
+      original_end_ms: totalDurMs,
+      start_ms: 0,
+      end_ms: totalDurMs,
+      duration_sec: Math.round(totalDurMs / 1000),
+      title: 'Key Video Highlight',
+      rationale: 'Entire speech sequence with optimal context retention.',
+      score: 0.95,
+      status: 'accepted',
+      crop_mode: (deckState.selectedAspectRatio === '16:9' ? 'fit' : 'crop')
+    }];
+  }
+
+  // Pre-tokenize once O(N) to eliminate string re-allocation in the nested loop
+  const keywords = ['secret', 'never', 'how', 'why', 'truth', 'crazy', 'money', 'stop', 'best', 'always'];
+  const n = segments.length;
+  const wordCounts = new Int32Array(n);
+  const bonusScores = new Int32Array(n);
+  const startMsArr = new Float64Array(n);
+  const endMsArr = new Float64Array(n);
+
+  for (let k = 0; k < n; k++) {
+    const s = segments[k];
+    const txt = s.text || '';
+    const lower = txt.toLowerCase();
+    let b = 0;
+    for (let ki = 0; ki < keywords.length; ki++) {
+      if (lower.includes(keywords[ki])) b += 2;
+    }
+    if (txt.includes('?')) b += 3;
+    if (txt.includes('!')) b += 2;
+    bonusScores[k] = b;
+    wordCounts[k] = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+    startMsArr[k] = s.start_ms || 0;
+    endMsArr[k] = s.end_ms || 0;
+  }
+
+  // Sliding window with running arithmetic O(N*M) and zero intermediate string copying
+  const candidates = [];
+  for (let i = 0; i < n; i++) {
+    const curStart = startMsArr[i];
+    let runningWords = 0;
+    let runningBonus = 0;
+
+    for (let j = i; j < n; j++) {
+      const curEnd = endMsArr[j];
+      const curDur = curEnd - curStart;
+      runningWords += wordCounts[j];
+      runningBonus += bonusScores[j];
+
+      if (curDur >= minDurMs) {
+        if (curDur <= maxDurMs) {
+          const density = runningWords / Math.max(1, (curDur / 1000));
+          const score = Math.min(98, Math.max(80, Math.round(82 + (density * 2.2) + runningBonus)));
+          candidates.push({
+            startIdx: i,
+            endIdx: j,
+            start_ms: curStart,
+            end_ms: curEnd,
+            duration_sec: Math.round(curDur / 1000),
+            score: score / 100.0,
+            density: density
+          });
+        } else {
+          break; // Exceeded max duration window
+        }
+      }
+    }
+  }
+
+  // Sort candidates by score descending
+  candidates.sort((a, b) => b.score - a.score);
+
+  // Non-maximum suppression / overlap filtering
+  const selected = [];
+  for (let c = 0; c < candidates.length; c++) {
+    const cand = candidates[c];
+    let overlap = false;
+    for (let s = 0; s < selected.length; s++) {
+      const sel = selected[s];
+      const oStart = Math.max(cand.start_ms, sel.start_ms);
+      const oEnd = Math.min(cand.end_ms, sel.end_ms);
+      if (oEnd > oStart) {
+        const oDur = oEnd - oStart;
+        if (oDur > 0.45 * Math.min(cand.end_ms - cand.start_ms, sel.end_ms - sel.start_ms)) {
+          overlap = true;
+          break;
+        }
+      }
+    }
+    if (!overlap) {
+      selected.push(cand);
+      if (selected.length >= targetCount) break;
+    }
+  }
+
+  if (selected.length < targetCount) {
+    for (let c = 0; c < candidates.length; c++) {
+      const cand = candidates[c];
+      if (!selected.includes(cand)) {
+        selected.push(cand);
+        if (selected.length >= targetCount) break;
+      }
+    }
+  }
+
+  selected.sort((a, b) => a.start_ms - b.start_ms);
+
+  // Only allocate and construct strings for final selected clips
+  return selected.map((c, idx) => {
+    const fullText = segments.slice(c.startIdx, c.endIdx + 1).map(s => s.text || '').join(' ').trim();
+    const firstSent = fullText.split(/[.?!]/)[0].trim();
+    const words = firstSent.split(/\s+/);
+    let hookTitle = words.length > 7 ? words.slice(0, 7).join(' ') + '...' : firstSent;
+    if (!hookTitle) hookTitle = `Engaging Moment #${idx + 1}`;
+
+    return {
+      id: `clip_${idx + 1}`,
+      original_start_ms: c.start_ms,
+      original_end_ms: c.end_ms,
+      start_ms: c.start_ms,
+      end_ms: c.end_ms,
+      duration_sec: c.duration_sec,
+      title: hookTitle,
+      rationale: `High speaker engagement (${c.density.toFixed(1)} words/sec) with strong opening hook.`,
+      score: c.score,
+      status: 'accepted',
+      export_status: 'idle',
+      crop_mode: (deckState.selectedAspectRatio === '16:9' ? 'fit' : 'crop')
+    };
+  });
+}
+
+async function handleGenerateAiClipsAction() {
+  // Resilience Auto-Recovery: if state.currentProject is missing, recover from loaded video player
+  if (!state.currentProject || !state.currentProject.source_media) {
+    const prevPort = document.getElementById('preview-portrait-player');
+    const candSrc = (prevPort && prevPort.src) || (videoPlayer && videoPlayer.src) || state.currentVideoPath;
+    const extractedPath = extractFilePathFromMediaUrl(candSrc);
+
+    if (extractedPath) {
+      log('info', `Auto-recovering project from loaded video: ${extractedPath}`);
+      showToast('Preparing project from loaded video...', 'info', 1500);
+      try {
+        await loadVideoFile(extractedPath);
+      } catch (err) {
+        console.warn('Auto-recovery probe failed:', err);
+      }
+    }
+  }
+
+  // If still no project, open the native video picker so the user can choose a video directly
+  if (!state.currentProject || !state.currentProject.source_media) {
+    showToast('Please select a video file to begin.', 'info');
+    await handleSelectVideo();
+    if (!state.currentProject || !state.currentProject.source_media) {
+      return;
+    }
+  }
+
+  await ensureWhisperModelsLoaded();
+  const downloadedModels = getDownloadedWhisperModels();
+
+  if (downloadedModels.length === 0) {
+    showToast('No Whisper model downloaded yet. Please download one in Settings > Installation & Tools.', 'warning', 6000);
+    switchView('view-settings');
+    return;
+  }
+
+  const modelKey = deckState.selectedModel || 'v1';
+  const targetIds = (modelKey === 'v2') ? ['large-v3-turbo'] : ['base', 'base.en'];
+  const hasTarget = downloadedModels.some(m => targetIds.includes(m.id));
+  if (!hasTarget) {
+    const fallbackId = downloadedModels[0].id;
+    const fallbackName = (fallbackId === 'large-v3-turbo') ? 'Model V2 (Enhanced)' : 'Model V1 (Standard)';
+    const chosenName = (modelKey === 'v2') ? 'Model V2 (Enhanced)' : 'Model V1 (Standard)';
+    showToast(`${chosenName} is not installed. Using ${fallbackName} instead.`, 'info', 4000);
+    selectDeckModel(fallbackId === 'large-v3-turbo' ? 'v2' : 'v1');
+  }
+
+  const targetWhisperModel = getEffectiveWhisperModel();
+
+  const videoPath = state.currentProject.source_media.file_path;
+  const minDur = parseInt(document.getElementById('deck-min-dur')?.value, 10) || 15;
+  const maxDur = parseInt(document.getElementById('deck-max-dur')?.value, 10) || 60;
+  const clipCount = parseInt(document.getElementById('deck-clip-count')?.value, 10) || 5;
+
+  // Show Loading Screen
+  const deckSteps = document.getElementById('deck-steps-1-and-2');
+  const loadingScreen = document.getElementById('generation-loading-screen');
+  const stepper = document.getElementById('generator-stepper');
+  if (deckSteps) deckSteps.style.display = 'none';
+  if (loadingScreen) loadingScreen.style.display = 'flex';
+  if (stepper) stepper.style.display = 'none';
+
+  function updateLoadingProgress(pct, activeMilestone) {
+    const bar = document.getElementById('loading-progress-bar');
+    const label = document.getElementById('loading-progress-pct');
+    if (bar) bar.style.width = `${pct}%`;
+    if (label) label.textContent = `${pct}%`;
+
+    [1, 2, 3, 4].forEach(n => {
+      const node = document.getElementById(`milestone-step-${n}`);
+      if (!node) return;
+      if (n < activeMilestone) {
+        node.className = 'milestone-node completed';
+      } else if (n === activeMilestone) {
+        node.className = 'milestone-node active';
+      } else {
+        node.className = 'milestone-node';
+      }
+    });
+  }
+
+  updateLoadingProgress(15, 1);
+  state.isTranscribing = true;
+
+  // Poll transcription status
+  let pollInterval = setInterval(async () => {
+    try {
+      if (!state.isTranscribing) return;
+      const statusRes = await window.api.getTranscriptionStatus();
+      if (statusRes && statusRes.percent !== undefined) {
+        const mappedPct = Math.min(50, Math.round(15 + (statusRes.percent * 0.35)));
+        updateLoadingProgress(mappedPct, 1);
+      }
+    } catch (e) {}
+  }, 600);
+
+  try {
+    // Milestone 1: Transcribe
+    if (!state.currentTranscript || !state.currentTranscript.segments || state.currentTranscript.segments.length === 0) {
+      log('info', `Transcribing audio with ${targetWhisperModel}...`);
+      const selectedGenLang = deckState.selectedLanguage || document.getElementById('model-language-select')?.value || 'auto';
+      const transRes = await window.api.transcribeMedia({
+        video_path: videoPath,
+        model_size: targetWhisperModel,
+        language: (selectedGenLang && selectedGenLang !== 'auto') ? selectedGenLang : undefined
+      });
+      if (transRes && transRes.transcript) {
+        state.currentTranscript = transRes.transcript;
+      }
+    }
+
+    clearInterval(pollInterval);
+    state.isTranscribing = false;
+    updateLoadingProgress(55, 2);
+
+    // Milestone 2: Finding best moments
+    let clips = [];
+    const settings = getSettingsFormData();
+    if (settings && settings.api_key && window.api.generateWithAPI) {
+      log('info', 'Analyzing transcript with configured Cloud AI...');
+      try {
+        const aiRes = await window.api.generateWithAPI({
+          provider: settings.api_provider || 'openai',
+          api_key: settings.api_key,
+          media_duration_ms: state.currentProject.source_media.duration_ms,
+          min_duration_sec: minDur,
+          max_duration_sec: maxDur,
+          prompt_text: (state.currentTranscript.segments || []).map(s => s.text).join(' ')
+        });
+        if (aiRes && aiRes.clips && aiRes.clips.length > 0) {
+          clips = aiRes.clips;
+        }
+      } catch (aiErr) {
+        console.warn('Direct Cloud AI error, using local clipping:', aiErr);
+      }
+    }
+
+    if (!clips || clips.length === 0) {
+      log('info', 'Generating candidate viral clips from speech segments...');
+      clips = generateLocalTranscriptClips(state.currentTranscript, minDur, maxDur, clipCount);
+    }
+
+    updateLoadingProgress(80, 3);
+
+    // Milestone 3: Creating clips & applying styles
+    const activeCrop = (deckState.selectedAspectRatio === '16:9' ? 'fit' : 'crop');
+    clips.forEach(clip => {
+      clip.crop_mode = clip.crop_mode || activeCrop;
+      clip.status = 'accepted';
+      if (!clip.title) clip.title = 'Viral Highlight';
+    });
+
+    state.currentProject.clips = clips;
+    renderClipsDeck();
+
+    updateLoadingProgress(95, 4);
+
+    // Milestone 4: Almost ready
+    await window.api.saveProject(state.currentProject, state.currentTranscript);
+    loadRecentProjectsList();
+
+    updateLoadingProgress(100, 4);
+
+    await new Promise(r => setTimeout(r, 400));
+
+    // Transition to Generated Clips review screen!
+    if (loadingScreen) loadingScreen.style.display = 'none';
+    const reviewDeck = document.getElementById('deck-step-3-clips');
+    if (reviewDeck) reviewDeck.style.display = 'grid';
+    if (stepper) stepper.style.display = 'none';
+
+    const btnBackToHandoff = document.getElementById('btn-back-to-handoff');
+    if (btnBackToHandoff) btnBackToHandoff.style.display = 'none';
+
+    if (clips.length > 0) {
+      selectClip(clips[0].id);
+    }
+
+    showToast(`Successfully generated ${clips.length} viral clips!`, 'success');
+    updateBottomBar({ title: 'Engine Ready', detail: `${clips.length} clips generated and ready for review`, status: 'online' });
+
+  } catch (err) {
+    clearInterval(pollInterval);
+    state.isTranscribing = false;
+    log('error', `AI Generation failed: ${err.message}`);
+    showToast(`Generation failed: ${err.message}`, 'error');
+    if (loadingScreen) loadingScreen.style.display = 'none';
+    if (deckSteps) deckSteps.style.display = 'grid';
+  }
+}
+
+function handleCancelAiGeneration() {
+  if (state.isTranscribing) {
+    window.api.cancelTranscription().catch(() => {});
+    state.isTranscribing = false;
+  }
+  const loadingScreen = document.getElementById('generation-loading-screen');
+  const deckSteps = document.getElementById('deck-steps-1-and-2');
+  if (loadingScreen) loadingScreen.style.display = 'none';
+  if (deckSteps) deckSteps.style.display = 'grid';
+  showToast('AI generation cancelled.', 'info');
+}
+

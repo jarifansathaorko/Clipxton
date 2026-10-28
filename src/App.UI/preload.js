@@ -15,7 +15,9 @@ contextBridge.exposeInMainWorld('api', {
 
   // Native dialogs
   openVideoFile: () => ipcRenderer.invoke('dialog:openVideo'),
+  openImageFile: () => ipcRenderer.invoke('dialog:openImage'),
   selectOutputDirectory: () => ipcRenderer.invoke('dialog:selectDirectory'),
+  selectDirectory: (title) => ipcRenderer.invoke('dialog:selectDirectoryWithTitle', title),
   selectDirectoryWithTitle: (title) => ipcRenderer.invoke('dialog:selectDirectoryWithTitle', title),
   openFolder: (dirPath) => ipcRenderer.invoke('app:openFolder', dirPath),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
@@ -46,12 +48,16 @@ contextBridge.exposeInMainWorld('api', {
   saveProject: (manifest, transcript) => ipcRenderer.invoke('worker:saveProject', { manifest, transcript }),
   loadProject: (projectId) => ipcRenderer.invoke('worker:loadProject', projectId),
   listProjects: () => ipcRenderer.invoke('worker:listProjects'),
+  deleteProject: (projectId) => ipcRenderer.invoke('worker:deleteProject', projectId),
   relinkMedia: (projectId, newPath) => ipcRenderer.invoke('worker:relinkMedia', {
     project_id: projectId,
     new_media_path: newPath
   }),
   getCaptionPresets: () => ipcRenderer.invoke('worker:captionPresets'),
   getPromptTemplates: () => ipcRenderer.invoke('worker:promptTemplates'),
+  listCustomTemplates: () => ipcRenderer.invoke('worker:listCustomTemplates'),
+  saveCustomTemplate: (tpl) => ipcRenderer.invoke('worker:saveCustomTemplate', tpl),
+  deleteCustomTemplate: (tplId) => ipcRenderer.invoke('worker:deleteCustomTemplate', tplId),
   // Offline Licensing APIs
   getLicenseStatus: () => ipcRenderer.invoke('license:getStatus'),
   importLicense: (content) => ipcRenderer.invoke('license:import', content),

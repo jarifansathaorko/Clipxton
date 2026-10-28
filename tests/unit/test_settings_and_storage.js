@@ -17,7 +17,7 @@ const css = fs.readFileSync(cssPath, 'utf8');
 const js = fs.readFileSync(jsPath, 'utf8');
 const presetsData = JSON.parse(fs.readFileSync(presetsPath, 'utf8'));
 
-test('1. HTML Structure — Single Unified Save Option & Subtitle Controls', () => {
+test('1. HTML Structure — Single Unified Save Option, Subtitle Controls & Unified Storage', () => {
     // Exactly 1 save option in settings: the sticky footer banner button (top redundant button is eliminated)
     assert(!html.includes('id="btn-save-all-settings-top"'), 'Top save button must be removed so only 1 save option exists');
     assert(html.includes('id="btn-save-all-settings-bottom"'), 'Bottom Save All Settings button must exist');
@@ -25,9 +25,8 @@ test('1. HTML Structure — Single Unified Save Option & Subtitle Controls', () 
     assert(html.includes('id="btn-reset-all-settings"'), 'Missing Discard / Reset button');
     assert(html.includes('id="settings-save-status-text"'), 'Missing settings save status indicator text');
 
-    // Subtitle sizing controls in generator deck and settings output tab
+    // Subtitle sizing controls in generator deck
     assert(html.includes('id="subtitle-size-select"'), 'Missing subtitle-size-select dropdown in generator deck');
-    assert(html.includes('id="settings-subtitle-size"'), 'Missing settings-subtitle-size dropdown in Settings Output tab');
 
     // Expanded Subtitle Presets (11 total)
     assert(html.includes('value="mrbeast_bold"'), 'Missing mrbeast_bold preset option in HTML');
@@ -39,14 +38,13 @@ test('1. HTML Structure — Single Unified Save Option & Subtitle Controls', () 
 
     // Subtitle toggles
     assert(html.includes('id="check-burn-in"'), 'Missing check-burn-in checkbox in generator deck');
-    assert(html.includes('id="settings-check-burn-in"'), 'Missing settings-check-burn-in in settings');
     assert(html.includes('id="check-export-srt"'), 'Missing check-export-srt in deck');
-    assert(html.includes('id="settings-check-export-srt"'), 'Missing settings-check-export-srt in settings');
 
-    // Storage Paths elements
-    assert(html.includes('id="display-ffmpeg-dir"'), 'Missing display-ffmpeg-dir element');
-    assert(html.includes('id="display-whisper-dir"'), 'Missing display-whisper-dir element');
-    assert(html.includes('id="display-storage-export-dir"'), 'Missing display-storage-export-dir in Storage Paths tab');
+    // Unified Storage Paths element (User Request 3 & 4)
+    assert(html.includes('id="display-utilities-dir"'), 'Missing display-utilities-dir element in Storage Paths tab');
+    assert(html.includes('id="utilities-storage-status-tag"'), 'Missing utilities-storage-status-tag element');
+    assert(!html.includes('id="tab-content-output"'), 'Output & Subtitles tab must be removed from settings');
+    assert(!html.includes('id="tab-content-clips"'), 'Clip settings tab must be removed from settings');
 });
 
 test('2. CSS Styling — Hidden by Default Save Bar & Subtitle Display Rules', () => {

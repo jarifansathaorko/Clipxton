@@ -378,7 +378,8 @@ function createWindow() {
 
 // IPC Handlers
 ipcMain.handle('dialog:openVideo', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const win = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : null;
+  const result = await dialog.showOpenDialog(win, {
     title: 'Select Video to Clip',
     properties: ['openFile'],
     filters: [
@@ -390,8 +391,23 @@ ipcMain.handle('dialog:openVideo', async () => {
   return result.filePaths[0];
 });
 
+ipcMain.handle('dialog:openImage', async () => {
+  const win = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : null;
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Select Logo Image',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Image Files', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'] },
+      { name: 'All Files', extensions: ['*'] }
+    ]
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  return result.filePaths[0];
+});
+
 ipcMain.handle('dialog:selectDirectory', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const win = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : null;
+  const result = await dialog.showOpenDialog(win, {
     title: 'Select Export Directory',
     properties: ['openDirectory', 'createDirectory']
   });
@@ -400,7 +416,8 @@ ipcMain.handle('dialog:selectDirectory', async () => {
 });
 
 ipcMain.handle('dialog:selectDirectoryWithTitle', async (_, title) => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const win = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : null;
+  const result = await dialog.showOpenDialog(win, {
     title: title || 'Select Folder',
     properties: ['openDirectory', 'createDirectory']
   });
@@ -467,9 +484,13 @@ ipcMain.handle('worker:exportStatus', () => executeWorkerRequest('/api/export/st
 ipcMain.handle('worker:saveProject', (_, data) => executeWorkerRequest('/api/projects/save', 'POST', data));
 ipcMain.handle('worker:loadProject', (_, projectId) => executeWorkerRequest('/api/projects/load', 'POST', { project_id: projectId }));
 ipcMain.handle('worker:listProjects', () => executeWorkerRequest('/api/projects/list'));
+ipcMain.handle('worker:deleteProject', (_, projectId) => executeWorkerRequest('/api/projects/delete', 'POST', { project_id: projectId }));
 ipcMain.handle('worker:relinkMedia', (_, data) => executeWorkerRequest('/api/projects/relink', 'POST', data));
 ipcMain.handle('worker:captionPresets', () => executeWorkerRequest('/api/caption-presets'));
 ipcMain.handle('worker:promptTemplates', () => executeWorkerRequest('/api/templates'));
+ipcMain.handle('worker:listCustomTemplates', () => executeWorkerRequest('/api/custom-templates/list'));
+ipcMain.handle('worker:saveCustomTemplate', (_, tpl) => executeWorkerRequest('/api/custom-templates/save', 'POST', tpl));
+ipcMain.handle('worker:deleteCustomTemplate', (_, tplId) => executeWorkerRequest('/api/custom-templates/delete', 'POST', { template_id: tplId }));
 
 // Offline Licensing Handlers
 ipcMain.handle('license:getStatus', () => {

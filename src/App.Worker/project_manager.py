@@ -28,6 +28,12 @@ from models import (
     NormalizedClip
 )
 
+def get_default_projects_dir() -> str:
+    user_data = os.environ.get("CLIPXTON_USER_DATA")
+    if user_data and user_data.strip():
+        return os.path.join(os.path.abspath(user_data), "projects")
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects"))
+
 def get_default_db_path() -> str:
     """Returns writable database path in user data dir (packaged) or repo root (dev)."""
     user_data = os.environ.get("CLIPXTON_USER_DATA")
@@ -99,6 +105,17 @@ def init_database(db_path: Optional[str] = None):
     CREATE TABLE IF NOT EXISTS app_settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS templates (
+        template_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        template_json TEXT NOT NULL
     )
     """)
 
@@ -189,7 +206,7 @@ def save_project(
     conn.close()
 
     if save_manifest_file:
-        proj_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects"))
+        proj_dir = get_default_projects_dir()
         os.makedirs(proj_dir, exist_ok=True)
         manifest_file = os.path.join(proj_dir, f"{manifest.project_id}.clipx")
         temp_path = None
@@ -299,3 +316,84 @@ def relink_media(project_id: str, new_path: str, db_path: Optional[str] = None) 
 
     save_project(manifest, transcript, save_manifest_file=True, db_path=db_path)
     return manifest
+
+def save_custom_template(template_data: Dict[str, Any], db_path: Optional[str] = None) -> Dict[str, Any]:
+    """Saves or updates a custom styling/subtitle template in SQLite."""
+    init_database(db_path)
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+    template_id = str(template_data.get("template_id") or f"tpl_{int(time.time()*1000)}")
+    name = str(template_data.get("name") or "Custom Template")[:50]
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    template_data["template_id"] = template_id
+    template_data["name"] = name
+    if "created_at" not in template_data:
+        template_data["created_at"] = now
+    template_data["updated_at"] = now
+    payload_json = json.dumps(template_data)
+
+    cur.execute("""
+    INSERT INTO templates (template_id, name, version, created_at, updated_at, template_json)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(template_id) DO UPDATE SET
+        name=excluded.name,
+        updated_at=excluded.updated_at,
+        template_json=excluded.template_json
+    """, (template_id, name, "1.0", template_data["created_at"], now, payload_json))
+    conn.commit()
+    conn.close()
+    return template_data
+
+def list_custom_templates(db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Retrieves all persisted user templates."""
+    init_database(db_path)
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+    cur.execute("SELECT template_json FROM templates ORDER BY updated_at DESC")
+    rows = cur.fetchall()
+    conn.close()
+    result = []
+    for r in rows:
+        try:
+            result.append(json.loads(r["template_json"]))
+        except Exception:
+            pass
+    return result
+
+def delete_custom_template(template_id: str, db_path: Optional[str] = None) -> bool:
+    """Removes a custom template by its identifier."""
+    init_database(db_path)
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM templates WHERE template_id = ?", (template_id,))
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
+
+def delete_project(project_id: str, db_path: Optional[str] = None) -> bool:
+    """
+    Permanently deletes a project, its associated transcript, clips, and manifest file.
+    """
+    init_database(db_path)
+    conn = get_db_connection(db_path)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM clips WHERE project_id = ?", (project_id,))
+    cur.execute("DELETE FROM transcripts WHERE project_id = ?", (project_id,))
+    cur.execute("DELETE FROM projects WHERE project_id = ?", (project_id,))
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+
+    # Clean up project file (.clipx) if it exists on disk
+    try:
+        proj_dir = get_default_projects_dir()
+        manifest_file = os.path.join(proj_dir, f"{project_id}.clipx")
+        if os.path.exists(manifest_file):
+            os.remove(manifest_file)
+    except Exception:
+        pass
+
+    return deleted
+
+

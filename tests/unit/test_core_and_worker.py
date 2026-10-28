@@ -34,7 +34,8 @@ from project_manager import (
     save_project,
     load_project,
     list_projects,
-    relink_media
+    relink_media,
+    delete_project
 )
 from video_processor import (
     detect_hardware_acceleration,
@@ -216,6 +217,11 @@ def test_project_persistence(tmp_path):
     assert len(projects_list) == 1
     assert projects_list[0]["project_id"] == "proj_test_01"
     assert projects_list[0]["clip_count"] == 1
+
+    # Test delete_project removes project and associated clips
+    assert delete_project("proj_test_01", db_path=test_db) is True
+    assert len(list_projects(db_path=test_db)) == 0
+    assert delete_project("proj_test_01", db_path=test_db) is False
 
 def test_hardware_acceleration():
     hw = detect_hardware_acceleration()

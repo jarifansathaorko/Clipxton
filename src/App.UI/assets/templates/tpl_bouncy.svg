@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 260" width="180" height="260">
+  <defs>
+    <linearGradient id="bgBnc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#064e3b"/>
+      <stop offset="50%" stop-color="#047857"/>
+      <stop offset="100%" stop-color="#022c22"/>
+    </linearGradient>
+    <radialGradient id="glowBnc" cx="50%" cy="40%" r="50%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#064e3b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="180" height="260" rx="14" fill="url(#bgBnc)"/>
+  <circle cx="90" cy="100" r="65" fill="url(#glowBnc)"/>
+  <circle cx="90" cy="85" r="32" fill="#a7f3d0"/>
+  <path d="M45 175 Q90 120 135 175 Z" fill="#059669"/>
+  <rect x="22" y="194" width="136" height="28" rx="6" fill="#000000" opacity="0.85"/>
+  <text x="90" y="213" fill="#10D89A" font-family="Impact, Arial Black, sans-serif" font-weight="900" font-size="12" text-anchor="middle" letter-spacing="0.5">YOUR SUBTITLE HERE</text>
+</svg>
