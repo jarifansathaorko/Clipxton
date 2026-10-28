@@ -440,7 +440,15 @@ class UpdateManager {
 
       const dateMatch = yamlText.match(/^releaseDate:\s*['"]?([^'"\r\n]+)/m);
 
-      const artifactFilename = pathMatch ? pathMatch[1].trim() : `Clipxton-${remoteVersion}-Portable.exe`;
+      const isPortable = this.isPortableBuild();
+      let artifactFilename;
+      if (isPortable) {
+        const portableMatch = yamlText.match(/url:\s*(Clipxton-[^\r\n]+Portable\.exe)/i);
+        artifactFilename = portableMatch ? portableMatch[1].trim() : `Clipxton-${remoteVersion}-Portable.exe`;
+      } else {
+        const setupMatch = yamlText.match(/url:\s*(Clipxton-Setup-[^\r\n]+\.exe)/i) || (pathMatch ? pathMatch[1].trim() : null);
+        artifactFilename = setupMatch ? (typeof setupMatch === 'string' ? setupMatch : setupMatch[1].trim()) : `Clipxton-Setup-${remoteVersion}.exe`;
+      }
 
       const artifactSha512 = shaMatch ? shaMatch[1].trim() : null;
 

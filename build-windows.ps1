@@ -87,8 +87,8 @@ try {
         Write-Host '  Running unpacked directory build (electron-builder --dir)...' -ForegroundColor Gray
         & npm run pack
     } else {
-        Write-Host '  Building Optimized Portable Executable (electron-builder --win portable)...' -ForegroundColor Gray
-        & npm run dist:portable
+        Write-Host '  Building Standard Setup Installer & Blockmap (electron-builder --win nsis portable)...' -ForegroundColor Gray
+        & npm run dist
     }
     if ($LASTEXITCODE -ne 0) {
         throw "electron-builder failed with exit code $LASTEXITCODE"
@@ -112,8 +112,14 @@ if ($PackOnly) {
         $artifacts += Get-Item $unpackedExe
     }
 } else {
+    $setupExe = Join-Path $distDir "Clipxton-Setup-$appVersion.exe"
+    if (Test-Path $setupExe) { $artifacts += Get-Item $setupExe }
     $portableExe = Join-Path $distDir "Clipxton-$appVersion-Portable.exe"
     if (Test-Path $portableExe) { $artifacts += Get-Item $portableExe }
+    $blockmap = Join-Path $distDir "Clipxton-Setup-$appVersion.exe.blockmap"
+    if (Test-Path $blockmap) {
+        Write-Host "  Found differential blockmap: $blockmap" -ForegroundColor Gray
+    }
 
     $latestYml = Join-Path $distDir 'latest.yml'
     if (Test-Path $latestYml) {
