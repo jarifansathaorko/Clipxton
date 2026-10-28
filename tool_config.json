@@ -1,4 +1,5 @@
 {
   "ffmpeg_dir": "",
-  "whisper_models_dir": ""
+  "whisper_models_dir": "",
+  "utilities_dir": ""
 }

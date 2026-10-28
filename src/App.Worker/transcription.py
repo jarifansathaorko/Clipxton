@@ -77,7 +77,8 @@ def transcribe_audio_file_openvino(
     model_size: str = "base.en",
     device: str = "GPU",
     progress_callback: Optional[Callable[[float, str], None]] = None,
-    download_root: Optional[str] = None
+    download_root: Optional[str] = None,
+    language: Optional[str] = None
 ) -> TranscriptData:
     """
     Transcribes audio utilizing Intel Arc GPU through Intel OpenVINO GenAI.
@@ -208,7 +209,7 @@ def transcribe_audio_file_openvino(
 
     total_dur_ms = int(total_audio_sec * 1000)
     result = TranscriptData(
-        version="1.0.5",
+        version="1.1.0",
         language="en",
         duration_ms=total_dur_ms,
         model_used=f"openvino-arc-{model_size}",
@@ -260,7 +261,8 @@ def transcribe_audio_file(
     device: str = "auto",
     compute_type: str = "auto",
     progress_callback: Optional[Callable[[float, str], None]] = None,
-    download_root: Optional[str] = None
+    download_root: Optional[str] = None,
+    language: Optional[str] = None
 ) -> TranscriptData:
     """
     Transcribes the audio file using OpenVINO (Intel Arc GPU) or faster-whisper.
@@ -291,7 +293,8 @@ def transcribe_audio_file(
                 model_size=model_size,
                 device="GPU",
                 progress_callback=progress_callback,
-                download_root=download_root
+                download_root=download_root,
+                language=language
             )
         except Exception as ov_err:
             if progress_callback:
@@ -335,8 +338,12 @@ def transcribe_audio_file(
         if progress_callback:
             progress_callback(30.0, "Transcribing speech and aligning word timestamps...")
 
-        # Transcribe with word timestamps enabled (auto-detect language for multilingual models)
-        target_lang = "en" if model_size.endswith(".en") else None
+        # Determine target language: if explicit language is provided and not "auto", use it
+        target_lang = None
+        if language and str(language).strip() and str(language).strip().lower() != "auto":
+            target_lang = str(language).strip().lower()
+        elif model_size.endswith(".en"):
+            target_lang = "en" 
         segments_gen, info = model.transcribe(
             audio_path,
             beam_size=5,
@@ -405,7 +412,7 @@ def transcribe_audio_file(
         duration_ms = int(info.duration * 1000) if hasattr(info, "duration") and info.duration else (segments_list[-1].end_ms if segments_list else 0)
 
         result = TranscriptData(
-            version="1.0.5",
+            version="1.1.0",
             language=info.language if hasattr(info, "language") else "en",
             duration_ms=duration_ms,
             model_used=f"faster-whisper-{model_size}",

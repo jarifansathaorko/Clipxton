@@ -66,7 +66,8 @@ from project_manager import (
     save_project,
     load_project,
     list_projects,
-    relink_media
+    relink_media,
+    delete_project
 )
 from tool_manager import (
     get_all_tools_status,
@@ -192,7 +193,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "status": "ok",
                 "service": "AI Clipper Worker",
-                "version": "1.0.5",
+                "version": "1.1.0",
                 "ffmpeg_available": bool(ffmpeg_path and os.path.exists(ffmpeg_path)),
                 "ffmpeg_path": ffmpeg_path or "",
                 "hardware_acceleration": hw
@@ -208,6 +209,14 @@ class WorkerHandler(BaseHTTPRequestHandler):
         elif path == "/api/templates":
             templates = load_prompt_templates()
             self._send_json(templates)
+
+        elif path == "/api/custom-templates/list":
+            try:
+                from project_manager import list_custom_templates
+                custom_tpls = list_custom_templates()
+                self._send_json({"templates": custom_tpls, "success": True})
+            except Exception as e:
+                self._send_error(str(e), 500, "ERR_TPL_LIST")
 
         elif path == "/api/caption-presets":
             from ai_service import get_core_resource_path
@@ -250,8 +259,13 @@ class WorkerHandler(BaseHTTPRequestHandler):
         elif path == "/api/gpu/intel-arc-status":
             try:
                 arc_gpu = detect_intel_arc_gpu()
-                model_status = check_openvino_whisper_status("base.en")
-                self._send_json({"gpu": arc_gpu, "model": model_status, "success": True})
+                from tool_manager import OPENVINO_MODELS_CATALOG
+                ov_models = [check_openvino_whisper_status(m["id"]) for m in OPENVINO_MODELS_CATALOG]
+                installed_models = [m for m in ov_models if m.get("installed")]
+                any_installed = len(installed_models) > 0
+                model_status = installed_models[0] if installed_models else (ov_models[0] if ov_models else check_openvino_whisper_status("base"))
+                model_status["installed"] = any_installed
+                self._send_json({"gpu": arc_gpu, "model": model_status, "models": ov_models, "success": True})
             except Exception as e:
                 self._send_error(str(e), 500, "ERR_ARC_STATUS")
 
@@ -278,9 +292,10 @@ class WorkerHandler(BaseHTTPRequestHandler):
 
             elif path == "/api/transcribe":
                 video_path = body.get("video_path")
-                model_size = body.get("model_size", "base.en")
+                model_size = body.get("model_size", "base")
                 device = body.get("device", "auto")
                 compute_type = body.get("compute_type", "auto")
+                language = body.get("language")
 
                 if not video_path or not isinstance(video_path, str) or not video_path.strip():
                     return self._send_error("video_path is required and must be a valid path string", 400, "ERR_INP_MISSING")
@@ -311,7 +326,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
                         model_size=model_size,
                         device=device,
                         compute_type=compute_type,
-                        progress_callback=on_transcribe_progress
+                        progress_callback=on_transcribe_progress,
+                        language=language
                     )
                     with _task_lock:
                         _worker_tasks["transcription"]["status"] = "completed"
@@ -500,6 +516,27 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     "success": True
                 })
 
+            elif path == "/api/projects/delete":
+                project_id = body.get("project_id")
+                if not project_id:
+                    return self._send_error("project_id is required", 400, "ERR_INP_MISSING")
+
+                success = delete_project(project_id)
+                self._send_json({"project_id": project_id, "success": success})
+
+            elif path == "/api/custom-templates/save":
+                from project_manager import save_custom_template
+                saved = save_custom_template(body)
+                self._send_json({"template": saved, "success": True})
+
+            elif path == "/api/custom-templates/delete":
+                from project_manager import delete_custom_template
+                tpl_id = body.get("template_id")
+                if not tpl_id:
+                    return self._send_error("template_id is required", 400, "ERR_INP_MISSING")
+                success = delete_custom_template(tpl_id)
+                self._send_json({"success": success})
+
             elif path == "/api/projects/relink":
                 project_id = body.get("project_id")
                 new_path = body.get("new_media_path")
@@ -511,14 +548,15 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 self._send_json({"manifest": manifest.model_dump(), "success": True})
 
             elif path == "/api/tools/set-paths":
+                utilities_dir = body.get("utilities_dir")
                 ffmpeg_dir = body.get("ffmpeg_dir")
                 whisper_models_dir = body.get("whisper_models_dir")
-                save_tool_config(ffmpeg_dir=ffmpeg_dir, whisper_models_dir=whisper_models_dir)
+                save_tool_config(ffmpeg_dir=ffmpeg_dir, whisper_models_dir=whisper_models_dir, utilities_dir=utilities_dir)
                 status = get_all_tools_status()
                 self._send_json({"tools": status, "success": True})
 
             elif path == "/api/tools/download-model":
-                model_id = body.get("model_id", "base.en")
+                model_id = body.get("model_id", "base")
                 storage_dir = body.get("storage_dir")
                 use_openvino = body.get("use_openvino", False)
 
@@ -533,7 +571,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 self._send_json({"status": "started", "model_id": model_id, "success": True})
 
             elif path == "/api/tools/download-openvino-model":
-                model_id = body.get("model_id", "base.en")
+                model_id = body.get("model_id", "base")
                 storage_dir = body.get("storage_dir")
 
                 def run_ov_dl():
@@ -560,7 +598,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 self._send_json({"status": "started", "target_dir": target_dir, "success": True})
 
             elif path == "/api/tools/easy-setup":
-                model_size = body.get("model_size", "base.en")
+                model_size = body.get("model_size", "base")
                 ffmpeg_dir = body.get("ffmpeg_dir")
                 whisper_models_dir = body.get("whisper_models_dir")
 

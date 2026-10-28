@@ -141,7 +141,8 @@ def test_api_tools_status_and_paths(server_port):
     assert "ffmpeg" in data["tools"]
     assert "whisper" in data["tools"]
     assert "models" in data["tools"]["whisper"]
-    assert len(data["tools"]["whisper"]["models"]) >= 4
+    assert len(data["tools"]["whisper"]["models"]) == 2
+    assert "utilities" in data["tools"]
 
     # Test POST /api/tools/set-paths
     post_data, post_status = http_post(server_port, "/api/tools/set-paths", {
@@ -208,4 +209,45 @@ def test_api_cancellation_endpoints(server_port):
     exp_data, s_exp = http_get(server_port, "/api/export/status")
     assert s_exp == 200
     assert exp_data["status"] == "cancelled"
+
+def test_api_projects_delete(server_port):
+    manifest_payload = {
+        "manifest": {
+            "project_id": "api_del_proj_99",
+            "name": "To Be Deleted",
+            "source_media": {
+                "file_path": "C:/dummy.mp4",
+                "file_name": "dummy.mp4",
+                "file_size_bytes": 1000,
+                "duration_ms": 60000,
+                "width": 1920,
+                "height": 1080,
+                "fps": 30.0,
+                "video_codec": "h264",
+                "audio_codec": "aac",
+                "audio_channels": 2
+            },
+            "clips": []
+        }
+    }
+    save_res, s_save = http_post(server_port, "/api/projects/save", manifest_payload)
+    assert s_save == 200
+    assert save_res["success"] is True
+
+    plist, s_list = http_get(server_port, "/api/projects/list")
+    assert s_list == 200
+    assert any(p["project_id"] == "api_del_proj_99" for p in plist["projects"])
+
+    del_res, s_del = http_post(server_port, "/api/projects/delete", {"project_id": "api_del_proj_99"})
+    assert s_del == 200
+    assert del_res["success"] is True
+
+    plist2, _ = http_get(server_port, "/api/projects/list")
+    assert not any(p["project_id"] == "api_del_proj_99" for p in plist2["projects"])
+
+    try:
+        http_post(server_port, "/api/projects/delete", {})
+        assert False, "Should have raised HTTPError"
+    except HTTPError as e:
+        assert e.code == 400
 

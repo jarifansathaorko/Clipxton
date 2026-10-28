@@ -29,7 +29,7 @@ class TranscriptSegment(BaseModel):
     words: List[WordItem] = Field(default_factory=list)
 
 class TranscriptData(BaseModel):
-    version: str = "1.0.5"
+    version: str = "1.1.0"
     language: str = "en"
     duration_ms: int = Field(ge=0)
     model_used: str = "faster-whisper-base.en"
@@ -71,6 +71,8 @@ class NormalizedClip(BaseModel):
     on_screen_text_pos_x_percent: Optional[float] = 0.5 # 0.0 to 1.0 (horizontal center)
     on_screen_text_pos_y_percent: Optional[float] = 0.18 # 0.0 to 1.0 (vertical center, top of frame)
     on_screen_text_font_size: Optional[int] = 24 # Font size in preview px
+    on_screen_text_font_family: Optional[str] = None
+    on_screen_text_color: Optional[str] = None
     on_screen_text_width_percent: Optional[float] = 0.82 # Box width as percentage of canvas width (0.2 to 0.94)
 
 class MediaMetadata(BaseModel):
@@ -102,6 +104,11 @@ class SubtitleConfig(BaseModel):
     karaoke_effect: bool = True
     pos_x_percent: Optional[float] = None # 0.0 to 1.0 (horizontal center)
     pos_y_percent: Optional[float] = None # 0.0 to 1.0 (vertical center)
+    title_font_family: Optional[str] = "Arial"
+    title_font_size: Optional[int] = 24
+    title_color: Optional[str] = "#FFFFFF"
+    title_pos_x_percent: Optional[float] = 0.5
+    title_pos_y_percent: Optional[float] = 0.18
 
 class ProjectSettings(BaseModel):
     aspect_ratio: str = "9:16"  # "9:16", "16:9", "1:1"
@@ -118,7 +125,7 @@ class ProjectSettings(BaseModel):
     output_directory: Optional[str] = None
 
 class ProjectManifest(BaseModel):
-    version: str = "1.0.5"
+    version: str = "1.1.0"
     project_id: str
     name: str
     created_at: str = Field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))

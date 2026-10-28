@@ -237,203 +237,784 @@
         <!-- ==================== VIEW 2: CLIP GENERATOR ==================== -->
         <section class="view-panel" id="view-generator">
           
-          <!-- Generator Subview A: Steps 1 & 2 (3-Column Deck) -->
-          <div class="generator-setup-deck" id="deck-steps-1-and-2">
+          <!-- Generator Subview A: Redesigned 2-Column Configuration Screen (Screenshots 1 & 2) -->
+          <div class="gen-redesign-container" id="deck-steps-1-and-2">
             
-            <!-- Column 1: Video & Transcript -->
-            <div class="generator-col" id="col-video-transcript">
-              <div class="gen-card-header">
-                <h3>1. Video & Transcript</h3>
-              </div>
-
-              <!-- Video Thumbnail & Meta Card -->
-              <div class="gen-video-card">
-                <div class="gen-video-thumb-container">
-                  <div class="gen-video-thumb-placeholder" id="gen-thumb-box">
+            <!-- Left Column: Source Video & Configuration Sections 1-4 -->
+            <div class="gen-main-column">
+              
+              <!-- Source Video Header Card -->
+              <div class="source-video-header-card">
+                <div class="source-video-left">
+                  <div class="source-video-thumb-mini" id="gen-thumb-box">
                     <video id="thumb-preview-player" preload="metadata" muted></video>
                     <span class="gen-duration-pill" id="gen-video-duration-pill">00:00</span>
                   </div>
-                </div>
-                <div class="gen-video-info">
-                  <strong class="gen-video-title" id="gen-video-title">No video loaded</strong>
-                  <span class="gen-video-specs" id="gen-video-specs">0.0 GB • 00:00 • 1920x1080</span>
-                  <div style="margin-top: 6px;">
-                    <button class="btn btn-sm btn-outline" id="btn-gen-replace-video">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polyline points="23 4 23 10 17 10"></polyline>
-                        <polyline points="1 20 1 14 7 14"></polyline>
-                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-                      </svg>
-                      <span>Replace Video</span>
-                    </button>
+                  <div class="source-video-info-block">
+                    <strong class="source-video-name" id="gen-video-title">No video loaded</strong>
+                    <div class="source-video-meta-tags">
+                      <span id="gen-video-specs">0.0 GB • 00:00 • 1920x1080</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-
-              <!-- Transcript Section -->
-              <div class="gen-section-box">
-                <div class="gen-section-header">
-                  <span class="gen-section-title">Transcript</span>
-                  <div class="gen-transcript-header-actions" style="display: flex; gap: 8px; align-items: center;">
-                    <button class="btn btn-sm btn-primary" id="btn-start-transcription" title="Start speech transcription">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                      </svg>
-                      <span>Start Transcription</span>
-                    </button>
-                    <button class="btn-link" id="btn-retranscribe" title="Retranscribe speech" style="display: none;">Retranscribe</button>
-                  </div>
-                </div>
-                <div class="gen-transcript-preview" id="gen-transcript-box">
-                  <div class="transcript-placeholder-container" id="transcript-placeholder-container">
-                    <p class="transcript-placeholder-text">Audio transcription with timestamps will appear here once started.</p>
-                    <button class="btn btn-primary" id="btn-start-transcribe-big" style="margin-top: 10px;">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                      </svg>
-                      <span>Start Transcription</span>
-                    </button>
-                  </div>
-                </div>
-                <div class="gen-transcript-status-bar" id="gen-transcript-status-bar">
-                  <span class="status-indicator-dot" id="transcript-status-dot"></span>
-                  <span id="gen-transcript-status-text">Video ready • Click "Start Transcription" to begin</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Column 2: AI Provider & Request -->
-            <div class="generator-col" id="col-ai-provider">
-              <div class="gen-card-header">
-                <h3>2. AI Provider & Request</h3>
-              </div>
-
-              <!-- AI Provider Buttons -->
-              <div class="ai-provider-pill-group">
-                <button class="ai-provider-btn active" id="btn-provider-chatgpt" data-provider="chatgpt">
-                  <span class="provider-icon">⚡</span>
-                  <span>ChatGPT</span>
-                </button>
-                <button class="ai-provider-btn" id="btn-provider-claude" data-provider="claude">
-                  <span class="provider-icon">✦</span>
-                  <span>Claude</span>
-                </button>
-                <button class="ai-provider-btn" id="btn-provider-gemini" data-provider="gemini">
-                  <span class="provider-icon">💎</span>
-                  <span>Gemini</span>
-                </button>
-              </div>
-
-              <!-- Style / Genre Selector -->
-              <div class="setting-item" style="margin-top: 4px;">
-                <label class="form-label-sm">Style / Genre:</label>
-                <select id="genre-select" class="select-custom" style="width: 100%;">
-                  <option value="general">Viral Highlights</option>
-                  <option value="comedy">Comedy & Humor</option>
-                  <option value="inspiring">Motivational</option>
-                  <option value="tutorial">How-To & Tips</option>
-                  <option value="podcast">Podcast Interview</option>
-                  <option value="serious">News & Analysis</option>
-                </select>
-              </div>
-
-              <!-- Custom Style / Editorial Focus Input -->
-              <div class="setting-item" style="margin-top: 6px;">
-                <label class="form-label-sm" for="custom-genre-input">Custom Style / Genre Focus (Optional):</label>
-                <input type="text" id="custom-genre-input" class="app-input" style="width: 100%; font-size: 12px; padding: 7px 10px;" placeholder="e.g. Punchy fast-paced hooks, deep tech analysis...">
-              </div>
-
-              <!-- Quick Clip Target & Duration (Directly Configurable Without Going to Settings) -->
-              <div class="deck-clips-duration-grid" id="deck-clips-duration-grid" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 6px;">
-                <div>
-                  <label class="form-label-sm" for="deck-clip-count">Clips:</label>
-                  <input type="number" id="deck-clip-count" class="app-input" min="1" max="50" value="1" style="width: 100%; font-size: 12px; padding: 6px 8px;" title="Target number of clips to extract">
-                </div>
-                <div>
-                  <label class="form-label-sm" for="deck-min-dur">Min (sec):</label>
-                  <input type="number" id="deck-min-dur" class="app-input" min="5" max="600" value="15" style="width: 100%; font-size: 12px; padding: 6px 8px;" title="Minimum clip duration in seconds">
-                </div>
-                <div>
-                  <label class="form-label-sm" for="deck-max-dur">Max (sec):</label>
-                  <input type="number" id="deck-max-dur" class="app-input" min="10" max="600" value="60" style="width: 100%; font-size: 12px; padding: 6px 8px;" title="Maximum clip duration in seconds">
+                <div class="source-video-actions">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-gen-replace-video">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="23 4 23 10 17 10"></polyline>
+                      <polyline points="1 20 1 14 7 14"></polyline>
+                      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                    </svg>
+                    <span>Replace Video</span>
+                  </button>
+                  <button type="button" class="btn btn-sm btn-icon" id="btn-gen-video-menu" title="Video options">⋮</button>
                 </div>
               </div>
 
-              <!-- Zero Cost Info Callout -->
-              <div class="zero-cost-banner" id="zero-cost-banner">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="12" y1="16" x2="12" y2="12"></line>
-                  <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                </svg>
-                <span>Using your own account. $0 token fees.</span>
-              </div>
-
-              <!-- Prompt Preview Box -->
-              <div class="gen-section-box" style="flex: 1;">
-                <div class="gen-section-header">
-                  <span class="gen-section-title">Request Prompt</span>
-                  <div id="packet-chunk-controls" style="display: none; align-items: center; gap: 4px;">
-                    <span id="chunk-info-label" style="font-size: 11px; color: var(--accent);">Part 1 of 1</span>
-                    <button class="btn btn-xs" id="btn-prev-chunk">◀</button>
-                    <button class="btn btn-xs" id="btn-next-chunk">▶</button>
-                  </div>
-                </div>
-                <div class="packet-preview-box" id="packet-preview-box">
-                  Request packet will automatically generate from your video transcript...
-                </div>
-              </div>
-
-              <!-- Action Buttons -->
-              <div class="gen-col-actions">
-                <button class="btn btn-primary" id="btn-copy-packet">
+              <!-- 1. AI Model & Analysis Section -->
+              <div class="gen-card-section">
+                <div class="gen-section-header-title">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
                   </svg>
-                  <span>Copy to Clipboard</span>
-                </button>
-                <div class="provider-open-buttons">
-                  <button class="btn btn-sm btn-outline" id="btn-open-chatgpt" title="Open ChatGPT in browser">Open ChatGPT ↗</button>
+                  <span>1. AI Model & Analysis</span>
+                  <span class="gen-info-icon" title="Choose between everyday speed (Model V1) and enhanced multilingual transcription (Model V2)">ⓘ</span>
+                </div>
+
+                <div class="ai-model-cards-row">
+                  <!-- Model V1 Card (Standard) -->
+                  <div class="ai-model-card selected" id="card-model-v1" data-model="v1">
+                    <div class="ai-model-card-top">
+                      <div class="ai-model-badge-wrap">
+                        <span class="model-pill-badge">V1</span>
+                        <strong class="model-title-text">Model v1</strong>
+                      </div>
+                      <div class="model-select-checkmark" id="model-v1-check"></div>
+                    </div>
+                    <p class="ai-model-desc-text">Faster processing. A great choice for everyday videos.</p>
+                  </div>
+
+                  <!-- Model V2 Card (Enhanced) -->
+                  <div class="ai-model-card" id="card-model-v2" data-model="v2">
+                    <div class="ai-model-card-top">
+                      <div class="ai-model-badge-wrap">
+                        <span class="model-pill-badge">V2</span>
+                        <strong class="model-title-text">Model v2</strong>
+                        <span class="model-diamond-badge" title="Enhanced Flagship Quality">💎</span>
+                      </div>
+                      <div class="model-select-checkmark" id="model-v2-check"></div>
+                    </div>
+                    <p class="ai-model-desc-text">More detailed transcription with multilingual support.</p>
+                  </div>
+                </div>
+
+                <!-- Sub-row: Language & Auto-detect -->
+                <div class="model-sub-controls-row">
+                  <div class="language-dropdown-wrap" id="language-select-box">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <line x1="2" y1="12" x2="22" y2="12"></line>
+                      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                    </svg>
+                                        <select id="model-language-select" title="Spoken Language">
+                      <option value="auto" selected>🌐 Auto detect language (Recommended)</option>
+                      <optgroup label="Popular Languages">
+                        <option value="en">English</option>
+                        <option value="es">Spanish (Español)</option>
+                        <option value="fr">French (Français)</option>
+                        <option value="de">German (Deutsch)</option>
+                        <option value="it">Italian (Italiano)</option>
+                        <option value="pt">Portuguese (Português)</option>
+                        <option value="nl">Dutch (Nederlands)</option>
+                        <option value="ja">Japanese (日本語)</option>
+                        <option value="ko">Korean (한국어)</option>
+                        <option value="zh">Chinese (中文 - Mandarin)</option>
+                        <option value="yue">Cantonese (粵語)</option>
+                        <option value="hi">Hindi (हिन्दी)</option>
+                        <option value="ar">Arabic (العربية)</option>
+                        <option value="ru">Russian (Русский)</option>
+                        <option value="tr">Turkish (Türkçe)</option>
+                        <option value="pl">Polish (Polski)</option>
+                        <option value="id">Indonesian (Bahasa Indonesia)</option>
+                        <option value="vi">Vietnamese (Tiếng Việt)</option>
+                        <option value="bn">Bengali (বাংলা)</option>
+                        <option value="uk">Ukrainian (Українська)</option>
+                      </optgroup>
+                      <optgroup label="All Supported Languages (A–Z)">
+                        <option value="af">Afrikaans</option>
+                        <option value="sq">Albanian (Shqip)</option>
+                        <option value="am">Amharic (አማርኛ)</option>
+                        <option value="ar">Arabic (العربية)</option>
+                        <option value="hy">Armenian (Հայերեն)</option>
+                        <option value="as">Assamese (অসমীয়া)</option>
+                        <option value="az">Azerbaijani (Azərbaycan)</option>
+                        <option value="ba">Bashkir</option>
+                        <option value="eu">Basque (Euskara)</option>
+                        <option value="be">Belarusian (Беларуская)</option>
+                        <option value="bn">Bengali (বাংলা)</option>
+                        <option value="bs">Bosnian (Bosanski)</option>
+                        <option value="br">Breton</option>
+                        <option value="bg">Bulgarian (Български)</option>
+                        <option value="my">Burmese (မြန်မာ)</option>
+                        <option value="yue">Cantonese (粵語)</option>
+                        <option value="ca">Catalan (Català)</option>
+                        <option value="zh">Chinese (中文)</option>
+                        <option value="hr">Croatian (Hrvatski)</option>
+                        <option value="cs">Czech (Čeština)</option>
+                        <option value="da">Danish (Dansk)</option>
+                        <option value="nl">Dutch (Nederlands)</option>
+                        <option value="en">English</option>
+                        <option value="et">Estonian (Eesti)</option>
+                        <option value="fo">Faroese</option>
+                        <option value="fi">Finnish (Suomi)</option>
+                        <option value="fr">French (Français)</option>
+                        <option value="gl">Galician (Galego)</option>
+                        <option value="ka">Georgian (ქართული)</option>
+                        <option value="de">German (Deutsch)</option>
+                        <option value="el">Greek (Ελληνικά)</option>
+                        <option value="gu">Gujarati (ગુજરાતી)</option>
+                        <option value="ht">Haitian Creole (Kreyòl)</option>
+                        <option value="ha">Hausa</option>
+                        <option value="haw">Hawaiian (ʻŌlelo)</option>
+                        <option value="he">Hebrew (עברית)</option>
+                        <option value="hi">Hindi (हिन्दी)</option>
+                        <option value="hu">Hungarian (Magyar)</option>
+                        <option value="is">Icelandic (Íslenska)</option>
+                        <option value="id">Indonesian (Bahasa Indonesia)</option>
+                        <option value="ia">Interlingua</option>
+                        <option value="it">Italian (Italiano)</option>
+                        <option value="ja">Japanese (日本語)</option>
+                        <option value="jw">Javanese</option>
+                        <option value="kn">Kannada (ಕನ್ನಡ)</option>
+                        <option value="kk">Kazakh (Қазақша)</option>
+                        <option value="km">Khmer (ខ្មែរ)</option>
+                        <option value="ko">Korean (한국어)</option>
+                        <option value="lo">Lao (ລາວ)</option>
+                        <option value="la">Latin (Latina)</option>
+                        <option value="lv">Latvian (Latviešu)</option>
+                        <option value="ln">Lingala</option>
+                        <option value="lt">Lithuanian (Lietuvių)</option>
+                        <option value="lb">Luxembourgish (Lëtzebuergesch)</option>
+                        <option value="mk">Macedonian (Македонски)</option>
+                        <option value="mg">Malagasy</option>
+                        <option value="ms">Malay (Bahasa Melayu)</option>
+                        <option value="ml">Malayalam (മലയാളം)</option>
+                        <option value="mt">Maltese (Malti)</option>
+                        <option value="mi">Maori (Te Reo)</option>
+                        <option value="mr">Marathi (मराठी)</option>
+                        <option value="mn">Mongolian (Монгол)</option>
+                        <option value="ne">Nepali (नेपाली)</option>
+                        <option value="no">Norwegian (Norsk)</option>
+                        <option value="nn">Nynorsk (Norsk nynorsk)</option>
+                        <option value="oc">Occitan</option>
+                        <option value="ps">Pashto (پښتو)</option>
+                        <option value="fa">Persian (فارسی)</option>
+                        <option value="pl">Polish (Polski)</option>
+                        <option value="pt">Portuguese (Português)</option>
+                        <option value="pa">Punjabi (ਪੰਜਾਬੀ)</option>
+                        <option value="ro">Romanian (Română)</option>
+                        <option value="ru">Russian (Русский)</option>
+                        <option value="sa">Sanskrit (संस्कृतम्)</option>
+                        <option value="sr">Serbian (Српски)</option>
+                        <option value="sn">Shona</option>
+                        <option value="sd">Sindhi (سنڌي)</option>
+                        <option value="si">Sinhala (සිංහල)</option>
+                        <option value="sk">Slovak (Slovenčina)</option>
+                        <option value="sl">Slovenian (Slovenščina)</option>
+                        <option value="so">Somali (Soomaali)</option>
+                        <option value="es">Spanish (Español)</option>
+                        <option value="su">Sundanese</option>
+                        <option value="sw">Swahili (Kiswahili)</option>
+                        <option value="sv">Swedish (Svenska)</option>
+                        <option value="tl">Tagalog (Filipino)</option>
+                        <option value="tg">Tajik (Тоҷикӣ)</option>
+                        <option value="ta">Tamil (தமிழ்)</option>
+                        <option value="tt">Tatar</option>
+                        <option value="te">Telugu (తెలుగు)</option>
+                        <option value="th">Thai (ไทย)</option>
+                        <option value="bo">Tibetan (བོད་སྐད)</option>
+                        <option value="tr">Turkish (Türkçe)</option>
+                        <option value="tk">Turkmen</option>
+                        <option value="uk">Ukrainian (Українська)</option>
+                        <option value="ur">Urdu (اردو)</option>
+                        <option value="uz">Uzbek (Oʻzbekcha)</option>
+                        <option value="vi">Vietnamese (Tiếng Việt)</option>
+                        <option value="cy">Welsh (Cymraeg)</option>
+                        <option value="yi">Yiddish (ייִדיש)</option>
+                        <option value="yo">Yoruba (Èdè Yorùbá)</option>
+                      </optgroup>
+                    </select>
+                  </div>
+
+                  <div class="auto-clips-toggle-wrap">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#00D9FF" stroke-width="2">
+                      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>
+                    </svg>
+                    <span>Get AI clips automatically</span>
+                    <label class="switch">
+                      <input type="checkbox" id="toggle-auto-clips" checked>
+                      <span class="slider round"></span>
+                    </label>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- 2. Clip Length & Format Section -->
+              <div class="gen-card-section">
+                <div class="gen-section-header-title">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+                    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+                    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+                  </svg>
+                  <span>2. Clip Length & Format</span>
+                </div>
+
+                <div class="clip-format-row-grid">
+                  <!-- Target Clip Length -->
+                  <div class="clip-format-item">
+                    <label for="clip-target-length-select">Target clip length</label>
+                    <select id="clip-target-length-select" class="clip-select-control">
+                      <option value="under_30">&lt; 30 seconds</option>
+                      <option value="30_60" selected>30 – 60 seconds</option>
+                      <option value="60_90">60 – 90 seconds</option>
+                      <option value="custom">Custom Range</option>
+                    </select>
+                  </div>
+
+                  <!-- Number of clips -->
+                  <div class="clip-format-item">
+                    <label for="deck-clip-count">Number of clips</label>
+                    <div class="stepper-input-wrap">
+                      <input type="number" id="deck-clip-count" min="1" max="50" value="5">
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Custom Range Inputs (Dynamically displayed when Target clip length is 'Custom Range') -->
+                <div class="custom-duration-row" id="custom-duration-row" style="display: none;">
+                  <div class="clip-format-item">
+                    <label for="deck-min-dur">Min Duration (seconds)</label>
+                    <div class="stepper-input-wrap">
+                      <input type="number" id="deck-min-dur" min="5" max="300" value="15" placeholder="e.g. 15">
+                      <span class="dur-unit-badge">sec</span>
+                    </div>
+                  </div>
+                  <div class="clip-format-item">
+                    <label for="deck-max-dur">Max Duration (seconds)</label>
+                    <div class="stepper-input-wrap">
+                      <input type="number" id="deck-max-dur" min="10" max="600" value="60" placeholder="e.g. 60">
+                      <span class="dur-unit-badge">sec</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Preserved inputs for contract tests -->
+                <div style="display: none;">
+                  <select id="clip-aspect-select" class="clip-select-control">
+                    <option value="9:16" selected>📱 9:16 (YouTube Shorts, TikTok, Reels)</option>
+                    <option value="16:9">💻 16:9 (Landscape standard)</option>
+                    <option value="1:1">⬛ 1:1 (Square social feed)</option>
+                    <option value="source">🎞 Original (Match source)</option>
+                  </select>
                 </div>
               </div>
+
+              <!-- 3. Preserved Template & Style Section (Hidden on Step 1 per Clean Deck layout) -->
+              <div id="deck-templates-section-preserved" style="display: none;">
+                <div class="template-pill-tabs">
+                  <button type="button" class="template-pill-tab active" id="tab-tpl-featured" data-tpl-tab="featured">Featured</button>
+                  <button type="button" class="template-pill-tab" id="tab-tpl-my-templates" data-tpl-tab="my-templates">My template</button>
+                </div>
+
+                <div class="template-carousel-container" id="tpl-featured-container">
+                  <button type="button" class="carousel-nav-btn" id="btn-tpl-carousel-prev" title="Scroll left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg></button>
+                  <div class="template-cards-track" id="tpl-featured-track">
+                    <div class="template-card-item selected" data-template-id="tpl_default">
+                      <div class="tpl-check-badge">✓</div>
+                      <img src="assets/templates/tpl_default.svg" alt="Default" class="template-card-thumb-bg">
+                      <span class="template-card-subtitle-overlay">YOUR SUBTITLE HERE</span>
+                      <div class="template-card-label-bar">Default</div>
+                    </div>
+                    <div class="template-card-item" data-template-id="tpl_modern">
+                      <div class="tpl-check-badge">✓</div>
+                      <img src="assets/templates/tpl_modern.svg" alt="Modern" class="template-card-thumb-bg">
+                      <span class="template-card-subtitle-overlay" style="color:#ffffff;">Your subtitle here</span>
+                      <div class="template-card-label-bar">Modern</div>
+                    </div>
+                    <div class="template-card-item" data-template-id="tpl_bouncy">
+                      <div class="tpl-check-badge">✓</div>
+                      <img src="assets/templates/tpl_bouncy.svg" alt="Bouncy" class="template-card-thumb-bg">
+                      <span class="template-card-subtitle-overlay" style="color:#10D89A;">YOUR SUBTITLE HERE</span>
+                      <div class="template-card-label-bar">Bouncy</div>
+                    </div>
+                    <div class="template-card-item" data-template-id="tpl_mrbeast">
+                      <div class="tpl-check-badge">✓</div>
+                      <img src="assets/templates/tpl_mrbeast.svg" alt="Mr. Beast" class="template-card-thumb-bg">
+                      <span class="template-card-subtitle-overlay" style="color:#FFDE00;">YOUR SUBTITLE HERE</span>
+                      <div class="template-card-label-bar">Mr. Beast</div>
+                    </div>
+                    <div class="template-card-item" data-template-id="tpl_business">
+                      <div class="tpl-check-badge">✓</div>
+                      <img src="assets/templates/tpl_business.svg" alt="Business" class="template-card-thumb-bg">
+                      <span class="template-card-subtitle-overlay" style="color:#F8FAFC;">YOUR SUBTITLE HERE</span>
+                      <div class="template-card-label-bar">Business</div>
+                    </div>
+                    <div class="template-card-item" data-template-id="tpl_anime">
+                      <div class="tpl-check-badge">✓</div>
+                      <img src="assets/templates/tpl_anime.svg" alt="Anime" class="template-card-thumb-bg">
+                      <span class="template-card-subtitle-overlay" style="color:#00D9FF;">YOUR SUBTITLE HERE</span>
+                      <div class="template-card-label-bar">Anime</div>
+                    </div>
+                  </div>
+                  <button type="button" class="carousel-nav-btn" id="btn-tpl-carousel-next" title="Scroll right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
+                </div>
+
+                <div class="my-template-empty-state" id="tpl-my-templates-container" style="display: none;">
+                  <div class="template-cards-track" id="tpl-saved-cards-track">
+                    <div class="create-new-template-box" id="btn-create-template-empty" title="Create a new custom styling template">
+                      <span class="plus-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span>
+                      <span style="font-size: 12px; font-weight: 600;">Create new</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Expanded & Beautified Manual AI Handoff & Free ChatGPT Mode Drawer -->
+              <div class="gen-card-section manual-handoff-section" id="manual-handoff-drawer" style="display: none;">
+                <div class="manual-handoff-header">
+                  <div class="gen-section-header-title">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#00D9FF" stroke-width="2">
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                      <path d="M8 10h.01M12 10h.01M16 10h.01"></path>
+                    </svg>
+                    <span class="manual-title">Manual AI Handoff & Free Web AI Mode</span>
+                  </div>
+                  <p class="manual-subtitle">Use free Web AI (ChatGPT, Claude, or Gemini) to find viral moments with zero API costs and 100% privacy.</p>
+                </div>
+
+                <!-- Step 1: Transcribe Audio -->
+                <div class="manual-step-card">
+                  <div class="manual-step-title">
+                    <span class="step-num-badge">1</span>
+                    <strong>Transcribe Video Audio</strong>
+                  </div>
+                  <div class="manual-step-content-row">
+                    <button type="button" class="btn btn-primary manual-action-btn" id="btn-start-transcription">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                      </svg>
+                      <span>Start Transcription</span>
+                    </button>
+                    <button type="button" class="btn-link" id="btn-retranscribe" style="display: none;">Retranscribe</button>
+                    <div id="gen-transcript-status-bar" class="manual-status-badge">
+                      <span class="status-indicator-dot" id="transcript-status-dot"></span>
+                      <span id="gen-transcript-status-text">Audio ready • Click "Start Transcription" to begin</span>
+                    </div>
+                  </div>
+                  <div id="gen-transcript-box" style="display: none;">
+                    <button class="btn btn-primary" id="btn-start-transcribe-big" style="display: none;">Start Transcription</button>
+                  </div>
+                </div>
+
+                <!-- Step 2: Request Prompt Packet & Web AI Launch -->
+                <div class="manual-step-card">
+                  <div class="manual-step-title">
+                    <span class="step-num-badge">2</span>
+                    <strong>Review Prompt & Open AI Provider</strong>
+                  </div>
+
+                  <div class="manual-providers-row">
+                    <span class="providers-label">Target Provider:</span>
+                    <button type="button" class="provider-pill-btn active" id="btn-provider-chatgpt">
+                      <span>ChatGPT ↗</span>
+                    </button>
+                    <button type="button" class="provider-pill-btn" id="btn-provider-claude">
+                      <span>Claude ↗</span>
+                    </button>
+                    <button type="button" class="provider-pill-btn" id="btn-provider-gemini">
+                      <span>Gemini ↗</span>
+                    </button>
+                    <select id="genre-select" style="display: none;"><option value="general">General</option></select>
+                    <input type="text" id="custom-genre-input" style="display: none;" value="">
+                  </div>
+
+                  <div class="manual-prompt-box-wrap">
+                    <div class="prompt-box-header">
+                      <span class="prompt-box-tag">REQUEST PROMPT PACKET</span>
+                      <span class="prompt-box-hint">Auto-includes full timestamped transcript</span>
+                    </div>
+                    <div id="packet-preview-box" class="manual-prompt-textarea">Prompt packet ready. Transcribe video audio to generate prompt...</div>
+                  </div>
+
+                  <div class="manual-prompt-actions-row">
+                    <button type="button" class="btn btn-outline manual-action-btn" id="btn-copy-packet">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                      </svg>
+                      <span>Copy Full Prompt</span>
+                    </button>
+                    <button type="button" class="btn btn-outline manual-action-btn" id="btn-open-chatgpt">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <line x1="10" y1="14" x2="21" y2="3"></line>
+                      </svg>
+                      <span>Open Web AI in Browser</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Step 3: Paste Returned JSON Response -->
+                <div class="manual-step-card">
+                  <div class="manual-step-title">
+                    <span class="step-num-badge">3</span>
+                    <strong>Paste Returned AI Response & Load Clips</strong>
+                  </div>
+                  <div class="manual-json-input-wrap">
+                    <textarea id="ai-json-input" class="manual-json-textarea" rows="6" placeholder="Paste the JSON response block returned by ChatGPT, Claude, or Gemini here..."></textarea>
+                  </div>
+                  <button type="button" class="btn btn-accent manual-validate-btn" id="btn-validate-apply-clips">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>Validate & Load Clips into Editor →</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Primary Call to Action Button -->
+              <div class="gen-bottom-action-bar">
+                <button type="button" class="btn-generate-ai-main" id="btn-generate-ai-clips-action">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>
+                  </svg>
+                  <span>Generate AI Clips →</span>
+                </button>
+              </div>
+
             </div>
 
-            <!-- Column 3: Paste AI Response -->
-            <div class="generator-col" id="col-paste-response">
-              <div class="gen-card-header">
-                <h3>3. Paste AI Response</h3>
-              </div>
+            <!-- Preserved Preview & Subtitle Customizer (Hidden from Step 1 as requested) -->
+            <div class="gen-preview-column" id="gen-preview-column-preserved" style="display: none;">
+              <div class="preview-panel-box">
+                <div class="preview-panel-header">
+                  <span>Preview</span>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-preview-browse-video" title="Select or Replace Video" style="margin-left: auto; margin-right: 8px; font-size: 11px; padding: 3px 10px;">Choose Video</button>
+                  <button type="button" class="collapse-chevron-btn" id="btn-collapse-preview"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
+                </div>
 
-              <!-- Code Editor / Textarea -->
-              <div class="response-textarea-container" style="flex: 1; display: flex; flex-direction: column;">
-                <textarea id="ai-json-input" class="response-textarea" placeholder='Paste the JSON response returned by your AI here... Example:
-{
-  "clips": [
-    {
-      "id": 1,
-      "start_sec": 14.5,
-      "end_sec": 42.0,
-      "title": "High-Energy Hook Title",
-      "rationale": "Strong narrative hook and viral interest",
-      "score": 0.94
-    }
-  ]
-}'></textarea>
-              </div>
+                <div class="preview-portrait-viewport" id="preview-portrait-container">
+                  <video id="preview-portrait-player" preload="metadata" loop playsinline></video>
+                  <!-- On-Screen Headline / Title Hook Overlay (Movable & Resizable) -->
+                  <div class="preview-title-rendered" id="preview-deck-title-text" style="display: block;" title="Click and drag anywhere to move title. Drag corner handle to resize. Double-click to reset position.">
+                    <div class="preview-overlay-drag-badge" id="preview-title-drag-badge">
+                      <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="5 9 2 12 5 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="15 19 12 22 9 19"></polyline><polyline points="19 9 22 12 19 15"></polyline><line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line></svg>
+                      <span>Drag Title</span>
+                    </div>
+                    <span class="preview-text-content" id="preview-deck-title-inner">YOUR HEADLINE<br>GOES HERE</span>
+                    <div class="preview-resize-handle handle-se" id="preview-title-resize-handle" title="Drag corner to scale title size">
+                      <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor"><circle cx="8" cy="8" r="1.5" /><circle cx="8" cy="4" r="1.5" /><circle cx="4" cy="8" r="1.5" /></svg>
+                    </div>
+                  </div>
+                  <!-- Subtitles Overlay (Movable & Resizable) -->
+                  <div class="preview-subtitle-rendered" id="preview-deck-subtitle-text" title="Click and drag anywhere to move subtitles. Drag corner handle to resize. Double-click to reset position.">
+                    <div class="preview-overlay-drag-badge" id="preview-sub-drag-badge">
+                      <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="5 9 2 12 5 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="15 19 12 22 9 19"></polyline><polyline points="19 9 22 12 19 15"></polyline><line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line></svg>
+                      <span>Drag Subtitle</span>
+                    </div>
+                    <span class="preview-text-content" id="preview-deck-subtitle-inner">Your subtitle<br>here</span>
+                    <div class="preview-resize-handle handle-se" id="preview-sub-resize-handle" title="Drag corner to scale subtitle size">
+                      <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor"><circle cx="8" cy="8" r="1.5" /><circle cx="8" cy="4" r="1.5" /><circle cx="4" cy="8" r="1.5" /></svg>
+                    </div>
+                  </div>
+                </div>
 
-              <!-- Bottom Validate Button -->
-              <div class="gen-col-actions">
-                <button class="btn btn-accent btn-lg" id="btn-validate-apply-clips" style="width: 100%;">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
-                  <span>Validate & Load Clips</span>
-                </button>
+                <!-- Video Transport Bar -->
+                <div class="preview-transport-bar">
+                  <button type="button" class="preview-play-btn" id="btn-deck1-play" title="Play/Pause"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg></button>
+                  <input type="range" class="preview-seek-slider" id="deck1-seek-bar" min="0" max="100" value="0">
+                  <span class="preview-timecode-text" id="deck1-timecode">00:00 / 00:28</span>
+                  <button type="button" class="btn-fit-screen-deck" id="btn-deck1-fit-screen" title="Fit to Screen">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="4 14 10 14 10 20"></polyline>
+                      <polyline points="20 10 14 10 14 4"></polyline>
+                      <line x1="14" y1="10" x2="21" y2="3"></line>
+                      <line x1="3" y1="21" x2="10" y2="14"></line>
+                    </svg>
+                    <span>Fit to screen</span>
+                  </button>
+                </div>
+
+                <!-- Subtitle & On-Screen Text Customize Section -->
+                <div class="subtitle-customize-card" id="subtitle-customize-card">
+                  <div class="preview-panel-header customize-nav-header" style="font-size: 12.5px; padding: 6px 10px; gap: 6px;">
+                    <div class="customize-mode-tabs" id="customize-mode-tabs">
+                      <button type="button" class="customize-tab-btn active" id="tab-btn-subtitles" data-tab="subtitles">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                        <span>Subtitles</span>
+                      </button>
+                      <button type="button" class="customize-tab-btn" id="tab-btn-headline" data-tab="headline">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
+                        <span>On-Screen Text</span>
+                      </button>
+                    </div>
+                    <button type="button" class="collapse-chevron-btn" id="btn-collapse-sub-custom" title="Toggle section"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
+                  </div>
+
+                  <!-- 1. Subtitles Customization Pane -->
+                  <div class="customize-tab-pane active" id="pane-custom-subtitles">
+                    <div class="sub-custom-grid">
+                      <div class="sub-custom-field">
+                        <label for="sub-custom-font">Font</label>
+                        <select id="sub-custom-font">
+                          <option value="Poppins" selected>Poppins</option>
+                          <option value="Inter">Inter</option>
+                          <option value="Montserrat">Montserrat</option>
+                          <option value="Arial">Arial</option>
+                          <option value="Arial Black">Arial Black</option>
+                          <option value="Impact">Impact</option>
+                          <option value="Trebuchet MS">Trebuchet MS</option>
+                          <option value="Georgia">Georgia</option>
+                          <option value="Segoe UI">Segoe UI</option>
+                        </select>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label for="sub-custom-size">Size</label>
+                        <input type="number" id="sub-custom-size" value="42" min="12" max="96">
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label for="sub-custom-case">Text case</label>
+                        <select id="sub-custom-case">
+                          <option value="bold" selected>Bold</option>
+                          <option value="normal">Normal</option>
+                          <option value="uppercase">Uppercase</option>
+                        </select>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label>Text color</label>
+                        <div class="color-input-badge-wrap">
+                          <input type="color" id="sub-custom-color-picker" value="#FFD700">
+                          <input type="text" id="sub-custom-color" value="#FFD700">
+                        </div>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label>Outline</label>
+                        <div class="color-input-badge-wrap">
+                          <input type="color" id="sub-custom-outline-picker" value="#000000">
+                          <input type="text" id="sub-custom-outline-color" value="#000000">
+                        </div>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label for="sub-custom-outline-width">Outline Size</label>
+                        <input type="number" id="sub-custom-outline-width" value="6" min="0" max="20">
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label>Position</label>
+                        <div class="pos-3x3-grid" id="sub-custom-pos-grid">
+                          <button type="button" class="pos-dot-btn" data-pos="tl" title="Top Left"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="tc" title="Top Center"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="tr" title="Top Right"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="ml" title="Middle Left"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="mc" title="Middle Center"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="mr" title="Middle Right"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="bl" title="Bottom Left"></button>
+                          <button type="button" class="pos-dot-btn selected" data-pos="bc" title="Bottom Center"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="br" title="Bottom Right"></button>
+                        </div>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label for="sub-custom-bg">Background</label>
+                        <select id="sub-custom-bg">
+                          <option value="none" selected>None</option>
+                          <option value="boxed">Boxed</option>
+                          <option value="highlight">Highlight</option>
+                        </select>
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px;">
+                          <span style="font-size: 10px; color: var(--text-dim); text-transform: uppercase; font-weight: 600;">Shadow</span>
+                          <label class="switch" style="transform: scale(0.8);">
+                            <input type="checkbox" id="sub-custom-shadow" checked>
+                            <span class="slider round"></span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 2. On-Screen Text / Headline Customization Pane -->
+                  <div class="customize-tab-pane" id="pane-custom-headline" style="display: none;">
+                    <div style="padding: 10px 12px 8px; border-bottom: 1px solid var(--border-color); background: rgba(30, 41, 59, 0.25);">
+                      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                        <label style="font-size: 11px; font-weight: 700; color: #fff;">On-Screen Title Hook</label>
+                        <label class="switch" style="transform: scale(0.8);">
+                          <input type="checkbox" id="deck-toggle-title-hook" checked>
+                          <span class="slider round"></span>
+                        </label>
+                      </div>
+                      <input type="text" id="deck-input-title-hook" value="YOUR HEADLINE GOES HERE" maxlength="60" placeholder="e.g. Wait For It... / Top Secret" style="font-size: 11.5px; padding: 5px 8px; width: 100%; box-sizing: border-box;">
+                    </div>
+
+                    <div class="sub-custom-grid">
+                      <div class="sub-custom-field">
+                        <label for="headline-custom-font">Font</label>
+                        <select id="headline-custom-font">
+                          <option value="Poppins" selected>Poppins</option>
+                          <option value="Inter">Inter</option>
+                          <option value="Montserrat">Montserrat</option>
+                          <option value="Arial">Arial</option>
+                          <option value="Arial Black">Arial Black</option>
+                          <option value="Impact">Impact</option>
+                          <option value="Trebuchet MS">Trebuchet MS</option>
+                          <option value="Georgia">Georgia</option>
+                          <option value="Segoe UI">Segoe UI</option>
+                        </select>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label for="headline-custom-size">Size</label>
+                        <input type="number" id="headline-custom-size" value="36" min="12" max="96">
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label for="headline-custom-case">Text case</label>
+                        <select id="headline-custom-case">
+                          <option value="uppercase" selected>Uppercase</option>
+                          <option value="bold">Bold</option>
+                          <option value="normal">Normal</option>
+                        </select>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label>Text color</label>
+                        <div class="color-input-badge-wrap">
+                          <input type="color" id="headline-custom-color-picker" value="#FFFFFF">
+                          <input type="text" id="headline-custom-color" value="#FFFFFF">
+                        </div>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label>Outline</label>
+                        <div class="color-input-badge-wrap">
+                          <input type="color" id="headline-custom-outline-picker" value="#000000">
+                          <input type="text" id="headline-custom-outline-color" value="#000000">
+                        </div>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label for="headline-custom-outline-width">Outline Size</label>
+                        <input type="number" id="headline-custom-outline-width" value="4" min="0" max="20">
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label>Position</label>
+                        <div class="pos-3x3-grid" id="headline-custom-pos-grid">
+                          <button type="button" class="pos-dot-btn" data-pos="tl" title="Top Left"></button>
+                          <button type="button" class="pos-dot-btn selected" data-pos="tc" title="Top Center"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="tr" title="Top Right"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="ml" title="Middle Left"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="mc" title="Middle Center"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="mr" title="Middle Right"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="bl" title="Bottom Left"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="bc" title="Bottom Center"></button>
+                          <button type="button" class="pos-dot-btn" data-pos="br" title="Bottom Right"></button>
+                        </div>
+                      </div>
+
+                      <div class="sub-custom-field">
+                        <label for="headline-custom-bg">Background</label>
+                        <select id="headline-custom-bg">
+                          <option value="none" selected>None</option>
+                          <option value="semi_black">Semi-Black Box</option>
+                          <option value="solid_black">Solid Black Box</option>
+                          <option value="crimson">Crimson Box</option>
+                          <option value="yellow">Yellow Highlight</option>
+                        </select>
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px;">
+                          <span style="font-size: 10px; color: var(--text-dim); text-transform: uppercase; font-weight: 600;">Shadow</span>
+                          <label class="switch" style="transform: scale(0.8);">
+                            <input type="checkbox" id="headline-custom-shadow" checked>
+                            <span class="slider round"></span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Preserved button for contract references if needed -->
+                <div style="display: none;"></div>
+
               </div>
             </div>
 
           </div>
+
+          <!-- AI Generation Loading Screen (Screenshot 4) -->
+          <div class="ai-loading-screen-container" id="generation-loading-screen" style="display: none;">
+            <div class="ai-loading-graphic-wrap">
+              <div class="loading-central-player-card">
+                <div class="play-triangle"></div>
+              </div>
+              <div class="loading-orbital-badge b1" title="1080p Resolution">1080p</div>
+              <div class="loading-orbital-badge b2" title="60 FPS Framerate">60 fps</div>
+              <div class="loading-orbital-badge b3" title="4K Ultra HD">4K</div>
+              <div class="loading-orbital-badge b4" title="Clip Marker">Clip 01</div>
+              <div class="loading-orbital-badge b5" title="Portrait Aspect Ratio">9:16</div>
+              <div class="loading-orbital-badge b6" title="AI Magic">✨</div>
+            </div>
+
+            <h2 class="loading-heading-text">Generating <span class="accent-gradient-text">AI Clips</span></h2>
+            <p class="loading-sub-desc">Hang tight! Our AI is analyzing your video to find the most engaging moments.</p>
+
+            <div class="loading-bar-row">
+              <div class="loading-bar-track">
+                <div class="loading-bar-fill" id="loading-progress-bar" style="width: 15%;"></div>
+              </div>
+              <span class="loading-pct-label" id="loading-progress-pct">15%</span>
+            </div>
+
+            <div class="loading-milestones-track">
+              <div class="milestones-dotted-line"></div>
+
+              <div class="milestone-node active" id="milestone-step-1">
+                <div class="milestone-node-circle">1</div>
+                <span>Video analyzed</span>
+              </div>
+
+              <div class="milestone-node" id="milestone-step-2">
+                <div class="milestone-node-circle">2</div>
+                <span>Finding best moments</span>
+              </div>
+
+              <div class="milestone-node" id="milestone-step-3">
+                <div class="milestone-node-circle">3</div>
+                <span>Creating clips</span>
+              </div>
+
+              <div class="milestone-node" id="milestone-step-4">
+                <div class="milestone-node-circle">4</div>
+                <span>Almost ready</span>
+              </div>
+            </div>
+
+            <div class="loading-tip-banner">
+              <span class="tip-icon">💡</span>
+              <span><strong>Tip:</strong> Videos with clear speech produce higher quality clips.</span>
+            </div>
+
+            <div style="margin-top: 18px;">
+              <button type="button" class="btn btn-sm btn-outline" id="btn-loading-cancel">Cancel Generation</button>
+            </div>
+          </div>
+
 
           <!-- Generator Subview B: Step 3 (Video Preview & Generated Clips Deck) -->
           <div class="generator-review-deck" id="deck-step-3-clips" style="display: none;">
@@ -518,22 +1099,12 @@
                         <span id="onscreen-text-display" class="onscreen-text-display">Clip Title Hook</span>
                         <input type="text" id="onscreen-text-input" class="onscreen-text-input" style="display: none;" spellcheck="false" autocomplete="off" />
                       </div>
-                      <!-- 2D Horizontal, Vertical, and Corner Resize Handles -->
-                      <div class="onscreen-text-resize-handle handle-e" id="onscreen-text-handle-e" data-handle="e" title="Drag to widen or narrow horizontally"></div>
-                      <div class="onscreen-text-resize-handle handle-w" id="onscreen-text-handle-w" data-handle="w" title="Drag to widen or narrow horizontally"></div>
-                      <div class="onscreen-text-resize-handle handle-s" id="onscreen-text-handle-s" data-handle="s" title="Drag to resize height & font size vertically"></div>
-                      <div class="onscreen-text-resize-handle handle-se" id="onscreen-text-resize-handle" data-handle="se" title="Drag corner to scale box and text simultaneously">
+                      <!-- Corner Resize Handle (Matches Subtitle Drag Layout) -->
+                      <div class="onscreen-text-resize-handle handle-se" id="onscreen-text-resize-handle" data-handle="se" title="Drag corner to scale title size">
                         <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor">
                           <circle cx="8" cy="8" r="1.5" />
                           <circle cx="8" cy="4" r="1.5" />
                           <circle cx="4" cy="8" r="1.5" />
-                        </svg>
-                      </div>
-                      <div class="onscreen-text-resize-handle handle-sw" id="onscreen-text-handle-sw" data-handle="sw" title="Drag corner to scale box and text simultaneously">
-                        <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor">
-                          <circle cx="2" cy="8" r="1.5" />
-                          <circle cx="2" cy="4" r="1.5" />
-                          <circle cx="6" cy="8" r="1.5" />
                         </svg>
                       </div>
                     </div>
@@ -552,6 +1123,9 @@
                         <span>Drag Subtitle</span>
                       </div>
                       <span id="subtitle-text">Subtitles will appear here</span>
+                      <div class="subtitle-resize-handle handle-se" id="subtitle-resize-handle" title="Drag corner to scale subtitle font size">
+                        <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor"><circle cx="8" cy="8" r="1.5" /><circle cx="8" cy="4" r="1.5" /><circle cx="4" cy="8" r="1.5" /></svg>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -628,7 +1202,7 @@
                     <input type="checkbox" id="check-select-all-clips">
                     <span>Select All</span>
                   </label>
-                  <button class="btn btn-sm btn-outline" id="btn-back-to-handoff">← Edit Prompt/AI</button>
+                  <button class="btn btn-sm btn-outline" id="btn-back-to-handoff" style="display: none;">Edit Prompt/AI</button>
                 </div>
               </div>
 
@@ -767,11 +1341,9 @@
 
             <div class="settings-nav-tabs">
               <button class="settings-tab-btn active" data-tab="tab-content-general">General</button>
-              <button class="settings-tab-btn" data-tab="tab-content-clips">Clip Settings</button>
               <button class="settings-tab-btn" data-tab="tab-content-providers">AI Providers</button>
               <button class="settings-tab-btn" data-tab="tab-content-installation">Installation & Tools</button>
               <button class="settings-tab-btn" data-tab="tab-content-storage">Storage Paths</button>
-              <button class="settings-tab-btn" data-tab="tab-content-output">Output & Subtitles</button>
               <button class="settings-tab-btn" data-tab="tab-content-logs">Diagnostics & Logs</button>
               <button class="settings-tab-btn" data-tab="tab-content-license">License</button>
             </div>
@@ -780,20 +1352,6 @@
             <div class="settings-tab-content active" id="tab-content-general">
               <div class="settings-section-card">
                 <h3>General Application Preferences</h3>
-                
-                <div class="settings-form-row">
-                  <div class="setting-item">
-                    <label>Default Number of Clips:</label>
-                    <input type="number" id="setting-clip-count" class="select-custom" value="10" min="1" max="25">
-                  </div>
-                  <div class="setting-item">
-                    <label>Clip Duration Range (Seconds):</label>
-                    <div style="display: flex; gap: 8px;">
-                      <input type="number" id="setting-min-dur" class="select-custom" value="15" placeholder="Min (15s)">
-                      <input type="number" id="setting-max-dur" class="select-custom" value="60" placeholder="Max (60s)">
-                    </div>
-                  </div>
-                </div>
 
                 <div class="settings-form-row">
                   <div class="setting-item" style="flex: 1;">
@@ -857,7 +1415,7 @@
                   <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <h4 style="font-size: 13px; font-weight: 600; color: var(--text-main); margin: 0;">Application Updates</h4>
-                      <span class="badge" id="app-version-badge" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 7px; border-radius: 4px;">v1.0.5</span>
+                      <span class="badge" id="app-version-badge" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 7px; border-radius: 4px;">v1.1.0</span>
                     </div>
                     <span id="update-badge-status" class="score-badge status-badge" style="font-size: 10px; display: none;"></span>
                   </div>
@@ -867,7 +1425,7 @@
 
                   <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); gap: 12px; flex-wrap: wrap;">
                     <div>
-                      <strong id="update-status-title" style="display: block; font-size: 12px; color: var(--text-main);">Current Version: v1.0.5</strong>
+                      <strong id="update-status-title" style="display: block; font-size: 12px; color: var(--text-main);">Current Version: v1.1.0</strong>
                       <span id="update-status-detail" style="font-size: 11px; color: var(--text-dim);">Release channel: Stable Windows x64</span>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center;">
@@ -889,32 +1447,6 @@
                 </div>
 
 
-              </div>
-            </div>
-
-            <!-- Tab Content 2: Clip Settings -->
-            <div class="settings-tab-content" id="tab-content-clips">
-              <div class="settings-section-card">
-                <h3>Viral Clipping & Model Selection</h3>
-                
-                <div class="setting-item" style="margin-bottom: 16px;">
-                  <label>Whisper Transcription Model:</label>
-                  <select id="setting-whisper-model" class="select-custom" style="width: 100%;">
-                    <option value="" disabled selected>Detecting downloaded models...</option>
-                  </select>
-                  <span class="setting-help-text" id="whisper-model-help-text">Shows only locally downloaded Whisper models. Download more in the "Installation & Tools" tab.</span>
-                </div>
-
-                <div class="setting-item">
-                  <label>Default AI Prompt Genre:</label>
-                  <select id="setting-default-genre" class="select-custom" style="width: 100%;">
-                    <option value="general">General Viral Highlights</option>
-                    <option value="comedy">Comedy & Humor</option>
-                    <option value="inspiring">Inspirational & Motivational</option>
-                    <option value="tutorial">Educational & How-To</option>
-                    <option value="podcast">Podcast & Interview</option>
-                  </select>
-                </div>
               </div>
             </div>
 
@@ -957,72 +1489,6 @@
 
             <!-- Tab Content 4: Installation & Tools -->
             <div class="settings-tab-content" id="tab-content-installation">
-              
-              <!-- One-Click Easy Setup Card -->
-              <div class="tool-card-modern highlight">
-                <div class="tool-card-top">
-                  <div class="tool-title-wrap">
-                    <span class="tool-icon">⚡</span>
-                    <div>
-                      <strong>One-Click Easy Setup & Auto-Install</strong>
-                      <p>Instantly checks, verifies, and installs FFmpeg plus your preferred Whisper speech recognition model.</p>
-                    </div>
-                  </div>
-                  <span class="badge-accent">Recommended</span>
-                </div>
-
-                <div class="easy-setup-control-row">
-                  <select id="easy-setup-model-select" class="select-custom" style="flex: 1;">
-                    <option value="base.en">Install base.en (Fast & Balanced, ~142MB)</option>
-                    <option value="medium.en">Install medium.en (High Studio Accuracy, ~1.5GB)</option>
-                    <option value="small.en">Install small.en (Balanced Accuracy, ~466MB)</option>
-                    <option value="tiny.en">Install tiny.en (Ultra-Lightweight, ~75MB)</option>
-                    <option value="large-v3">Install large-v3 (Multilingual Flagship, ~3.1GB)</option>
-                  </select>
-                  <button class="btn btn-primary" id="btn-run-easy-setup">⚡ Run One-Click Setup</button>
-                </div>
-
-                <!-- Easy Setup Progress -->
-                <div class="tool-progress-box" id="easy-setup-progress-box" style="display: none; margin-top: 10px;">
-                  <div class="tool-progress-header">
-                    <span id="easy-setup-progress-msg">Initializing setup...</span>
-                    <strong id="easy-setup-progress-pct">0%</strong>
-                  </div>
-                  <div class="progress-track">
-                    <div class="progress-fill" id="easy-setup-progress-bar" style="width: 0%;"></div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- FFmpeg Status Card -->
-              <div class="tool-card-modern">
-                <div class="tool-card-top">
-                  <div class="tool-title-wrap">
-                    <span class="tool-icon">🛠️</span>
-                    <div>
-                      <strong>FFmpeg Video Processing Engine</strong>
-                      <div id="ffmpeg-info-text" class="tool-subtext">Detecting local FFmpeg installation...</div>
-                    </div>
-                  </div>
-                  <div id="ffmpeg-badge-container">
-                    <span class="score-badge status-badge" id="ffmpeg-status-badge">Checking...</span>
-                  </div>
-                </div>
-                <div class="tool-actions-row">
-                  <button class="btn btn-sm btn-primary" id="btn-install-ffmpeg">⬇ Download & Install FFmpeg</button>
-                  <button class="btn btn-sm btn-outline" id="btn-open-ffmpeg-folder">📂 Open FFmpeg Folder</button>
-                </div>
-                <!-- FFmpeg Progress -->
-                <div class="tool-progress-box" id="ffmpeg-progress-box" style="display: none; margin-top: 8px;">
-                  <div class="tool-progress-header">
-                    <span id="ffmpeg-progress-msg">Downloading FFmpeg...</span>
-                    <strong id="ffmpeg-progress-pct">0%</strong>
-                  </div>
-                  <div class="progress-track">
-                    <div class="progress-fill" id="ffmpeg-progress-bar" style="width: 0%;"></div>
-                  </div>
-                </div>
-              </div>
 
               <!-- Faster-Whisper Models Catalog -->
               <div class="tool-card-modern">
@@ -1030,7 +1496,7 @@
                   <div class="tool-title-wrap">
                     <span class="tool-icon">🎙️</span>
                     <div>
-                      <strong>Whisper Models Catalog</strong>
+                      <strong>Model Catalog</strong>
                       <p>Offline transcription models with word-level timestamps.</p>
                     </div>
                   </div>
@@ -1055,132 +1521,25 @@
             <!-- Tab Content 5: Storage Paths -->
             <div class="settings-tab-content" id="tab-content-storage">
               <div class="settings-section-card">
-                <h3>Selectable Storage Locations</h3>
+                <h3>Application Storage</h3>
                 
-                <!-- FFmpeg Path Row -->
+                <!-- Unified Application Utilities & Core Engine Directory -->
                 <div class="storage-row-modern">
                   <div class="storage-header">
-                    <strong>FFmpeg Binaries Directory:</strong>
+                    <div>
+                      <strong>Application Utilities & Core Engine Directory:</strong>
+                      <div style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">
+                        Select any local drive or partition to store core processing components.
+                      </div>
+                    </div>
                     <div style="display: flex; gap: 6px; align-items: center;">
-                      <span id="ffmpeg-storage-status-tag" class="storage-status-tag">Checking...</span>
-                      <button type="button" class="btn btn-xs btn-outline" id="btn-browse-ffmpeg-dir">📂 Change</button>
-                      <button type="button" class="btn btn-xs btn-outline" id="btn-reset-ffmpeg-dir">↺ Default</button>
+                      <span id="utilities-storage-status-tag" class="storage-status-tag ready">Ready ✓</span>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-browse-utilities-dir">📁 Change</button>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-reset-utilities-dir">↺ Default</button>
                     </div>
                   </div>
                   <div class="storage-path-box">
-                    <span class="storage-path-text" id="display-ffmpeg-dir">Checking...</span>
-                  </div>
-                </div>
-
-                <!-- Whisper Models Path Row -->
-                <div class="storage-row-modern" style="margin-top: 14px;">
-                  <div class="storage-header">
-                    <strong>Whisper Models Cache Directory:</strong>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span id="whisper-storage-status-tag" class="storage-status-tag">Checking...</span>
-                      <button type="button" class="btn btn-xs btn-outline" id="btn-browse-whisper-dir">📂 Change</button>
-                      <button type="button" class="btn btn-xs btn-outline" id="btn-reset-whisper-dir">↺ Default Cache</button>
-                    </div>
-                  </div>
-                  <div class="storage-path-box">
-                    <span class="storage-path-text" id="display-whisper-dir">Checking...</span>
-                  </div>
-                  <span class="setting-help-text">Select any drive or SSD to store speech models without filling your primary C: drive.</span>
-                </div>
-
-                <!-- Video Clips Export Path Row -->
-                <div class="storage-row-modern" style="margin-top: 14px;">
-                  <div class="storage-header">
-                    <strong>Video Clips Export Destination:</strong>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span id="export-storage-status-tag" class="storage-status-tag">Writable ✓</span>
-                      <button type="button" class="btn btn-xs btn-outline" id="btn-browse-storage-export-dir">📂 Change</button>
-                      <button type="button" class="btn btn-xs btn-outline" id="btn-reset-storage-export-dir">↺ Default (exports/)</button>
-                    </div>
-                  </div>
-                  <div class="storage-path-box">
-                    <span class="storage-path-text" id="display-storage-export-dir">exports/</span>
-                  </div>
-                  <span class="setting-help-text">Default folder where finished MP4 clips and subtitle files are written.</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab Content 6: Output & Subtitles -->
-            <div class="settings-tab-content" id="tab-content-output">
-              <div class="settings-section-card">
-                <h3>Video Export & Subtitle Settings</h3>
-                
-                <div class="setting-item" style="margin-bottom: 14px;">
-                  <label>Subtitle Preset Style:</label>
-                  <select id="settings-preset-select" class="select-custom" style="width: 100%;">
-                    <option value="tiktok_pop">TikTok / Reels Pop (Dynamic Yellow Highlight & Stroke)</option>
-                    <option value="karaoke_vibrant">Karaoke Dynamic Glow (Neon Green Active Glow)</option>
-                    <option value="bold_yellow">Bold Yellow High-Retention (Classic Viral Yellow)</option>
-                    <option value="clean_minimal">Clean Minimalist (Sleek Modern White & Cyan)</option>
-                    <option value="boxed_badge">Boxed Badge (Black Rounded Plate with White Text)</option>
-                    <option value="mrbeast_bold">MrBeast Viral Bold (High-Retention Ultra Bold Yellow)</option>
-                    <option value="neon_cyber">Cyberpunk Neon (Electric Cyan & Hot Magenta Glow)</option>
-                    <option value="crimson_action">Crimson Action (Fiery Red Accent & Bold Outline)</option>
-                    <option value="golden_luxury">Golden Luxury (Warm Gold & Champagne Glow)</option>
-                    <option value="pastel_dream">Pastel Dream (Soft Lavender & Mint Glow)</option>
-                    <option value="classic_cinema">Cinematic Documentary (Clean Off-White Elegance)</option>
-                  </select>
-                </div>
-
-                <div class="setting-item" style="margin-bottom: 14px;">
-                  <label>Subtitle Font Size:</label>
-                  <select id="settings-subtitle-size" class="select-custom" style="width: 100%;">
-                    <option value="18">Small (18px) — Subtle & Compact</option>
-                    <option value="24">Medium (24px) — Balanced Reading</option>
-                    <option value="28" selected>Large (28px) — High-Retention Standard</option>
-                    <option value="34">Extra Large (34px) — High Impact Bold</option>
-                    <option value="42">Huge (42px) — Full Punch Emphasis</option>
-                  </select>
-                </div>
-
-                <div class="settings-toggles-list" style="margin-bottom: 16px;">
-                  <div class="toggle-row">
-                    <div class="toggle-info">
-                      <strong>Burn-in Subtitles onto Video</strong>
-                      <span>Renders stylized captions directly into video pixels</span>
-                    </div>
-                    <label class="switch">
-                      <input type="checkbox" id="settings-check-burn-in" checked>
-                      <span class="slider round"></span>
-                    </label>
-                  </div>
-
-                  <div class="toggle-row">
-                    <div class="toggle-info">
-                      <strong>Burn-in On-Screen Title Hook</strong>
-                      <span>Renders stylized title headline at the top of the video</span>
-                    </div>
-                    <label class="switch">
-                      <input type="checkbox" id="settings-check-burn-in-title" checked>
-                      <span class="slider round"></span>
-                    </label>
-                  </div>
-
-                  <div class="toggle-row">
-                    <div class="toggle-info">
-                      <strong>Export Separate .SRT Subtitle Files</strong>
-                      <span>Outputs subtitle text files alongside video clips</span>
-                    </div>
-                    <label class="switch">
-                      <input type="checkbox" id="settings-check-export-srt" checked>
-                      <span class="slider round"></span>
-                    </label>
-                  </div>
-                </div>
-
-                <div class="storage-row-modern">
-                  <div class="storage-header">
-                    <strong>Export Destination Directory:</strong>
-                    <button class="btn btn-xs btn-outline" id="btn-change-export-dir">Change Folder</button>
-                  </div>
-                  <div class="storage-path-box">
-                    <span class="storage-path-text" id="export-path-label">exports/</span>
+                    <span class="storage-path-text" id="display-utilities-dir">Checking...</span>
                   </div>
                 </div>
               </div>
@@ -1542,6 +1901,72 @@
     </div>
   </div>
 
+
+  <!-- ==================== REQUIRED UTILITIES & CORE ENGINE SETUP MODAL ==================== -->
+  <div id="engine-setup-modal" class="clip-setup-modal-backdrop" style="display: none;">
+    <div class="engine-setup-card-custom">
+      <div class="clip-setup-modal-header">
+        <div class="clip-setup-header-left">
+          <div class="clip-setup-icon-box">⚙️</div>
+          <div>
+            <h3 style="font-size: 16px; font-weight: 700; color: #fff;">Install Required Utilities & Core Engine</h3>
+            <p class="clip-setup-subtitle">Complete initial setup to enable video clipping, subtitle rendering, and offline AI processing</p>
+          </div>
+        </div>
+        <button type="button" class="clip-setup-btn-close" id="btn-engine-setup-close" title="Close">✕</button>
+      </div>
+
+      <div class="engine-setup-body" style="padding: 20px 24px;">
+        <div class="engine-setup-info-banner" style="background: rgba(99, 102, 241, 0.08); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 18px; display: flex; gap: 12px; align-items: flex-start;">
+          <span style="font-size: 20px;">🛡️</span>
+          <div style="font-size: 12px; color: var(--text-dim); line-height: 1.5;">
+            Clipxton processes all video rendering, cropping, and audio transcription locally on your machine. To begin, install the required background processing engine into your preferred storage location.
+          </div>
+        </div>
+
+        <!-- Directory Selection Row -->
+        <div class="engine-setup-storage-section" style="margin-bottom: 18px;">
+          <label style="display: block; font-size: 12px; font-weight: 600; color: #fff; margin-bottom: 6px;">
+            Choose Engine Installation Directory:
+          </label>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <input type="text" id="engine-setup-storage-path" class="select-custom" readonly style="flex: 1; font-family: monospace; font-size: 12px;" value="Checking default location...">
+            <button type="button" class="btn btn-sm btn-outline" id="btn-browse-engine-dir">📁 Choose Directory</button>
+          </div>
+          <span style="display: block; font-size: 11px; color: var(--text-dim); margin-top: 4px;">
+            Files are stored securely in a dedicated hidden engine directory on your chosen drive.
+          </span>
+        </div>
+
+        <!-- Progress Box -->
+        <div class="tool-progress-box" id="engine-setup-progress-box" style="display: none; margin-top: 14px; background: rgba(0,0,0,0.3); padding: 12px; border-radius: 8px; border: 1px solid var(--border-subtle);">
+          <div class="tool-progress-header" style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px;">
+            <span id="engine-setup-progress-msg" style="color: #fff;">Initializing engine installation...</span>
+            <strong id="engine-setup-progress-pct" style="color: var(--accent-primary);">0%</strong>
+          </div>
+          <div class="progress-track" style="height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden;">
+            <div class="progress-fill" id="engine-setup-progress-bar" style="width: 0%; height: 100%; background: var(--accent-gradient); transition: width 0.3s ease;"></div>
+          </div>
+        </div>
+
+        <!-- Completion Alert -->
+        <div id="engine-setup-success-banner" style="display: none; margin-top: 14px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: var(--radius-sm); padding: 12px; color: var(--success); font-size: 12.5px; font-weight: 600;">
+          🎉 Required utilities and core engine installed successfully! Ready to generate clips.
+        </div>
+      </div>
+
+      <div class="clip-setup-modal-footer" style="padding: 14px 24px; border-top: 1px solid var(--border-color); background: var(--bg-card); display: flex; justify-content: flex-end; gap: 10px;">
+        <button type="button" class="btn btn-outline" id="btn-engine-setup-skip">Install Later</button>
+        <button type="button" class="btn btn-primary" id="btn-engine-setup-install" style="background: var(--accent-gradient);">
+          <span>⚡ Install Utilities & Core Engine</span>
+        </button>
+        <button type="button" class="btn btn-success" id="btn-engine-setup-finish" style="display: none;">
+          <span>Continue to Application ➔</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== STARTUP LICENSE ACTIVATION SCREEN ==================== -->
   <div class="startup-license-overlay" id="startup-license-overlay" style="display: none;">
     <div class="startup-license-card">
@@ -1600,6 +2025,238 @@
       <div class="startup-footer-note">
         <span id="startup-device-info">Device: Checking...</span>
         <button class="btn-link btn-xs" id="btn-startup-quit" style="color: var(--text-dim);">Quit Application</button>
+      </div>
+    </div>
+  </div>
+
+  
+  <!-- ==================== CREATE NEW TEMPLATE MODAL (Screenshot 3) ==================== -->
+  <div id="template-modal" class="clip-setup-modal-backdrop" style="display: none;">
+    <div class="template-modal-card-custom">
+      <div class="clip-setup-modal-header">
+        <div class="clip-setup-header-left">
+          <div class="clip-setup-icon-box">🎨</div>
+          <div>
+            <h3 style="font-size: 16px; font-weight: 700; color: #fff;">Create New Template</h3>
+            <p class="clip-setup-subtitle">Customize your clip style and save it for future use</p>
+          </div>
+        </div>
+        <button type="button" class="clip-setup-btn-close" id="btn-close-template-modal" title="Close">✕</button>
+      </div>
+
+      <div class="tpl-modal-body-grid">
+        <!-- Left Column: Template Config -->
+        <div class="tpl-left-config">
+          
+          <!-- Template Name -->
+          <div class="tpl-name-row">
+            <label style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Template name</label>
+            <div class="tpl-name-input-wrap">
+              <input type="text" id="tpl-input-name" maxlength="50" placeholder="e.g. Podcast Style, Interview Short, Motivational Clips...">
+              <span class="tpl-char-count" id="tpl-char-count">0/50</span>
+            </div>
+          </div>
+
+          <!-- Layout: ONLY TWO OPTIONS (Fill and Fit per master prompt requirement) -->
+          <div class="tpl-name-row">
+            <label style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Layout</label>
+            <div class="layout-choice-row">
+              <button type="button" class="layout-choice-btn selected" id="tpl-btn-layout-fill" data-layout="fill">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="5" y="2" width="14" height="20" rx="3"></rect>
+                </svg>
+                <span>Fill</span>
+              </button>
+              <button type="button" class="layout-choice-btn" id="tpl-btn-layout-fit" data-layout="fit">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="4 14 10 14 10 20"></polyline>
+                  <polyline points="20 10 14 10 14 4"></polyline>
+                  <line x1="14" y1="10" x2="21" y2="3"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+                <span>Fit</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Subtitles Toggle & Presets -->
+          <div class="tpl-name-row">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <label style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Subtitles</label>
+              <label class="switch" style="transform: scale(0.85);">
+                <input type="checkbox" id="tpl-toggle-subtitles" checked>
+                <span class="slider round"></span>
+              </label>
+            </div>
+            <div class="sub-preset-chips-track" id="tpl-sub-presets-track" style="margin-top: 6px;">
+              <div class="sub-preset-mini-card selected" data-preset="tiktok_pop">
+                <span class="sub-preset-preview-snippet" style="color: #FFE600;">THE QUICK BROWN FOX</span>
+                <span class="sub-preset-title-label">Default</span>
+              </div>
+              <div class="sub-preset-mini-card" data-preset="clean_minimal">
+                <span class="sub-preset-preview-snippet" style="color: #ffffff;">THE QUICK BROWN FOX</span>
+                <span class="sub-preset-title-label">Outline</span>
+              </div>
+              <div class="sub-preset-mini-card" data-preset="karaoke_vibrant">
+                <span class="sub-preset-preview-snippet" style="color: #00FF66;">THE QUICK BROWN FOX</span>
+                <span class="sub-preset-title-label">Neon</span>
+              </div>
+              <div class="sub-preset-mini-card" data-preset="pastel_dream">
+                <span class="sub-preset-preview-snippet" style="color: #c084fc;">THE QUICK BROWN FOX</span>
+                <span class="sub-preset-title-label">Karaoke</span>
+              </div>
+              <div class="sub-preset-mini-card" data-preset="crimson_action">
+                <span class="sub-preset-preview-snippet" style="color: #FF2A2A;">THE QUICK</span>
+                <span class="sub-preset-title-label">Minimal</span>
+              </div>
+              <div class="sub-preset-mini-card" data-preset="golden_luxury">
+                <span class="sub-preset-preview-snippet" style="color: #FFDF73;">THE QUICK BROWN FOX</span>
+                <span class="sub-preset-title-label">Gradient</span>
+              </div>
+              <div class="sub-preset-mini-card" data-preset="boxed_badge">
+                <span class="sub-preset-preview-snippet" style="background:#fff; color:#000; padding:1px 4px;">BOXED</span>
+                <span class="sub-preset-title-label">Boxed</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Headline Toggle & Presets -->
+          <div class="tpl-name-row">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <label style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Headline</label>
+              <label class="switch" style="transform: scale(0.85);">
+                <input type="checkbox" id="tpl-toggle-headline" checked>
+                <span class="slider round"></span>
+              </label>
+            </div>
+            <div class="sub-preset-chips-track" id="tpl-headline-presets-track" style="margin-top: 6px;">
+              <div class="sub-preset-mini-card selected" data-headline-style="modern_white" style="background:#162444;">
+                <span style="font-size: 9px; font-weight: 800; color: #fff;">YOUR HEADLINE GOES HERE</span>
+              </div>
+              <div class="sub-preset-mini-card" data-headline-style="bold_yellow" style="background:#162444;">
+                <span style="font-size: 9px; font-weight: 800; color: #FFE600;">YOUR HEADLINE GOES HERE</span>
+              </div>
+              <div class="sub-preset-mini-card" data-headline-style="crimson_glow" style="background:#162444;">
+                <span style="font-size: 9px; font-weight: 800; color: #FF2A2A;">YOUR HEADLINE GOES HERE</span>
+              </div>
+              <div class="sub-preset-mini-card" data-headline-style="boxed_stenciled" style="background:#fff;">
+                <span style="font-size: 9px; font-weight: 800; color: #000;">YOUR HEADLINE GOES HERE</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Background Options -->
+          <div class="tpl-name-row">
+            <label style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Background ⓘ</label>
+            <div class="bg-options-row">
+              <button type="button" class="bg-option-btn" data-bg="none">
+                <span>🚫</span>
+                <span>None</span>
+              </button>
+              <button type="button" class="bg-option-btn selected" id="tpl-btn-bg-blur" data-bg="blur">
+                <span>💧</span>
+                <span>Blur</span>
+              </button>
+              <button type="button" class="bg-option-btn" data-bg="solid">
+                <span>⚪</span>
+                <span>Solid Color</span>
+              </button>
+              <button type="button" class="bg-option-btn" data-bg="gradient">
+                <span>🌈</span>
+                <span>Gradient</span>
+              </button>
+              <button type="button" class="bg-option-btn" data-bg="image">
+                <span>🖼️</span>
+                <span>Image</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Logo Option -->
+          <div class="tpl-name-row">
+            <label style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Logo ⓘ</label>
+            <div class="logo-picker-row">
+              <button type="button" class="btn-add-logo-dashed" id="tpl-btn-add-logo">
+                <span>＋ Add logo</span>
+              </button>
+              <div class="logo-preview-thumb">
+                <img src="assets/branding/clipxton_icon_only.png" alt="Logo">
+                <button type="button" class="btn-remove-logo" title="Remove logo">✕</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Right Column: Live Preview (No redundant Fit to screen per prompt requirement) -->
+        <div class="tpl-right-preview" style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between;">
+            <div>
+              <strong style="font-size: 13px; color: #fff;">Live Preview</strong>
+              <div style="font-size: 11px; color: var(--text-dim);">This is how your template will look</div>
+            </div>
+            <span style="font-size: 11px; background: var(--bg-surface-elevated); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border-color);">📱 9:16</span>
+          </div>
+
+          <div class="preview-portrait-viewport" id="tpl-preview-viewport" style="max-height: 420px;">
+            <video id="tpl-preview-player" preload="metadata" loop playsinline></video>
+            <div id="tpl-live-headline-text" style="position: absolute; top: 12%; left: 8%; right: 8%; text-align: center; font-size: 14px; font-weight: 900; color: #fff; text-shadow: 0 2px 4px #000; z-index: 2;">YOUR HEADLINE<br>GOES HERE</div>
+            <div id="tpl-live-subtitle-text" style="position: absolute; bottom: 20%; left: 8%; right: 8%; text-align: center; font-size: 15px; font-weight: 800; color: #FFE600; text-shadow: 0 2px 4px #000; z-index: 2;">Your subtitle text<br>goes here</div>
+          </div>
+
+          <div class="preview-transport-bar">
+            <button type="button" class="preview-play-btn" id="btn-tpl-play" title="Play">▶</button>
+            <input type="range" class="preview-seek-slider" id="tpl-seek-bar" min="0" max="100" value="0">
+            <span class="preview-timecode-text" id="tpl-timecode">00:00 / 00:28</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="clip-setup-modal-footer" style="padding: 14px 24px; border-top: 1px solid var(--border-color); background: var(--bg-card);">
+        <button type="button" class="btn btn-outline" id="btn-cancel-template">Cancel</button>
+        <button type="button" class="btn btn-primary btn-save-template" id="btn-save-template" style="background: var(--accent-gradient);">
+          <span>💾 Save Template</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Project Context Menu -->
+  <div id="project-context-menu" class="project-context-menu" style="display: none;" role="menu" aria-label="Project Actions">
+    <div class="project-context-menu-item danger" id="context-delete-project" role="menuitem" tabindex="0">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6"></polyline>
+        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+        <line x1="10" y1="11" x2="10" y2="17"></line>
+        <line x1="14" y1="11" x2="14" y2="17"></line>
+      </svg>
+      <span>Delete Project</span>
+    </div>
+  </div>
+
+  <!-- Delete Project Confirmation Modal -->
+  <div id="delete-project-modal" class="clip-setup-modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="delete-project-modal-title">
+    <div class="clip-setup-modal-card" style="max-width: 440px; text-align: left; background: var(--bg-surface-elevated, #0e1628); border: 1px solid var(--border-color); border-radius: var(--radius-md); box-shadow: 0 20px 48px rgba(0,0,0,0.6);">
+      <div class="clip-setup-modal-header" style="display: flex; align-items: center; justify-content: space-between; padding: 18px 22px 14px 22px; border-bottom: 1px solid var(--border-subtle);">
+        <h3 id="delete-project-modal-title" style="margin: 0; font-size: 16px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px;">
+          <span style="color: var(--error, #ff657a);">🗑️</span> Delete Project
+        </h3>
+        <button type="button" class="btn-icon" id="btn-close-delete-proj-modal" aria-label="Close" style="background: none; border: none; color: var(--text-dim, #8fa0be); cursor: pointer; font-size: 18px; line-height: 1; padding: 4px;">✕</button>
+      </div>
+      <div class="clip-setup-modal-body" style="padding: 20px 22px; color: var(--text-muted, #cbd5e1); font-size: 13px; line-height: 1.55;">
+        <p style="margin: 0 0 10px 0;">Are you sure you want to delete <strong id="delete-project-target-name" style="color: var(--text-bright, #f5f7ff); font-weight: 600;"></strong>?</p>
+        <p style="margin: 0; color: var(--text-dim, #8fa0be); font-size: 12px;">This will permanently remove the project, its generated clips, and its transcript from Clipxton. This action cannot be undone.</p>
+      </div>
+      <div class="clip-setup-modal-footer" style="padding: 14px 22px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border-subtle); background: rgba(0,0,0,0.18);">
+        <button type="button" class="btn btn-outline" id="btn-cancel-delete-project">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm-delete-project" style="background: #e11d48; border-color: #e11d48; color: #fff; display: flex; align-items: center; gap: 6px;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+          </svg>
+          <span>Delete Project</span>
+        </button>
       </div>
     </div>
   </div>

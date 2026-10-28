@@ -407,7 +407,7 @@ def load_caption_presets() -> Dict[str, Any]:
         pass
     return {}
 
-def _wrap_title_lines(txt: str, max_line_len: int = 24) -> str:
+def _wrap_title_lines(txt: str, max_line_len: int = 22) -> str:
     r"""Wraps long title strings into multi-line ASS strings using \N."""
     lines = txt.split(r"\N")
     wrapped_lines = []
@@ -499,9 +499,13 @@ def generate_ass_file(
         scaled_stroke_w = max(2, int(round(stroke_w * scale_factor))) if stroke_w > 0 else 0
     scaled_margin_v = int(round(margin_v * scale_factor))
 
-    # Calculate scaled on-screen title header size
-    title_font_size = getattr(clip, "on_screen_text_font_size", 24) or 24
+    # Calculate scaled on-screen title header size and font styling
+    title_font_size = getattr(clip, "on_screen_text_font_size", None) or getattr(style_cfg, "title_font_size", None) or 24
     scaled_title_size = max(16, int(round(title_font_size * scale_factor)))
+    title_raw_font = getattr(clip, "on_screen_text_font_family", None) or getattr(style_cfg, "title_font_family", None) or font_family
+    title_font = title_raw_font.split(",")[0].strip().strip("'\"") if title_raw_font else "Arial"
+    title_raw_color = getattr(clip, "on_screen_text_color", None) or getattr(style_cfg, "title_color", None) or "#FFFFFF"
+    title_pri_color = hex_to_ass_color(title_raw_color, "&H00FFFFFF&")
 
     # Support draggable custom 2D subtitle positioning
     eff_pos_x = getattr(clip, "subtitle_pos_x_percent", None)
@@ -533,7 +537,7 @@ PlayResY: {target_height}
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{scaled_stroke_w},2,{alignment},30,30,{scaled_margin_v},1
-Style: TitleHeader,Arial,{scaled_title_size},&H00FFFFFF&,&H00FFFFFF&,&H00000000&,&H85000000&,-1,0,0,0,100,100,0,0,3,3,1,5,30,30,30,1
+Style: TitleHeader,{title_font},{scaled_title_size},{title_pri_color},{title_pri_color},&H00000000&,&H85000000&,-1,0,0,0,100,100,0,0,3,3,1,5,30,30,30,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -550,14 +554,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             eff_title_w = 0.82
         eff_title_w = max(0.20, min(0.95, float(eff_title_w)))
 
-        # Calculate dynamic max line length based on box width and font size
-        max_line_len = max(10, int((target_width * eff_title_w) / max(1, scaled_title_size * 0.52)))
+        # Dynamic max line length: accurately balanced for 2-line title wrapping
+        max_line_len = max(18, int((target_width * eff_title_w) / max(1, scaled_title_size * 0.38)))
         wrapped_title = _wrap_title_lines(clean_title, max_line_len=max_line_len)
 
-        eff_title_x = getattr(clip, "on_screen_text_pos_x_percent", 0.5)
+        eff_title_x = getattr(clip, "on_screen_text_pos_x_percent", None)
+        if eff_title_x is None:
+            eff_title_x = getattr(style_cfg, "title_pos_x_percent", 0.5)
         if eff_title_x is None:
             eff_title_x = 0.5
-        eff_title_y = getattr(clip, "on_screen_text_pos_y_percent", 0.18)
+        eff_title_y = getattr(clip, "on_screen_text_pos_y_percent", None)
+        if eff_title_y is None:
+            eff_title_y = getattr(style_cfg, "title_pos_y_percent", 0.18)
         if eff_title_y is None:
             eff_title_y = 0.18
 

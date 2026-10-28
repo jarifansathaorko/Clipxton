@@ -1,18 +1,24 @@
-# Clipxton Desktop UI — Redesign & Style Guide
+# Clipxton Desktop UI — Design System, Theming & Style Guide
 
-## 1. Overview & Design Principles
-
-The **Clipxton** UI has been redesigned to follow a sleek, minimalist dark theme with vibrant neon blue-violet accents. The interface is engineered for clarity, consistency, and focus, strictly adhering to the principle: *"Emphasize simplicity and function while removing anything unnecessary."*
-
-Key architectural changes include:
-- **Left Vertical Sidebar Navigation:** Instant access to `Home`, `Clip Generator`, `Projects`, `History`, and `Settings`.
-- **Top Header Bar:** Dynamic Stepper indicator in Generator view, active project pill dropdown, and quick utility buttons.
-- **Unified Settings Panel:** All setup tasks (FFmpeg installation, Whisper model downloads, storage directories, API keys, hardware acceleration) are centralized in one multi-tab panel, eliminating disjointed modal dialogs.
-- **Persistent Bottom Status & Progress Bar:** Stays anchored at the bottom across all views to display the active operation, status indicator dot, smooth gradient progress bar, percent, ETA, and context actions (e.g. `Cancel` or `Export Selected Clips`).
+**Document Version:** 1.0.5  
+**Product:** Clipxton Desktop Application  
+**Design Paradigm:** Windows 11 Fluent Design with Dual Theming (Dark Navy Neon & White Cream)  
 
 ---
 
-## 2. Color Palette & Design Tokens
+## 1. Overview & Design Principles
+
+The **Clipxton** UI is engineered to combine the visual refinement of Windows 11 Fluent Design with the high-productivity workflow required for fast-paced video editing. The interface adheres strictly to three core principles:
+
+1. **Clarity Over Clutter:** Eliminate unnecessary chrome and nested modal dialogs; keep high-frequency controls in predictable decks.
+2. **Deterministic Feedback:** Long-running operations (transcription, model downloads, video rendering) always provide instant visual indicators, progress percentages, ETA metrics, and one-click cancellation.
+3. **Dual-Environment Theming:** Seamless support for both a high-contrast dark environment designed for night-time studio sessions and a warm cream light environment optimized for daylight productivity.
+
+---
+
+## 2. Design Tokens & Color Palette
+
+### 2.1. Dark Navy & Neon Blue Theme (Default)
 
 | Token | Hex / Value | Description |
 |---|---|---|
@@ -22,22 +28,42 @@ Key architectural changes include:
 | `--bg-surface-elevated` | `#111a3b` | Elevated containers, buttons, inputs |
 | `--bg-card` | `#0e1533` | Primary card background |
 | `--bg-card-hover` | `#151e47` | Interactive card hover state |
-| `--border-color` | `rgba(255, 255, 255, 0.08)` | Standard card/divider border |
+| `--border-color` | `rgba(255, 255, 255, 0.08)` | Standard card and divider border |
 | `--border-accent` | `rgba(99, 102, 241, 0.35)` | Active state / focus accent border |
-| `--primary` | `#38bdf8` | Bright sky blue accent for pills and links |
+| `--primary` | `#38bdf8` | Bright sky blue accent for pills, links, and badges |
 | `--accent` | `#818cf8` | Soft indigo accent |
 | `--accent-gradient` | `linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #38bdf8 100%)` | Primary brand accent gradient |
 | `--btn-accent-grad` | `linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)` | High-impact action button gradient |
 | `--success` | `#10b981` | Emerald green for completion badges and online status |
-| `--warning` | `#f59e0b` | Amber warning indicator |
-| `--danger` | `#ef4444` | Red error/rejection indicator |
+| `--warning` | `#f59e0b` | Amber warning and grace period indicator |
+| `--danger` | `#ef4444` | Red error and cancellation indicator |
 | `--text-main` | `#f8fafc` | Primary high-contrast typography |
 | `--text-muted` | `#94a3b8` | Secondary labels and metadata |
 | `--text-dim` | `#64748b` | Dim hints and subtle icons |
 
+### 2.2. White Cream Light Theme (`[data-theme="white_cream"]`)
+
+| Token | Hex / Value | Description |
+|---|---|---|
+| `--bg-app` | `#fbf9f4` | Warm alabaster/cream window background |
+| `--bg-sidebar` | `#f2efe7` | Subtle warm off-white sidebar |
+| `--bg-surface` | `#ffffff` | Pure white container surfaces |
+| `--bg-surface-elevated` | `#f5f2ea` | Elevated action containers and inputs |
+| `--bg-card` | `#ffffff` | Crisp white card background |
+| `--bg-card-hover` | `#ede9de` | Card hover state with soft warm tint |
+| `--border-color` | `rgba(0, 0, 0, 0.08)` | Delicate light divider border |
+| `--border-accent` | `rgba(79, 70, 229, 0.45)` | Focused accent border |
+| `--primary` | `#0284c7` | Deep sky blue for readable light-mode links |
+| `--accent` | `#6366f1` | Vibrant indigo accent |
+| `--text-main` | `#0f172a` | High-legibility deep slate typography |
+| `--text-muted` | `#475569` | Mid-slate labels and metadata |
+| `--text-dim` | `#94a3b8` | Subtle hints |
+
+Theme switching is controlled via the General Settings panel (`#setting-theme`), persisted to `userData/clipxton_preferences.json`, and synced directly with Electron's `nativeTheme.themeSource` for native Windows frame coherence.
+
 ---
 
-## 3. Typography & Spacing Specs
+## 3. Typography & Spacing Specifications
 
 - **Font Family:** `"Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif`
 - **Headings:**
@@ -59,56 +85,80 @@ Key architectural changes include:
 
 ## 4. Screen Layouts & Workflows
 
-### 4.1 Home Screen (`#view-home`)
-- **Hero Banner:** "Welcome back! Turn your long videos into viral short clips using AI".
+### 4.1. Navigation & Header Chrome
+- **Left Vertical Sidebar (`#app-sidebar`):**
+  - Brand header with Clipxton icon and version badge (`v1.0.5`).
+  - Navigation links: `Home`, `Generator`, `Projects`, `History`, `Settings`.
+  - License status pill at the bottom (Free, Pro, Grace Period) triggering the license modal.
+- **Top Header Bar (`#app-header`):**
+  - Generator workflow stepper: `(1) Transcript & Request` ──> `(2) AI Response` ──> `(3) Generated Clips`.
+  - Active project dropdown pill.
+  - Quick utility buttons: Theme toggle, Update notification pill, and External documentation link.
+
+### 4.2. Home Screen (`#view-home`)
+- **Hero Banner:** "Turn your long videos into viral short clips using AI".
 - **4-Step Process Guide Cards:**
-  1. `1 Import Video` (Add long-form video)
-  2. `2 Prepare & Copy` (Extract transcript & AI request)
-  3. `3 Generate with AI` (Paste AI response & create clips)
-  4. `4 Review & Export` (Edit, select, and batch export)
-- **Grid Layout:**
-  - Left (~65% width): Large Drag & Drop panel with cloud upload icon and "Browse Video File" button.
-  - Right (~35% width): "Recent Projects" panel with quick-load cards.
+  1. `1 Import Video` (Select or drag-and-drop file)
+  2. `2 Prepare & Copy` (Extract transcript & prompt packet)
+  3. `3 Generate with AI` (Paste AI response or execute cloud API)
+  4. `4 Review & Export` (Trim boundaries, customize hooks & subtitles, export)
+- **Dropzone & Recent Projects:**
+  - Left (~65%): Oversized drag-and-drop dropzone supporting `.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`.
+  - Right (~35%): Recent projects card list with media status tags and thumbnail previews.
 
-### 4.2 Clip Generator Screen (`#view-generator`)
-- **Workflow Stepper in Top Bar:**
-  - `(1) Transcript & Request` ──> `(2) AI Response` ──> `(3) Generated Clips`
-- **Step 1 & 2 Layout (3-Column Deck):**
-  - **Column 1:** Video thumbnail, filename, duration pill, Replace Video button, scrollable transcript box with timestamps, and transcript word count status.
-  - **Column 2:** AI Provider selector (ChatGPT, Claude, Gemini), model dropdown, zero-cost note, prompt preview with pagination, and "Copy to Clipboard" button.
-  - **Column 3:** Format switcher (JSON / List View), JSON response editor, and "Validate & Load Clips" button (transitions to Step 3).
-- **Step 3 Layout (Review & Video Preview Deck):**
-  - **Left Column:** Aspect ratio switcher (`9:16 Vertical`, `16:9 Landscape`, `1:1 Square`), video player viewport with crop guides and real-time word-by-word karaoke subtitles, crop pan slider, playhead transport controls, Trim In/Out buttons (`[Set In] [00:00.0]`, `[Set Out] [00:00.0]`), timeline scrubber, and "Restore AI Boundaries" button.
-  - **Right Column:** Generated clips deck with clip count, "Select All" checkbox, clip cards with thumbnail duration badge, title input, timestamp pill, hook quote, viral score badge (`92`), accept (`✓`), reject (`✕`), and single export (`⬇`) actions.
+### 4.3. Clip Generator Screen (`#view-generator`)
 
-### 4.3 Projects Screen (`#view-projects`)
-- Header with search input (`Search projects...`) and `+ New Project` button.
-- Responsive grid of project cards with thumbnail, clip count badge, source path, media existence status, and load/relink actions.
+#### Step 1 & 2: Transcript & AI Request Deck
+- **Column 1 (Media & Transcript):** Video metadata card, scrollable transcript box with speaker turnover tags and word timestamps.
+- **Column 2 (AI Prompt Packet Builder):** AI provider selector (ChatGPT, Claude, Gemini), prompt genre dropdown, zero-cost manual handoff guidelines, and "Copy Prompt Packet" action.
+- **Column 3 (AI Response & Normalization):** Code editor for pasting JSON responses, format switcher, and "Validate & Load Clips" action with error callouts.
 
-### 4.4 History Screen (`#view-history`)
-- Chronological list of exported clips with project name, output path, duration, and "Open Folder" button.
+#### Step 3: Review, Customization & Preview Deck
+- **Video Stage (Left Deck):**
+  - Aspect ratio switcher buttons: `9:16 Vertical`, `16:9 Landscape`, `1:1 Square`.
+  - Crop mode toggle (`Crop / Fill` vs `Fit / Letterbox`).
+  - Video player with interactive dashed crop boundary guides.
+  - Real-time word-by-word karaoke subtitle overlay.
+  - **On-Screen Hook Title Overlay:** Editable hook banner overlaying the top of the video with controls for font size, horizontal position, vertical position, and box width percentage.
+  - Interactive timeline scrubber with draggable In/Out trim handles and "Restore AI Boundaries" button.
+- **Clip Deck (Right Deck):**
+  - Clip cards displaying predicted retention score (e.g. `94/100`), editable headline title, hook rationale quote, duration pill, and accept/reject/export actions.
 
-### 4.5 Centralized Settings Screen (`#view-settings`)
-- Sub-navigation tabs:
-  - **General:** Clip count, duration range, hardware encoding dropdown (NVENC, QuickSync, AMF, CPU), theme selection, and system tray/update/notification toggles.
-  - **Clip Settings:** Whisper model selector and default AI prompt genre.
-  - **AI Providers:** $0 cost handoff guidelines, direct API key inputs, and external provider links.
-  - **Installation & Tools:** One-Click Easy Setup card, FFmpeg status/installer, and Faster-Whisper models catalog with live download progress.
-  - **Storage Paths:** Custom directory configuration for FFmpeg binaries and Whisper model cache.
-  - **Output & Subtitles:** Subtitle preset selector (TikTok Pop, Karaoke Vibrant, Bold Yellow, Clean Minimalist, Boxed Badge), burn-in toggle, SRT export, and export directory picker.
-  - **Diagnostics & Logs:** System log viewer with Clear and Copy actions.
+### 4.4. Unified Settings Screen (`#view-settings`)
+- **General Tab:** Default clip count, duration sliders, hardware encoder selector (NVENC, QuickSync, AMF, CPU), and theme switcher.
+- **Clip Settings Tab:** Whisper model selector and default AI prompt genre.
+- **AI Providers Tab:** API key configuration for OpenAI, Gemini, and Claude with password masking.
+- **Installation & Tools Tab:**
+  - One-Click Easy Setup card (installs FFmpeg + base Whisper model simultaneously).
+  - FFmpeg detection status card with manual download button.
+  - Whisper models catalog with disk footprints and live download progress bars.
+  - **Intel Arc GPU Acceleration Card:** Hardware detection badge and OpenVINO model download manager.
+- **Storage Paths Tab:** Directory pickers for custom FFmpeg and Whisper model storage.
+- **Output & Subtitles Tab:** 5 visual caption preset cards (*TikTok Pop*, *Karaoke Vibrant*, *Bold Yellow*, *Clean Minimalist*, *Boxed Badge*) with burn-in toggles and export directory picker.
+- **Licensing Tab:** Active plan badge, device seat counter, license key activation form, and offline license file importer.
+- **Diagnostics & Logs Tab:** Real-time log viewer for `worker.log` and `updater.log`.
 
-### 4.6 Unified Persistent Bottom Bar (`#global-bottom-bar`)
-- Fixed at the bottom of the window across all screens:
-  - **Status Indicator:** Pulsing status dot (green online, amber busy, red error), status title, and operation detail.
-  - **Dynamic Progress Bar:** Gradient track with percentage and ETA when tasks are active.
-  - **Contextual Action:** "Cancel" button for long operations; "🚀 Export Selected Clips (X)" button when clips are ready in Step 3.
+### 4.5. Persistent Bottom Bar (`#global-bottom-bar`)
+Anchored at the bottom across all views:
+- **Status Indicator:** Glowing status dot (green idle, amber processing, red error), active operation title, and sub-task description.
+- **Progress Track:** Gradient animated progress bar displaying precise percentage and ETA.
+- **Context Actions:** "Cancel" button for ongoing operations; "🚀 Export Selected Clips (X)" primary action when clips are queued.
 
 ---
 
-## 5. Developer Notes
+## 5. Modals & Dialogs
 
-- Frontend entry: `src/App.UI/index.html`
-- Stylesheet: `src/App.UI/styles.css`
-- UI Controller: `src/App.UI/renderer.js`
-- Automated test script: `npm test` in `src/App.UI/` (runs syntax checks and `test_ui_structure.js`).
+### 5.1. Licensing Modal (`#license-modal`)
+- Displays current license state: `Free`, `Trial`, `Creator`, `Pro`, or `Studio`.
+- Online activation tab for entering `CLX-PRO-XXXX-XXXX-XXXX` with Cloudflare edge validation.
+- Offline activation tab for selecting `.clipx-license` files.
+- Grace period countdown warning banner when running in offline grace mode.
+
+### 5.2. Update Notification Modal (`#update-modal`)
+- Shows current installed version vs available version on GitHub Releases.
+- Markdown release notes viewer.
+- Progress bar during update download.
+- "Restart and Install" button invoking seamless NSIS in-place update.
+
+---
+*End of UI Design System & Style Guide.*
