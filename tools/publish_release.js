@@ -233,7 +233,6 @@ async function main() {
     const possibleFiles = [
         `Clipxton-Setup-${version}.exe`,
         `Clipxton-Setup-${version}.exe.blockmap`,
-        `Clipxton-${version}-Portable.exe`,
         'latest.yml',
         'SHA256SUMS.txt'
     ];

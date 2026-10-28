@@ -87,7 +87,7 @@ try {
         Write-Host '  Running unpacked directory build (electron-builder --dir)...' -ForegroundColor Gray
         & npm run pack
     } else {
-        Write-Host '  Building Standard Setup Installer & Blockmap (electron-builder --win nsis portable)...' -ForegroundColor Gray
+        Write-Host '  Building Standard Windows Setup Installer & Blockmap (electron-builder --win nsis)...' -ForegroundColor Gray
         & npm run dist
     }
     if ($LASTEXITCODE -ne 0) {
@@ -114,8 +114,6 @@ if ($PackOnly) {
 } else {
     $setupExe = Join-Path $distDir "Clipxton-Setup-$appVersion.exe"
     if (Test-Path $setupExe) { $artifacts += Get-Item $setupExe }
-    $portableExe = Join-Path $distDir "Clipxton-$appVersion-Portable.exe"
-    if (Test-Path $portableExe) { $artifacts += Get-Item $portableExe }
     $blockmap = Join-Path $distDir "Clipxton-Setup-$appVersion.exe.blockmap"
     if (Test-Path $blockmap) {
         Write-Host "  Found differential blockmap: $blockmap" -ForegroundColor Gray
