@@ -230,19 +230,23 @@ async function main() {
     console.log(`Clipxton Release Publisher v${version}`);
     console.log(`Dist directory: ${DIST_DIR}`);
 
-    const expectedFiles = [
+    const possibleFiles = [
+        `Clipxton-Setup-${version}.exe`,
+        `Clipxton-Setup-${version}.exe.blockmap`,
         `Clipxton-${version}-Portable.exe`,
         'latest.yml',
         'SHA256SUMS.txt'
     ];
 
     const assets = [];
-    for (const file of expectedFiles) {
+    for (const file of possibleFiles) {
         const fullPath = path.join(DIST_DIR, file);
-        if (!fs.existsSync(fullPath)) {
-            throw new Error(`Required release asset missing: ${fullPath}. Did you run the build first?`);
+        if (fs.existsSync(fullPath)) {
+            assets.push(fullPath);
         }
-        assets.push(fullPath);
+    }
+    if (assets.length === 0) {
+        throw new Error(`No release assets found in ${DIST_DIR}. Did you run the build first?`);
     }
 
     const token = getGitHubToken();
