@@ -5,15 +5,13 @@
   "description": "AI-Powered Video Clipper & Subtitler Desktop Application",
   "main": "main.js",
   "scripts": {
-    "postinstall": "node scripts/optimize_portable_nsis.js",
     "start": "electron .",
     "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js && node ../../tests/unit/test_settings_and_storage.js && node ../../tests/unit/test_redesigned_ui_workflow.js && node ../../tests/unit/test_all_features_and_optimizations.js",
     "test:licensing": "node ../../tests/unit/test_licensing.js",
     "test:online": "node ../../tests/unit/test_online_licensing.js",
     "test:updater": "node ../../tests/unit/test_updater.js",
     "pack": "electron-builder --dir",
-    "dist": "node scripts/optimize_portable_nsis.js && electron-builder --win nsis portable",
-    "dist:portable": "node scripts/optimize_portable_nsis.js && electron-builder --win portable",
+    "dist": "electron-builder --win nsis",
     "dist:setup": "electron-builder --win nsis"
   },
   "keywords": [
@@ -83,20 +81,9 @@
           "arch": [
             "x64"
           ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
         }
       ],
       "icon": "assets/branding/clipxton.ico"
-    },
-    "portable": {
-      "artifactName": "Clipxton-${version}-Portable.exe",
-      "splashImage": "assets/branding/splash.bmp",
-      "unpackDirName": "Clipxton-Portable-v${version}"
     },
     "nsis": {
       "oneClick": false,
