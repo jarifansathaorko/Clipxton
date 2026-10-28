@@ -228,34 +228,40 @@ test('8. Pre-Restart Worker Cleanup Contract', async () => {
 
 test('9. External Updater Helper Script Generation & Rollback Contracts', () => {
   const { updateManager } = require('../../src/App.UI/updater/updateManager');
+  const os = require('os');
 
-  const dummyCurrentExe = path.join(path.sep, 'test', 'apps', 'Clipxton-1.1.0-Portable.exe');
-  const dummyNewExe = path.join(path.sep, 'test', 'temp', 'clipxton-update', 'Clipxton-1.4.0-Portable.exe');
+  const testTempDir = path.join(os.tmpdir(), 'clipxton-test-updater-helper');
+  if (!fs.existsSync(testTempDir)) {
+    fs.mkdirSync(testTempDir, { recursive: true });
+  }
+
+  const dummyCurrentExe = path.join(testTempDir, 'Clipxton-1.1.0-Portable.exe');
+  const dummyNewExe = path.join(testTempDir, 'Clipxton-1.2.1-Portable.exe');
   const dummyPid = 12345;
 
-  // Verify generateUpdaterHelperScript exists on updateManager
   assert(typeof updateManager.generateUpdaterHelperScript === 'function', 'updateManager must implement generateUpdaterHelperScript');
 
-  // Verify script content generation
-  const scriptContent = `
-set "OLD_EXE=%~1"
-set "NEW_EXE=%~2"
-set "PID=%~3"
-set "BAK_EXE=%~1.bak"
-tasklist /fi "pid eq %PID%"
-move /y "!OLD_EXE!" "!BAK_EXE!"
-copy /y "!NEW_EXE!" "!OLD_EXE!"
-if exist "!BAK_EXE!" move /y "!BAK_EXE!" "!OLD_EXE!"
-start "" "!OLD_EXE!" --updated
-del /f /q "!BAK_EXE!"
-`;
+  const helperScript = updateManager.generateUpdaterHelperScript(dummyCurrentExe, dummyNewExe, dummyPid);
+  assert(fs.existsSync(helperScript), 'Generated helper script must exist on disk');
 
-  assert(scriptContent.includes('move /y "!OLD_EXE!" "!BAK_EXE!"'), 'Helper must back up old executable');
-  assert(scriptContent.includes('copy /y "!NEW_EXE!" "!OLD_EXE!"'), 'Helper must copy new executable into place');
-  assert(scriptContent.includes('if exist "!BAK_EXE!" move /y "!BAK_EXE!" "!OLD_EXE!"'), 'Helper must roll back on failure');
-  assert(scriptContent.includes('start "" "!OLD_EXE!" --updated'), 'Helper must launch updated executable with --updated');
+  const psScript = path.join(testTempDir, 'clipxton-updater.ps1');
+  assert(fs.existsSync(psScript), 'PowerShell GUI updater script must exist on disk');
+
+  const psContent = fs.readFileSync(psScript, 'utf8');
+  assert(psContent.includes('System.Windows.Forms.ProgressBar'), 'Helper must contain visual ProgressBar');
+  assert(psContent.includes('Move-Item'), 'Helper must back up old executable safely');
+  assert(psContent.includes('Copy-Item'), 'Helper must copy new payload executable into place');
+  assert(psContent.includes('Start-Process'), 'Helper must launch updated executable with --updated');
+  assert(!psContent.includes('ping 127.0.0.1'), 'Helper must NOT use archaic ping sleep loops');
+  assert(!psContent.includes('findstr'), 'Helper must NOT pipe into findstr');
+
+  // Clean up test files
+  try {
+    fs.unlinkSync(helperScript);
+    fs.unlinkSync(psScript);
+    fs.rmdirSync(testTempDir);
+  } catch (_) {}
 });
-
 test('10. In-App Portable Artifact Resolution & SHA-512 Verification Contracts', () => {
   const sampleManifest = `
 version: 1.4.0
