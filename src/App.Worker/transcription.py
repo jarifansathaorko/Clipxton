@@ -47,26 +47,34 @@ def _evict_cache(cache_dict):
     gc.collect()
 
 def get_openvino_whisper_pipeline(model_size: str, device: str = "GPU", storage_dir: Optional[str] = None):
-    """Loads and caches OpenVINO WhisperPipeline for Intel Arc GPU."""
+    """Loads and caches OpenVINO WhisperPipeline for hardware acceleration."""
     cache_key = (model_size, device, storage_dir)
     if cache_key not in _OPENVINO_PIPELINE_CACHE:
         _evict_cache(_OPENVINO_PIPELINE_CACHE)
         import openvino_genai as ov_genai
         from tool_manager import check_openvino_whisper_status, get_active_whisper_models_dir
+        from model_obfuscation import get_runtime_unpacked_path
+
         target_dir = storage_dir or get_active_whisper_models_dir()
         st = check_openvino_whisper_status(model_size, target_dir)
         if not st.get("installed") or not st.get("path"):
-            raise RuntimeError(f"OpenVINO model '{model_size}' is not downloaded yet.")
+            raise RuntimeError(f"Hardware accelerated model for '{model_size}' is not downloaded yet.")
+
+        p = st["path"]
+        if p.endswith(".dat") and os.path.isfile(p):
+            model_path_to_load = get_runtime_unpacked_path(p, os.path.basename(p), is_openvino=True)
+        else:
+            model_path_to_load = p
+
         pipeline_kwargs = {
             "word_timestamps": True
         }
         if str(device).upper() == "GPU":
-            # Enable hardware-accelerated Scaled Dot-Product Attention (SDPA) and latency mode on Intel Arc GPU
             pipeline_kwargs["PERFORMANCE_HINT"] = "LATENCY"
             pipeline_kwargs["GPU_ENABLE_SDPA_OPTIMIZATION"] = "YES"
 
         _OPENVINO_PIPELINE_CACHE[cache_key] = ov_genai.WhisperPipeline(
-            st["path"],
+            model_path_to_load,
             device,
             **pipeline_kwargs
         )
@@ -87,14 +95,16 @@ def transcribe_audio_file_openvino(
     import wave
     import numpy as np
 
+    from model_obfuscation import get_friendly_model_name
+    model_friendly = get_friendly_model_name(model_size, is_openvino=True)
     if progress_callback:
-        progress_callback(5.0, f"Initializing OpenVINO Intel Arc model ({model_size})...")
-        progress_callback(15.0, f"Loading OpenVINO Whisper ({model_size}) on Intel Arc GPU...")
+        progress_callback(5.0, f"Initializing {model_friendly}...")
+        progress_callback(15.0, f"Loading {model_friendly}...")
 
     pipeline = get_openvino_whisper_pipeline(model_size, device, download_root)
 
     if progress_callback:
-        progress_callback(25.0, "Reading audio and preparing for Intel Arc GPU...")
+        progress_callback(25.0, "Reading audio and preparing for Hardware Acceleration...")
 
     with wave.open(audio_path, "rb") as wf:
         n_channels = wf.getnchannels()
@@ -209,7 +219,7 @@ def transcribe_audio_file_openvino(
 
     total_dur_ms = int(total_audio_sec * 1000)
     result = TranscriptData(
-        version="1.1.0",
+        version="1.1.1",
         language="en",
         duration_ms=total_dur_ms,
         model_used=f"openvino-arc-{model_size}",
@@ -217,7 +227,7 @@ def transcribe_audio_file_openvino(
     )
 
     if progress_callback:
-        progress_callback(100.0, f"Transcribed {len(segments_list)} segments on Intel Arc GPU!")
+        progress_callback(100.0, f"Transcribed {len(segments_list)} segments with Hardware Acceleration!")
 
     return result
 
@@ -229,7 +239,7 @@ def get_whisper_model(
     download_root: Optional[str] = None
 ):
     """
-    Load (or retrieve from cache) a faster-whisper model.
+    Load (or retrieve from cache) a speech model.
     cpu_threads=0 tells CTranslate2 to use all available CPU cores,
     which maximizes utilization instead of defaulting to a single thread.
     download_root specifies the custom storage directory (if configured).
@@ -245,8 +255,20 @@ def get_whisper_model(
     if cache_key not in _MODEL_CACHE:
         _evict_cache(_MODEL_CACHE)
         from faster_whisper import WhisperModel
+        from tool_manager import check_whisper_model_status
+        from model_obfuscation import get_runtime_unpacked_path
+
+        model_path_to_load = model_size
+        st = check_whisper_model_status(model_size, download_root)
+        if st.get("installed") and st.get("path"):
+            p = st["path"]
+            if p.endswith(".dat") and os.path.isfile(p):
+                model_path_to_load = get_runtime_unpacked_path(p, os.path.basename(p), is_openvino=False)
+            elif os.path.isdir(p):
+                model_path_to_load = p
+
         _MODEL_CACHE[cache_key] = WhisperModel(
-            model_size,
+            model_path_to_load,
             device=device,
             compute_type=compute_type,
             cpu_threads=cpu_threads,
@@ -298,10 +320,12 @@ def transcribe_audio_file(
             )
         except Exception as ov_err:
             if progress_callback:
-                progress_callback(20.0, f"OpenVINO note: {str(ov_err)}, falling back to CPU...")
+                progress_callback(20.0, f"Hardware acceleration note: {str(ov_err)}, falling back to CPU...")
 
+    from model_obfuscation import get_friendly_model_name
+    friendly_name = get_friendly_model_name(model_size, is_openvino=False)
     if progress_callback:
-        progress_callback(5.0, f"Initializing transcription model ({model_size})...")
+        progress_callback(5.0, f"Initializing {friendly_name}...")
 
     # Detect device
     selected_device = "cpu"
@@ -412,7 +436,7 @@ def transcribe_audio_file(
         duration_ms = int(info.duration * 1000) if hasattr(info, "duration") and info.duration else (segments_list[-1].end_ms if segments_list else 0)
 
         result = TranscriptData(
-            version="1.1.0",
+            version="1.1.1",
             language=info.language if hasattr(info, "language") else "en",
             duration_ms=duration_ms,
             model_used=f"faster-whisper-{model_size}",

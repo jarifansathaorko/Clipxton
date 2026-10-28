@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu, nativeTheme, Tray, nativeImage } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
@@ -31,6 +31,91 @@ let workerReadyPromise = null;
 const WORKER_PORT = 8765;
 const WORKER_URL = `http://127.0.0.1:${WORKER_PORT}`;
 const LONG_JOB_TIMEOUT_MS = 12 * 60 * 60 * 1000;
+
+// System Tray and Close-to-Tray State
+let tray = null;
+let minimizeToTray = true; // Default matching UI toggle
+let isQuitting = false;
+
+function showMainWindow() {
+  if (!mainWindow || (mainWindow.isDestroyed && mainWindow.isDestroyed())) {
+    createWindow();
+    return;
+  }
+  if (!mainWindow.isVisible()) {
+    mainWindow.show();
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.focus();
+}
+
+function createTray() {
+  if (tray && !(tray.isDestroyed && tray.isDestroyed())) return tray;
+  try {
+    const icoPath = path.join(__dirname, 'assets', 'branding', 'clipxton.ico');
+    const pngPath = path.join(__dirname, 'assets', 'branding', 'clipxton_icon_only.png');
+    let trayIcon = null;
+
+    if (fs.existsSync(icoPath)) {
+      trayIcon = (nativeImage && typeof nativeImage.createFromPath === 'function') ? nativeImage.createFromPath(icoPath) : icoPath;
+    } else if (fs.existsSync(pngPath)) {
+      trayIcon = (nativeImage && typeof nativeImage.createFromPath === 'function') ? nativeImage.createFromPath(pngPath) : pngPath;
+    }
+
+    if (!trayIcon) {
+      console.warn('[Tray] Icon file not found for system tray');
+      return null;
+    }
+
+    tray = new Tray(trayIcon);
+    tray.setToolTip('Clipxton - AI Video Clip Generator');
+
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: 'Open Clipxton',
+        click: () => {
+          showMainWindow();
+        }
+      },
+      { type: 'separator' },
+      {
+        label: 'Exit Clipxton',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        }
+      }
+    ]);
+
+    tray.setContextMenu(contextMenu);
+
+    tray.on('click', () => {
+      showMainWindow();
+    });
+
+    tray.on('double-click', () => {
+      showMainWindow();
+    });
+  } catch (err) {
+    console.warn('[Tray] Failed to initialize system tray:', err);
+  }
+  return tray;
+}
+
+// Single instance lock: prevent multiple instances and focus existing window
+const gotSingleInstanceLock = (app && typeof app.requestSingleInstanceLock === 'function') ? app.requestSingleInstanceLock() : true;
+if (!gotSingleInstanceLock) {
+  if (app && typeof app.quit === 'function') app.quit();
+} else {
+  if (app && typeof app.on === 'function') {
+    app.on('second-instance', () => {
+      showMainWindow();
+    });
+  }
+}
+
 
 function makeWorkerRequest(endpoint, method = 'GET', data = null, timeoutMs = 300000) {
   return new Promise((resolve, reject) => {
@@ -349,11 +434,19 @@ function createWindow() {
         windowConfig.backgroundColor = '#fbf9f4';
         if (nativeTheme) nativeTheme.themeSource = 'light';
       }
+      if (typeof prefs.toggle_tray === 'boolean') {
+        minimizeToTray = prefs.toggle_tray;
+      }
     }
   } catch (_) {}
 
   mainWindow = new BrowserWindow(windowConfig);
   mainWindow.setMenuBarVisibility(false);
+
+  // Initialize tray if minimizeToTray is enabled
+  if (minimizeToTray) {
+    createTray();
+  }
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
@@ -369,6 +462,23 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
+  });
+
+  mainWindow.on('close', (event) => {
+    if (isQuitting) {
+      return;
+    }
+
+    if (minimizeToTray) {
+      event.preventDefault();
+      mainWindow.hide();
+      if (!tray || (tray.isDestroyed && tray.isDestroyed())) {
+        createTray();
+      }
+    } else {
+      isQuitting = true;
+      // Normal close triggers 'closed' and then 'window-all-closed' to quit cleanly
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -459,12 +569,14 @@ ipcMain.handle('worker:cancelTranscription', () => executeWorkerRequest('/api/tr
 ipcMain.handle('worker:toolsStatus', () => executeWorkerRequest('/api/tools/status'));
 ipcMain.handle('worker:toolsSetPaths', (_, paths) => executeWorkerRequest('/api/tools/set-paths', 'POST', paths));
 ipcMain.handle('worker:downloadModel', (_, opts) => executeWorkerRequest('/api/tools/download-model', 'POST', opts));
+ipcMain.handle('worker:deleteModel', (_, opts) => executeWorkerRequest('/api/tools/delete-model', 'POST', opts));
 ipcMain.handle('worker:downloadModelStatus', () => executeWorkerRequest('/api/tools/download-model/status'));
 ipcMain.handle('worker:getIntelArcStatus', () => executeWorkerRequest('/api/gpu/intel-arc-status'));
 ipcMain.handle('worker:downloadOpenVinoModel', (_, opts) => executeWorkerRequest('/api/tools/download-openvino-model', 'POST', opts));
 ipcMain.handle('worker:getOpenVinoModelStatus', () => executeWorkerRequest('/api/tools/download-openvino-model/status'));
 ipcMain.handle('worker:downloadFFmpeg', (_, opts) => executeWorkerRequest('/api/tools/download-ffmpeg', 'POST', opts));
 ipcMain.handle('worker:downloadFFmpegStatus', () => executeWorkerRequest('/api/tools/download-ffmpeg/status'));
+ipcMain.handle('worker:checkFolderForModels', (_, folderPath) => executeWorkerRequest('/api/tools/check-folder-models', 'POST', { folder_path: folderPath }));
 ipcMain.handle('worker:easySetup', (_, opts) => executeWorkerRequest('/api/tools/easy-setup', 'POST', opts));
 ipcMain.handle('worker:easySetupStatus', () => executeWorkerRequest('/api/tools/easy-setup/status'));
 ipcMain.handle('worker:manualPacket', (_, opts) => executeWorkerRequest('/api/ai/manual-packet', 'POST', opts));
@@ -545,7 +657,40 @@ ipcMain.handle('license:deactivateDevice', () => {
 });
 
 ipcMain.handle('app:quit', () => {
+  isQuitting = true;
   app.quit();
+});
+
+ipcMain.handle('app:setMinimizeToTray', async (event, enabled) => {
+  minimizeToTray = Boolean(enabled);
+  if (minimizeToTray) {
+    if (!tray || (tray.isDestroyed && tray.isDestroyed())) {
+      createTray();
+    }
+  } else {
+    if (tray && !(tray.isDestroyed && tray.isDestroyed())) {
+      try {
+        tray.destroy();
+      } catch (_) {}
+      tray = null;
+    }
+  }
+
+  try {
+    const prefsPath = path.join(app.getPath('userData'), 'clipxton_preferences.json');
+    let prefs = {};
+    if (fs.existsSync(prefsPath)) {
+      prefs = JSON.parse(fs.readFileSync(prefsPath, 'utf8')) || {};
+    }
+    prefs.toggle_tray = minimizeToTray;
+    fs.writeFileSync(prefsPath, JSON.stringify(prefs, null, 2), 'utf8');
+  } catch (_) {}
+
+  return true;
+});
+
+ipcMain.handle('app:getMinimizeToTray', async () => {
+  return minimizeToTray;
 });
 
 ipcMain.handle('app:setTheme', (_, themeName) => {
@@ -682,12 +827,17 @@ app.whenReady().then(async () => {
     onBeforeRestart: async () => cleanupWorker()
   });
 
-  // Schedule silent background update check at startup (non-blocking)
+  // Schedule silent background update check at startup (non-blocking) and periodic recurring checks
   setTimeout(() => {
     updateManager.checkForUpdates(false).catch(err => {
       console.log('[Main] Startup update check notice:', err.message);
     });
   }, 4000);
+
+  // Periodic background update check every 4 hours
+  setInterval(() => {
+    updateManager.checkForUpdates(false).catch(() => {});
+  }, 4 * 60 * 60 * 1000);
 
   // Concurrently ensure worker is running in parallel
   workerReadyPromise = ensureWorkerRunning();
@@ -713,7 +863,18 @@ function cleanupWorker() {
   }
 }
 
-app.on('before-quit', cleanupWorker);
+function handleBeforeQuit() {
+  isQuitting = true;
+  if (tray) {
+    try {
+      tray.destroy();
+    } catch (_) {}
+    tray = null;
+  }
+  cleanupWorker();
+}
+
+app.on('before-quit', handleBeforeQuit);
 app.on('will-quit', cleanupWorker);
 
 app.on('window-all-closed', () => {

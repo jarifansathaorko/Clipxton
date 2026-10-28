@@ -31,12 +31,14 @@ contextBridge.exposeInMainWorld('api', {
   getToolsStatus: () => ipcRenderer.invoke('worker:toolsStatus'),
   setToolsPaths: (paths) => ipcRenderer.invoke('worker:toolsSetPaths', paths),
   downloadWhisperModel: (opts) => ipcRenderer.invoke('worker:downloadModel', opts),
+  deleteWhisperModel: (opts) => ipcRenderer.invoke('worker:deleteModel', opts),
   getDownloadModelStatus: () => ipcRenderer.invoke('worker:downloadModelStatus'),
   getIntelArcStatus: () => ipcRenderer.invoke('worker:getIntelArcStatus'),
   downloadOpenVinoModel: (opts) => ipcRenderer.invoke('worker:downloadOpenVinoModel', opts),
   getOpenVinoModelStatus: () => ipcRenderer.invoke('worker:getOpenVinoModelStatus'),
   downloadFFmpeg: (opts) => ipcRenderer.invoke('worker:downloadFFmpeg', opts),
   getDownloadFFmpegStatus: () => ipcRenderer.invoke('worker:downloadFFmpegStatus'),
+  checkFolderForModels: (folderPath) => ipcRenderer.invoke('worker:checkFolderForModels', folderPath),
   runEasySetup: (opts) => ipcRenderer.invoke('worker:easySetup', opts),
   getEasySetupStatus: () => ipcRenderer.invoke('worker:easySetupStatus'),
   getManualHandoffPacket: (options) => ipcRenderer.invoke('worker:manualPacket', options),
@@ -70,6 +72,8 @@ contextBridge.exposeInMainWorld('api', {
   deactivateDevice: () => ipcRenderer.invoke('license:deactivateDevice'),
   quitApp: () => ipcRenderer.invoke('app:quit'),
   setNativeTheme: (theme) => ipcRenderer.invoke('app:setTheme', theme),
+  setMinimizeToTray: (enabled) => ipcRenderer.invoke('app:setMinimizeToTray', enabled),
+  getMinimizeToTray: () => ipcRenderer.invoke('app:getMinimizeToTray'),
 
   // Automatic Updates APIs
   checkForUpdates: (manual = true) => ipcRenderer.invoke('updater:check', manual),

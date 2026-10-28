@@ -42,6 +42,15 @@ if core_dir not in sys.path:
 
     sys.path.insert(0, core_dir)
 
+from model_obfuscation import (
+    get_friendly_model_name,
+    get_model_blob_name,
+    pack_model_directory,
+    unpack_model_blob,
+    get_runtime_unpacked_path,
+    migrate_legacy_models_to_containers,
+)
+
 
 
 def get_tool_config_path() -> str:
@@ -86,17 +95,17 @@ WHISPER_MODELS_CATALOG = [
 OPENVINO_MODELS_CATALOG = [
     {
         "id": "base",
-        "name": "Model V1 — Standard (Multilingual) - OpenVINO",
+        "name": "Model V1 — Standard (Multilingual) [Hardware Accelerated]",
         "size_mb": 145,
         "repo_id": "OpenVINO/whisper-base-fp16-ov",
-        "description": "Recommended default for Intel Arc GPU with multilingual support."
+        "description": "Recommended default for GPU acceleration with multilingual support."
     },
     {
         "id": "large-v3-turbo",
-        "name": "Model V2 — Enhanced (Multilingual) - OpenVINO",
+        "name": "Model V2 — Enhanced (Multilingual) [Hardware Accelerated]",
         "size_mb": 1600,
         "repo_id": "OpenVINO/whisper-large-v3-turbo-fp16-ov",
-        "description": "Turbocharged flagship model for Intel Arc GPU."
+        "description": "Turbocharged flagship model with GPU hardware acceleration."
     }
 ]
 
@@ -585,68 +594,84 @@ def check_ffmpeg_status(custom_dir: Optional[str] = None) -> Dict[str, Any]:
 def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None) -> Dict[str, Any]:
     """
     Checks if a given faster-whisper or OpenVINO model is downloaded.
+    Prefers proprietary encrypted binary containers (.dat), checks all aliases, and masks underlying identifiers.
     """
     import huggingface_hub
 
-    item = next((m for m in WHISPER_MODELS_CATALOG if m["id"] == model_id), None)
-    repo_id = item["repo_id"] if item else f"Systran/faster-whisper-{model_id}"
-    folder_name = "models--" + repo_id.replace("/", "--")
-
-    allow_patterns = [
-        "config.json",
-        "preprocessor_config.json",
-        "model.bin",
-        "tokenizer.json",
-        "vocabulary.*",
-    ]
+    norm_id = "base" if model_id in ["base", "base.en", "v1"] else "large-v3-turbo"
+    item = next((m for m in WHISPER_MODELS_CATALOG if m["id"] == norm_id), None)
+    
+    if norm_id == "base":
+        candidates = [
+            "engine_core_v1.dat",
+            "models--Systran--faster-whisper-base",
+            "models--Systran--faster-whisper-base.en",
+            "faster-whisper-base",
+            "faster-whisper-base.en",
+            "base",
+            "base.en"
+        ]
+    else:
+        candidates = [
+            "engine_core_v2.dat",
+            "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo",
+            "models--Systran--faster-whisper-large-v3",
+            "models--Systran--faster-whisper-large-v3-turbo",
+            "faster-whisper-large-v3-turbo",
+            "faster-whisper-large-v3",
+            "large-v3-turbo",
+            "large-v3"
+        ]
 
     installed = False
     local_path = ""
-
     search_dirs = get_model_search_directories(storage_dir)
 
+    # 1. Search for proprietary obfuscated binary container (.dat)
     for s_dir in search_dirs:
-        model_hub_path = os.path.join(s_dir, folder_name)
-        if os.path.isdir(model_hub_path):
-            snap_dir = os.path.join(model_hub_path, "snapshots")
-            if os.path.isdir(snap_dir):
-                snap_subdirs = [os.path.join(snap_dir, d) for d in os.listdir(snap_dir) if os.path.isdir(os.path.join(snap_dir, d))]
-                for sd in snap_subdirs:
-                    if os.path.exists(os.path.join(sd, "model.bin")):
-                        installed = True
-                        local_path = sd
-                        break
-                if installed:
-                    break
-
-            try:
-                snapshot_path = huggingface_hub.snapshot_download(
-                    repo_id,
-                    local_files_only=True,
-                    allow_patterns=allow_patterns,
-                    cache_dir=s_dir
-                )
-                if snapshot_path and os.path.exists(snapshot_path):
+        for c in candidates:
+            if c.endswith(".dat"):
+                bp = os.path.join(s_dir, c)
+                if os.path.isfile(bp):
                     installed = True
-                    local_path = snapshot_path
+                    local_path = bp
                     break
-            except Exception:
-                pass
-
-        direct_folder = os.path.join(s_dir, model_id)
-        if os.path.isdir(direct_folder) and os.path.exists(os.path.join(direct_folder, "model.bin")):
-            installed = True
-            local_path = direct_folder
+        if installed:
             break
+
+    # 2. Check for legacy/unpacked snapshot folders
+    if not installed:
+        for s_dir in search_dirs:
+            for c in candidates:
+                if c.endswith(".dat"):
+                    continue
+                cand_path = os.path.join(s_dir, c)
+                if os.path.isdir(cand_path):
+                    snap_dir = os.path.join(cand_path, "snapshots")
+                    if os.path.isdir(snap_dir):
+                        snap_subdirs = [os.path.join(snap_dir, d) for d in os.listdir(snap_dir) if os.path.isdir(os.path.join(snap_dir, d))]
+                        for sd in snap_subdirs:
+                            if os.path.exists(os.path.join(sd, "model.bin")):
+                                installed = True
+                                local_path = sd
+                                break
+                        if installed:
+                            break
+                    if os.path.exists(os.path.join(cand_path, "model.bin")):
+                        installed = True
+                        local_path = cand_path
+                        break
+            if installed:
+                break
 
     # Check if OpenVINO Intel Arc version is downloaded
     openvino_installed = False
     try:
-        ov_info = check_openvino_whisper_status(model_id, storage_dir)
+        ov_info = check_openvino_whisper_status(norm_id, storage_dir)
         if ov_info.get("installed"):
             openvino_installed = True
-            if not installed:
-                installed = True
+            installed = True
+            if not local_path:
                 local_path = ov_info.get("path", "")
     except Exception:
         pass
@@ -658,18 +683,19 @@ def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None)
     with _tool_lock:
         for task_key in ["whisper", "openvino"]:
             dl = _active_downloads.get(task_key, {})
-            if dl.get("status") == "downloading" and dl.get("model_id") == model_id:
+            if dl.get("status") == "downloading" and dl.get("model_id") in [model_id, norm_id]:
                 is_downloading = True
                 download_percent = dl.get("percent", 0.0)
                 download_message = dl.get("message", "")
                 break
 
+    friendly_name = get_friendly_model_name(norm_id, is_openvino=False)
     return {
-        "id": model_id,
-        "name": item["name"] if item else model_id,
+        "id": norm_id,
+        "name": item["name"] if item else friendly_name,
         "size_mb": item["size_mb"] if item else 0,
         "description": item["description"] if item else "",
-        "repo_id": repo_id,
+        "repo_id": friendly_name,
         "installed": False if is_downloading else installed,
         "path": local_path,
         "openvino_installed": False if is_downloading else openvino_installed,
@@ -678,328 +704,203 @@ def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None)
         "download_message": download_message
     }
 
-
-
 def detect_intel_arc_gpu() -> Dict[str, Any]:
-
     """Detects if an Intel Arc or Intel GPU is present and supported via OpenVINO."""
-
     try:
-
         import openvino as ov
-
         core = ov.Core()
-
         devices = core.available_devices
-
         has_gpu = "GPU" in devices
-
         gpu_name = ""
-
-        vram_mb = 0
-
-        execution_units = 0
-
         if has_gpu:
-
             gpu_name = core.get_property("GPU", "FULL_DEVICE_NAME")
-
-            try:
-
-                vram_bytes = core.get_property("GPU", "GPU_DEVICE_TOTAL_MEM_SIZE")
-
-                vram_mb = int(vram_bytes / (1024 * 1024))
-
-            except Exception:
-
-                pass
-
-            try:
-
-                execution_units = int(core.get_property("GPU", "GPU_EXECUTION_UNITS_COUNT"))
-
-            except Exception:
-
-                pass
-
         is_intel = ("arc" in gpu_name.lower()) or ("intel" in gpu_name.lower())
-
         return {
-
             "available": bool(has_gpu and is_intel),
-
             "device_name": gpu_name or "Intel Graphics",
-
             "device_id": "GPU",
-
-            "vram_mb": vram_mb,
-
-            "vram_gb": round(vram_mb / 1024.0, 1),
-
-            "execution_units": execution_units,
-
             "openvino_available": True
-
         }
-
     except Exception as e:
-
         return {
-
             "available": False,
-
             "device_name": "",
-
             "device_id": "",
-
-            "vram_mb": 0,
-
-            "vram_gb": 0.0,
-
-            "execution_units": 0,
-
             "openvino_available": False,
-
             "error": str(e)
-
         }
-
-
 
 def get_system_hardware_profile() -> Dict[str, Any]:
-
     """
-
     Profiles CPU cores, system RAM, and GPU VRAM to determine
-
     optimal, safe maximum performance settings for transcription and export.
-
     """
-
     import ctypes
-
     import platform
 
-
-
     logical_cores = os.cpu_count() or 4
-
     total_ram_gb = 8.0
-
     avail_ram_gb = 4.0
-
     mem_load = 50
 
-
-
     if os.name == 'nt':
-
         try:
-
             class MEMORYSTATUSEX(ctypes.Structure):
-
                 _fields_ = [
-
                     ('dwLength', ctypes.c_ulong),
-
                     ('dwMemoryLoad', ctypes.c_ulong),
-
                     ('ullTotalPhys', ctypes.c_ulonglong),
-
                     ('ullAvailPhys', ctypes.c_ulonglong),
-
                     ('ullTotalPageFile', ctypes.c_ulonglong),
-
                     ('ullAvailPageFile', ctypes.c_ulonglong),
-
                     ('ullTotalVirtual', ctypes.c_ulonglong),
-
                     ('ullAvailVirtual', ctypes.c_ulonglong),
-
                     ('sullAvailExtendedVirtual', ctypes.c_ulonglong),
-
                 ]
-
             stat = MEMORYSTATUSEX()
-
             stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-
             ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
-
             total_ram_gb = round(stat.ullTotalPhys / (1024**3), 1)
-
             avail_ram_gb = round(stat.ullAvailPhys / (1024**3), 1)
-
             mem_load = stat.dwMemoryLoad
-
         except Exception:
-
             pass
 
-
-
     arc_gpu = detect_intel_arc_gpu()
-
     cpu_name = platform.processor() or os.environ.get('PROCESSOR_IDENTIFIER', 'Multi-Core CPU')
-
     try:
-
         import openvino as ov
-
         core = ov.Core()
-
         if 'CPU' in core.available_devices:
-
             cpu_name = core.get_property('CPU', 'FULL_DEVICE_NAME')
-
     except Exception:
-
         pass
 
-
-
     optimal_threads = max(1, min(16, logical_cores - 1))
-
     vram_mb = arc_gpu.get('vram_mb', 0)
 
-
-
     # Calculate optimal model size recommendation based on available VRAM and RAM
-
     if arc_gpu.get('available') and vram_mb >= 7000:
-
         recommended_model = "large-v3-turbo"
-
     elif arc_gpu.get('available') and vram_mb >= 3500:
-
         recommended_model = "large-v3-turbo"
-
     elif total_ram_gb >= 15.0:
-
         recommended_model = "large-v3-turbo"
-
     else:
-
         recommended_model = "base"
 
-
-
     return {
-
         "cpu": {
-
             "name": cpu_name,
-
             "logical_cores": logical_cores,
-
             "optimal_threads": optimal_threads
-
         },
-
         "memory": {
-
             "total_gb": total_ram_gb,
-
             "available_gb": avail_ram_gb,
-
             "load_percent": mem_load
-
         },
-
         "gpu": arc_gpu,
-
         "recommendations": {
-
             "optimal_whisper_model": recommended_model,
-
             "optimal_encoder": "h264_qsv" if arc_gpu.get("available") else "libx264",
-
             "optimal_ffmpeg_threads": optimal_threads,
-
             "power_mode": "Maximum Safe Hardware Power (Intel Arc GPU Accelerated)" if arc_gpu.get("available") else "Optimized Safe CPU Power"
-
         }
-
     }
-
-
 
 def check_openvino_whisper_status(model_id: str = "base", storage_dir: Optional[str] = None) -> Dict[str, Any]:
     """
     Checks if a given OpenVINO Whisper model is downloaded across all search locations.
+    Prefers proprietary encrypted binary containers (.dat), checks all aliases, and masks underlying identifiers.
     """
     import huggingface_hub
 
-    norm_id = "base" if model_id in ["base.en", "base"] else model_id
-    item = next((m for m in OPENVINO_MODELS_CATALOG if m["id"] in [model_id, norm_id]), None)
-    if not item:
-        return {
-            "id": model_id,
-            "name": model_id,
-            "size_mb": 140,
-            "description": "",
-            "repo_id": f"OpenVINO/whisper-{model_id}-fp16-ov",
-            "installed": False,
-            "path": ""
-        }
-
-    repo_id = item["repo_id"]
-    folder_name = "models--" + repo_id.replace("/", "--")
+    norm_id = "base" if model_id in ["base", "base.en", "v1"] else "large-v3-turbo"
+    item = next((m for m in OPENVINO_MODELS_CATALOG if m["id"] == norm_id), None)
+    
+    if norm_id == "base":
+        candidates = [
+            "engine_accel_v1.dat",
+            "models--OpenVINO--whisper-base-fp16-ov",
+            "models--OpenVINO--whisper-base.en-fp16-ov",
+            "whisper-base-fp16-ov",
+            "whisper-base.en-fp16-ov",
+            "base",
+            "base.en"
+        ]
+    else:
+        candidates = [
+            "engine_accel_v2.dat",
+            "models--OpenVINO--whisper-large-v3-turbo-fp16-ov",
+            "models--OpenVINO--whisper-large-v3-fp16-ov",
+            "whisper-large-v3-turbo-fp16-ov",
+            "whisper-large-v3-fp16-ov",
+            "large-v3-turbo",
+            "large-v3"
+        ]
 
     installed = False
     local_path = ""
-
     search_dirs = get_model_search_directories(storage_dir)
 
+    # 1. Search for proprietary obfuscated binary container (.dat)
     for s_dir in search_dirs:
-        model_hub_path = os.path.join(s_dir, folder_name)
-        if os.path.isdir(model_hub_path):
-            snap_dir = os.path.join(model_hub_path, "snapshots")
-            if os.path.isdir(snap_dir):
-                snap_subdirs = [os.path.join(snap_dir, d) for d in os.listdir(snap_dir) if os.path.isdir(os.path.join(snap_dir, d))]
-                for sd in snap_subdirs:
-                    if any(f.endswith(".xml") for f in os.listdir(sd)):
-                        installed = True
-                        local_path = sd
-                        break
-                if installed:
-                    break
-
-            try:
-                snapshot_path = huggingface_hub.snapshot_download(repo_id, local_files_only=True, cache_dir=s_dir)
-                if snapshot_path and os.path.exists(snapshot_path):
+        for c in candidates:
+            if c.endswith(".dat"):
+                bp = os.path.join(s_dir, c)
+                if os.path.isfile(bp):
                     installed = True
-                    local_path = snapshot_path
+                    local_path = bp
                     break
-            except Exception:
-                pass
+        if installed:
+            break
 
-        direct_folder = os.path.join(s_dir, model_id)
-        if os.path.isdir(direct_folder):
-            if any(os.path.exists(os.path.join(direct_folder, f)) for f in ["openvino_model.xml", "openvino_decoder_model.xml", "openvino_detokenizer.xml"]):
-                installed = True
-                local_path = direct_folder
+    # 2. Check for legacy/unpacked snapshot folders
+    if not installed:
+        for s_dir in search_dirs:
+            for c in candidates:
+                if c.endswith(".dat"):
+                    continue
+                cand_path = os.path.join(s_dir, c)
+                if os.path.isdir(cand_path):
+                    snap_dir = os.path.join(cand_path, "snapshots")
+                    if os.path.isdir(snap_dir):
+                        snap_subdirs = [os.path.join(snap_dir, d) for d in os.listdir(snap_dir) if os.path.isdir(os.path.join(snap_dir, d))]
+                        for sd in snap_subdirs:
+                            if any(f.endswith(".xml") for f in os.listdir(sd)):
+                                installed = True
+                                local_path = sd
+                                break
+                        if installed:
+                            break
+                    if any(f.endswith(".xml") for f in os.listdir(cand_path)):
+                        installed = True
+                        local_path = cand_path
+                        break
+            if installed:
                 break
 
+    friendly_name = get_friendly_model_name(norm_id, is_openvino=True)
     return {
-        "id": model_id,
-        "name": item["name"] if item else model_id,
+        "id": norm_id,
+        "name": item["name"] if item else friendly_name,
         "size_mb": item["size_mb"] if item else 140,
         "description": item["description"] if item else "",
-        "repo_id": repo_id,
+        "repo_id": friendly_name,
         "installed": installed,
         "path": local_path
     }
 
-
-
 def get_all_tools_status() -> Dict[str, Any]:
-
     """Aggregates status of FFmpeg and all registered Whisper models."""
-
     ffmpeg_info = check_ffmpeg_status()
-
     active_models_dir = get_active_whisper_models_dir()
+    if active_models_dir and os.path.isdir(active_models_dir):
+        try:
+            migrate_legacy_models_to_containers(active_models_dir)
+        except Exception:
+            pass
 
 
 
@@ -1051,410 +952,278 @@ def get_all_tools_status() -> Dict[str, Any]:
 
 
 def download_whisper_model(
-
     model_id: str,
-
     storage_dir: Optional[str] = None,
-
     progress_callback: Optional[Callable[[float, str], None]] = None,
-
     use_openvino: Optional[bool] = None
-
 ) -> str:
-
     """
-
-    Downloads a faster-whisper or OpenVINO model from Hugging Face with progress callbacks.
-
-    Saves to storage_dir or active whisper_models_dir.
-
+    Downloads a speech model with progress callbacks and securely encapsulates
+    it into an obfuscated binary container in utility storage.
+    Automatically detects Intel Arc GPU to download the hardware accelerated model.
     """
+    if use_openvino is None:
+        try:
+            arc_info = detect_intel_arc_gpu()
+            if arc_info.get("available"):
+                use_openvino = True
+        except Exception:
+            use_openvino = False
 
     if use_openvino:
+        return download_openvino_whisper_model(model_id, storage_dir=storage_dir, progress_callback=progress_callback)
 
+    if storage_dir and os.path.isdir(storage_dir):
+        try:
+            save_tool_config(whisper_models_dir=os.path.abspath(storage_dir))
+        except Exception:
+            pass
+    if use_openvino:
         return download_openvino_whisper_model(model_id, storage_dir=storage_dir, progress_callback=progress_callback)
 
     import huggingface_hub
+    import tempfile
+    import shutil
 
     target_storage = storage_dir or get_active_whisper_models_dir()
-
     if target_storage:
-
+        os.makedirs(target_storage, exist_ok=True)
+    else:
+        target_storage = os.path.expanduser(os.path.join("~", ".cache", "huggingface", "hub"))
         os.makedirs(target_storage, exist_ok=True)
 
-
-
     item = next((m for m in WHISPER_MODELS_CATALOG if m["id"] == model_id), None)
-
     repo_id = item["repo_id"] if item else f"Systran/faster-whisper-{model_id}"
-
-    total_est_mb = item["size_mb"] if item else 150
-
-
+    friendly_name = get_friendly_model_name(model_id, is_openvino=False)
+    blob_name = get_model_blob_name(model_id, is_openvino=False)
+    final_blob_path = os.path.join(target_storage, blob_name)
 
     allow_patterns = [
-
         "config.json",
-
         "preprocessor_config.json",
-
         "model.bin",
-
         "tokenizer.json",
-
         "vocabulary.*",
-
     ]
 
-
-
     with _tool_lock:
-
         _active_downloads["whisper"] = {
-
             "status": "downloading",
-
             "model_id": model_id,
-
             "percent": 5.0,
-
-            "message": f"Connecting to Hugging Face repository ({repo_id})...",
-
+            "message": "Connecting to speech engine repository...",
             "error": None
-
         }
 
-
-
     if progress_callback:
-
-        progress_callback(5.0, f"Connecting to Hugging Face ({model_id})...")
-
-
-
-    # Custom TQDM tracker to bridge huggingface_hub progress into our UI
+        progress_callback(5.0, "Connecting to speech engine repository...")
 
     import tqdm
 
-
-
     class ProgressTqdm(tqdm.tqdm):
-
-        def __init__(self, *args, **kwargs):
-
-            super().__init__(*args, **kwargs)
-
-
-
         def update(self, n=1):
-
             super().update(n)
-
             if self.total and self.total > 0:
-
-                pct = min(98.0, max(5.0, (self.n / self.total) * 98.0))
-
+                pct = min(94.0, max(5.0, (self.n / self.total) * 94.0))
                 mb_curr = self.n / (1024 * 1024)
-
                 mb_tot = self.total / (1024 * 1024)
-
-                msg = f"Downloading {model_id}: {mb_curr:.1f} MB / {mb_tot:.1f} MB ({pct:.1f}%)"
-
+                msg = f"Downloading {friendly_name}: {mb_curr:.1f} MB / {mb_tot:.1f} MB ({pct:.1f}%)"
             else:
-
                 pct = 50.0
-
-                msg = f"Downloading model files for {model_id}..."
-
-
+                msg = f"Downloading speech model files..."
 
             with _tool_lock:
-
                 _active_downloads["whisper"]["percent"] = round(pct, 1)
-
                 _active_downloads["whisper"]["message"] = msg
 
-
-
             if progress_callback:
-
                 progress_callback(pct, msg)
 
-
-
+    staging_dir = tempfile.mkdtemp(prefix="cx_stage_core_")
     try:
-
         kwargs: Dict[str, Any] = {
-
             "allow_patterns": allow_patterns,
-
-            "tqdm_class": ProgressTqdm
-
+            "tqdm_class": ProgressTqdm,
+            "cache_dir": staging_dir
         }
 
-        if target_storage:
-
-            kwargs["cache_dir"] = target_storage
-
-
-
-        model_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
-
-
-
-        with _tool_lock:
-
-            _active_downloads["whisper"] = {
-
-                "status": "completed",
-
-                "model_id": model_id,
-
-                "percent": 100.0,
-
-                "message": f"Model {model_id} downloaded successfully!",
-
-                "path": model_path,
-
-                "error": None
-
-            }
-
-
+        huggingface_hub.snapshot_download(repo_id, **kwargs)
 
         if progress_callback:
+            progress_callback(96.0, f"Securing and optimizing {friendly_name}...")
 
-            progress_callback(100.0, f"Model {model_id} downloaded successfully.")
+        # Find snapshot directory
+        snap_dir = None
+        for root, _, files in os.walk(staging_dir):
+            if "model.bin" in files:
+                snap_dir = root
+                break
+        if not snap_dir:
+            snap_dir = staging_dir
 
+        pack_model_directory(snap_dir, final_blob_path)
 
+        with _tool_lock:
+            _active_downloads["whisper"] = {
+                "status": "completed",
+                "model_id": model_id,
+                "percent": 100.0,
+                "message": f"{friendly_name} ready!",
+                "path": final_blob_path,
+                "error": None
+            }
 
-        return model_path
+        if progress_callback:
+            progress_callback(100.0, f"{friendly_name} ready.")
 
-
+        return final_blob_path
 
     except Exception as e:
-
         with _tool_lock:
-
             _active_downloads["whisper"] = {
-
                 "status": "error",
-
                 "model_id": model_id,
-
                 "percent": 0.0,
-
                 "message": f"Download failed: {str(e)}",
-
                 "error": str(e)
-
             }
-
         if progress_callback:
-
             progress_callback(0.0, f"Download failed: {str(e)}")
-
         raise
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 
 def download_openvino_whisper_model(
-
     model_id: str = "base",
-
     storage_dir: Optional[str] = None,
-
     progress_callback: Optional[Callable[[float, str], None]] = None
-
 ) -> str:
-
     """
-
-    Downloads an OpenVINO Whisper model optimized for Intel Arc GPU with progress callbacks.
-
-    Saves to storage_dir or active whisper_models_dir.
-
+    Downloads an OpenVINO model optimized for GPU hardware acceleration with progress callbacks
+    and securely encapsulates it into an obfuscated binary container in utility storage.
     """
-
+    if storage_dir and os.path.isdir(storage_dir):
+        try:
+            save_tool_config(whisper_models_dir=os.path.abspath(storage_dir))
+        except Exception:
+            pass
     import huggingface_hub
+    import tempfile
+    import shutil
 
     target_storage = storage_dir or get_active_whisper_models_dir()
-
     if target_storage:
-
+        os.makedirs(target_storage, exist_ok=True)
+    else:
+        target_storage = os.path.expanduser(os.path.join("~", ".cache", "huggingface", "hub"))
         os.makedirs(target_storage, exist_ok=True)
 
-
-
     item = next((m for m in OPENVINO_MODELS_CATALOG if m["id"] == model_id), None)
-
     repo_id = item["repo_id"] if item else f"OpenVINO/whisper-{model_id}-fp16-ov"
-
-
+    friendly_name = get_friendly_model_name(model_id, is_openvino=True)
+    blob_name = get_model_blob_name(model_id, is_openvino=True)
+    final_blob_path = os.path.join(target_storage, blob_name)
 
     with _tool_lock:
-
         ov_dl_state = {
-
             "status": "downloading",
-
             "model_id": model_id,
-
             "percent": 5.0,
-
-            "message": f"Connecting to OpenVINO repository ({repo_id})...",
-
+            "message": "Connecting to hardware acceleration repository...",
             "error": None
-
         }
-
         _active_downloads["openvino"] = ov_dl_state
-
         _active_downloads["whisper"] = ov_dl_state
 
-
-
     if progress_callback:
-
-        progress_callback(5.0, f"Connecting to OpenVINO Hugging Face ({model_id})...")
-
-
+        progress_callback(5.0, "Connecting to hardware acceleration repository...")
 
     import tqdm
 
-
-
     class OpenVinoProgressTqdm(tqdm.tqdm):
-
         def update(self, n=1):
-
             super().update(n)
-
             if self.total and self.total > 0:
-
-                pct = min(98.0, max(5.0, (self.n / self.total) * 98.0))
-
+                pct = min(94.0, max(5.0, (self.n / self.total) * 94.0))
                 mb_curr = self.n / (1024 * 1024)
-
                 mb_tot = self.total / (1024 * 1024)
-
-                msg = f"Downloading OpenVINO {model_id}: {mb_curr:.1f} MB / {mb_tot:.1f} MB ({pct:.1f}%)"
-
+                msg = f"Downloading {friendly_name}: {mb_curr:.1f} MB / {mb_tot:.1f} MB ({pct:.1f}%)"
             else:
-
                 pct = 50.0
-
-                msg = f"Downloading OpenVINO model files for {model_id}..."
-
-
+                msg = f"Downloading hardware accelerated speech model files..."
 
             with _tool_lock:
-
                 ov_dl_update = {
-
                     "status": "downloading",
-
                     "model_id": model_id,
-
                     "percent": round(pct, 1),
-
                     "message": msg,
-
                     "error": None
-
                 }
-
                 _active_downloads["openvino"] = ov_dl_update
-
                 _active_downloads["whisper"] = ov_dl_update
 
-
-
             if progress_callback:
-
                 progress_callback(pct, msg)
 
-
-
+    staging_dir = tempfile.mkdtemp(prefix="cx_stage_accel_")
     try:
-
         kwargs: Dict[str, Any] = {
-
-            "tqdm_class": OpenVinoProgressTqdm
-
+            "tqdm_class": OpenVinoProgressTqdm,
+            "cache_dir": staging_dir
         }
 
-        if target_storage:
+        huggingface_hub.snapshot_download(repo_id, **kwargs)
 
-            kwargs["cache_dir"] = target_storage
+        if progress_callback:
+            progress_callback(96.0, f"Securing and optimizing {friendly_name}...")
 
+        # Find snapshot directory
+        snap_dir = None
+        for root, _, files in os.walk(staging_dir):
+            if any(f.endswith(".xml") for f in files):
+                snap_dir = root
+                break
+        if not snap_dir:
+            snap_dir = staging_dir
 
-
-        model_path = huggingface_hub.snapshot_download(repo_id, **kwargs)
-
-
+        pack_model_directory(snap_dir, final_blob_path)
 
         with _tool_lock:
-
             ov_dl_comp = {
-
                 "status": "completed",
-
                 "model_id": model_id,
-
                 "percent": 100.0,
-
-                "message": f"OpenVINO model {model_id} downloaded successfully!",
-
-                "path": model_path,
-
+                "message": f"{friendly_name} ready!",
+                "path": final_blob_path,
                 "error": None
-
             }
-
             _active_downloads["openvino"] = ov_dl_comp
-
             _active_downloads["whisper"] = ov_dl_comp
 
-
-
         if progress_callback:
+            progress_callback(100.0, f"{friendly_name} ready.")
 
-            progress_callback(100.0, f"OpenVINO model {model_id} downloaded successfully.")
-
-
-
-        return model_path
-
-
+        return final_blob_path
 
     except Exception as e:
-
         with _tool_lock:
-
             ov_dl_err = {
-
                 "status": "error",
-
                 "model_id": model_id,
-
                 "percent": 0.0,
-
-                "message": f"OpenVINO download failed: {str(e)}",
-
+                "message": f"Download failed: {str(e)}",
                 "error": str(e)
-
             }
-
             _active_downloads["openvino"] = ov_dl_err
-
             _active_downloads["whisper"] = ov_dl_err
-
         if progress_callback:
-
             progress_callback(0.0, f"Download failed: {str(e)}")
-
         raise
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 
@@ -1866,3 +1635,245 @@ def get_download_status(task_name: str) -> Dict[str, Any]:
 
         return dict(_active_downloads.get(task_name, {"status": "idle", "percent": 0.0, "message": "Idle"}))
 
+
+
+def check_folder_for_models(folder_path: Optional[str]) -> Dict[str, Any]:
+    """
+    Checks if a user-selected folder contains any downloaded Whisper models
+    (Model V1, Model V2, or OpenVINO models; obfuscated .dat containers or snapshot folders).
+    If valid models are found:
+      - Automatically saves whisper_models_dir in tool_config.json
+      - Automatically checks and links FFmpeg if present in the folder
+      - Returns {"success": True, "found": True, "models": [...], "directory": effective_dir, "message": "..."}
+    If no valid models are found:
+      - Does not alter tool_config.json
+      - Returns {"success": True, "found": False, "models": [], "message": "There aren't any downloaded versions in this folder."}
+    """
+    if not folder_path or not isinstance(folder_path, str) or not os.path.isdir(folder_path.strip()):
+        return {
+            "success": True,
+            "found": False,
+            "models": [],
+            "message": "There aren't any downloaded versions in this folder."
+        }
+
+    abs_path = os.path.abspath(folder_path.strip())
+
+    # Candidate directories to inspect within the selected root
+    search_dirs = [abs_path]
+    sub_names = [
+        "models",
+        os.path.join("models", "whisper"),
+        os.path.join(".clipx_engine", "sys_data"),
+        "sys_data",
+        "whisper",
+        "hub",
+        os.path.join(".cache", "huggingface", "hub")
+    ]
+    for sn in sub_names:
+        p = os.path.join(abs_path, sn)
+        if os.path.isdir(p) and p not in search_dirs:
+            search_dirs.append(p)
+
+    v1_candidates = [
+        "engine_core_v1.dat",
+        "engine_accel_v1.dat",
+        "models--Systran--faster-whisper-base",
+        "models--Systran--faster-whisper-base.en",
+        "faster-whisper-base",
+        "faster-whisper-base.en",
+        "base",
+        "base.en",
+        "models--OpenVINO--whisper-base.en-fp16-ov"
+    ]
+
+    v2_candidates = [
+        "engine_core_v2.dat",
+        "engine_accel_v2.dat",
+        "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo",
+        "models--Systran--faster-whisper-large-v3",
+        "models--Systran--faster-whisper-large-v3-turbo",
+        "faster-whisper-large-v3-turbo",
+        "faster-whisper-large-v3",
+        "large-v3-turbo",
+        "large-v3",
+        "models--OpenVINO--whisper-large-v3-turbo-fp16-ov"
+    ]
+
+    def _is_valid_model_entry(entry_path: str) -> bool:
+        if os.path.isfile(entry_path):
+            if not (entry_path.endswith(".dat") and os.path.getsize(entry_path) > 1024 * 1024):
+                return False
+            try:
+                from model_obfuscation import OBFUSCATION_HEADER
+                with open(entry_path, "rb") as f:
+                    return f.read(len(OBFUSCATION_HEADER)) == OBFUSCATION_HEADER
+            except Exception:
+                return False
+        elif os.path.isdir(entry_path):
+            for root, dirs, files in os.walk(entry_path):
+                for f in files:
+                    if f in ["model.bin", "openvino_model.xml", "openvino_model.bin", "model.safetensors"]:
+                        return True
+                    if f.endswith(".bin") or f.endswith(".xml") or f.endswith(".dat"):
+                        if os.path.getsize(os.path.join(root, f)) > 1024 * 1024:
+                            return True
+        return False
+
+    has_v1 = False
+    has_v2 = False
+    effective_model_dir = abs_path
+
+    for s_dir in search_dirs:
+        for c in v1_candidates:
+            target = os.path.join(s_dir, c)
+            if os.path.exists(target) and _is_valid_model_entry(target):
+                has_v1 = True
+                effective_model_dir = s_dir
+                break
+
+        for c in v2_candidates:
+            target = os.path.join(s_dir, c)
+            if os.path.exists(target) and _is_valid_model_entry(target):
+                has_v2 = True
+                effective_model_dir = s_dir
+                break
+
+    found_models = []
+    if has_v1:
+        found_models.append("base")
+    if has_v2:
+        found_models.append("large-v3-turbo")
+
+    if not found_models:
+        return {
+            "success": True,
+            "found": False,
+            "models": [],
+            "message": "There aren't any downloaded versions in this folder."
+        }
+
+    # Save verified whisper_models_dir
+    save_tool_config(whisper_models_dir=effective_model_dir)
+
+    # Also check if FFmpeg exists in the chosen folder or standard subdirectories
+    ff_search_dirs = [
+        abs_path,
+        os.path.join(abs_path, "bin"),
+        os.path.join(abs_path, "ffmpeg", "bin"),
+        os.path.join(abs_path, ".clipx_engine", "bin")
+    ]
+    for fd in ff_search_dirs:
+        exe = os.path.join(fd, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        if os.path.isfile(exe):
+            save_tool_config(ffmpeg_dir=fd)
+            break
+
+    return {
+        "success": True,
+        "found": True,
+        "models": found_models,
+        "directory": effective_model_dir,
+        "message": "Downloaded models verified and linked successfully!"
+    }
+
+
+def delete_whisper_model(model_id: str, storage_dir: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Deletes all files and directories corresponding to a specific speech model
+    (both standard/CPU and OpenVINO hardware accelerated versions, .dat containers,
+    and legacy snapshot directories) across all search directories.
+    Also evicts active transcription and pipeline caches.
+    """
+    import shutil
+    norm_id = "base" if model_id in ["base", "base.en", "v1"] else "large-v3-turbo"
+
+    if norm_id == "base":
+        candidates = [
+            "engine_core_v1.dat",
+            "engine_accel_v1.dat",
+            "models--Systran--faster-whisper-base",
+            "models--Systran--faster-whisper-base.en",
+            "models--OpenVINO--whisper-base-fp16-ov",
+            "models--OpenVINO--whisper-base.en-fp16-ov",
+            "faster-whisper-base",
+            "faster-whisper-base.en",
+            "whisper-base-fp16-ov",
+            "whisper-base.en-fp16-ov",
+            "base",
+            "base.en"
+        ]
+    else:
+        candidates = [
+            "engine_core_v2.dat",
+            "engine_accel_v2.dat",
+            "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo",
+            "models--Systran--faster-whisper-large-v3",
+            "models--Systran--faster-whisper-large-v3-turbo",
+            "models--OpenVINO--whisper-large-v3-turbo-fp16-ov",
+            "models--OpenVINO--whisper-large-v3-fp16-ov",
+            "faster-whisper-large-v3-turbo",
+            "faster-whisper-large-v3",
+            "whisper-large-v3-turbo-fp16-ov",
+            "whisper-large-v3-fp16-ov",
+            "large-v3-turbo",
+            "large-v3"
+        ]
+
+    search_dirs = get_model_search_directories(storage_dir)
+    deleted_files = []
+    deleted_dirs = []
+
+    for s_dir in search_dirs:
+        if not os.path.isdir(s_dir):
+            continue
+        for c in candidates:
+            target_path = os.path.join(s_dir, c)
+            if os.path.isfile(target_path):
+                try:
+                    os.remove(target_path)
+                    deleted_files.append(target_path)
+                except Exception as ex:
+                    sys.stderr.write(f"[ToolManager] Failed to delete file {target_path}: {ex}\n")
+            elif os.path.isdir(target_path):
+                try:
+                    shutil.rmtree(target_path, ignore_errors=True)
+                    deleted_dirs.append(target_path)
+                except Exception as ex:
+                    sys.stderr.write(f"[ToolManager] Failed to delete directory {target_path}: {ex}\n")
+
+    # Clear volatile runtime unpacked directories if any exist in temp
+    try:
+        from model_obfuscation import _UNPACKED_CACHE, _UNPACK_LOCK
+        with _UNPACK_LOCK:
+            keys_to_del = []
+            for k, p in list(_UNPACKED_CACHE.items()):
+                if norm_id in k or (norm_id == "base" and "v1" in k) or (norm_id == "large-v3-turbo" and "v2" in k):
+                    if os.path.isdir(p):
+                        shutil.rmtree(p, ignore_errors=True)
+                    keys_to_del.append(k)
+            for k in keys_to_del:
+                _UNPACKED_CACHE.pop(k, None)
+    except Exception:
+        pass
+
+    # Clear active transcription in-memory model caches
+    try:
+        from transcription import _MODEL_CACHE, _OPENVINO_PIPELINE_CACHE
+        for k in list(_MODEL_CACHE.keys()):
+            if norm_id in str(k):
+                _MODEL_CACHE.pop(k, None)
+        for k in list(_OPENVINO_PIPELINE_CACHE.keys()):
+            if norm_id in str(k):
+                _OPENVINO_PIPELINE_CACHE.pop(k, None)
+    except Exception:
+        pass
+
+    return {
+        "success": True,
+        "model_id": norm_id,
+        "deleted_count": len(deleted_files) + len(deleted_dirs),
+        "deleted_files": deleted_files,
+        "deleted_dirs": deleted_dirs,
+        "message": f"Model {norm_id} deleted successfully."
+    }

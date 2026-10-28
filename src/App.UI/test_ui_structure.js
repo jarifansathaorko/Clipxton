@@ -86,7 +86,6 @@ const settingsElements = [
   'tab-content-logs',
   'tab-content-license',
   'license-status-badge',
-  'btn-import-license-file',
   'online-license-key-input',
   'btn-activate-online-key',
   'btn-validate-now',
@@ -139,7 +138,7 @@ assert(html.includes('id="startup-license-overlay"'), 'index.html must include s
 assert(html.includes('id="startup-key-input"'), 'index.html must include startup-key-input');
 assert(html.includes('id="btn-startup-activate"'), 'index.html must include btn-startup-activate');
 assert(css.includes('.startup-license-overlay'), 'styles.css must style .startup-license-overlay');
-console.log('✓ Offline & Online hybrid licensing and Startup Activation Gate verified');
+console.log('✓ Online licensing and Startup Activation Gate verified');
 
 // 5c. Verify Automatic Updates Contracts (electron-updater & native prompts)
 assert(preloadJs.includes('checkForUpdates'), 'preload.js must expose checkForUpdates');

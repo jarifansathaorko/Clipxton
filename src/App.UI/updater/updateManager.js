@@ -1,19 +1,31 @@
 /**
  * Clipxton Automatic Update Manager
  * 
- * Powered by electron-updater for Windows NSIS installations.
  * Features:
- * - Anonymous, zero-token public release checks against public distributions repo
- * - Full user consent before download & installation
- * - Detection & graceful handling of portable build vs installed NSIS build
- * - Offline mode, timeout, cancellation, and error handling
- * - Clean background worker shutdown before installer restart
+ * - Seamless Over-The-Air (OTA) in-app update experience for Portable and Installed builds
+ * - Anonymous, zero-token public release checks against public releases repo (clipxton-releases)
+ * - Cryptographic SHA-512 checksum integrity verification before installation
+ * - In-app download streaming with real-time percentage progress
+ * - External updater helper with PID wait, automatic backup, swap, and rollback resilience
+ * - Clean background worker shutdown before restart
  * - Structured logging to userData/logs/updater.log
  */
 
-const { app, dialog, shell, ipcMain } = require('electron');
+const electron = require('electron');
+const app = electron && electron.app ? electron.app : {
+  getVersion: () => '1.1.0',
+  getPath: (name) => path.join(require('os').tmpdir(), 'clipxton-test-' + (name || 'userData')),
+  isPackaged: false,
+  quit: () => {}
+};
+const dialog = electron && electron.dialog ? electron.dialog : {};
+const shell = electron && electron.shell ? electron.shell : {};
+const ipcMain = electron && electron.ipcMain ? electron.ipcMain : { handle: () => {} };
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+const https = require('https');
+const { spawn } = require('child_process');
 
 let autoUpdater = null;
 try {
@@ -27,6 +39,7 @@ class UpdateManager {
     this.mainWindow = null;
     this.cleanupCallback = null;
     this.cancellationToken = null;
+    this.activeRequest = null;
     this.isManualCheck = false;
     this.state = {
       status: 'idle', // idle | checking | available | not-available | downloading | downloaded | error
@@ -34,6 +47,11 @@ class UpdateManager {
       availableVersion: null,
       releaseNotes: null,
       releaseDate: null,
+      artifactUrl: null,
+      artifactFilename: null,
+      artifactSha512: null,
+      artifactSize: 0,
+      downloadedFilePath: null,
       downloadProgress: null,
       error: null,
       isPortable: this.isPortableBuild(),
@@ -79,93 +97,47 @@ class UpdateManager {
     this.mainWindow = mainWindow;
     this.cleanupCallback = options.onBeforeRestart || null;
 
-    if (!autoUpdater) {
-      this.log('warn', 'autoUpdater is not available; updater disabled.');
-      return;
-    }
-
-    // Configure electron-updater
-    autoUpdater.autoDownload = false; // Strictly ask before downloading!
-    autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.allowPrerelease = false;
-    autoUpdater.allowDowngrade = false;
-
-    // Use our custom logger
-    autoUpdater.logger = {
-      info: (msg) => this.log('info', msg),
-      warn: (msg) => this.log('warn', msg),
-      error: (msg) => this.log('error', msg)
-    };
-
-    // Attach updater events
-    autoUpdater.on('checking-for-update', () => {
-      this.state.status = 'checking';
-      this.state.error = null;
-      this.state.lastCheckTime = new Date().toISOString();
-      this.log('info', `Checking for updates (current version: v${this.state.currentVersion})...`);
-      this._notifyRenderer();
-    });
-
-    autoUpdater.on('update-available', (info) => {
-      this.state.status = 'available';
-      this.state.availableVersion = info.version;
-      this.state.releaseDate = info.releaseDate || null;
-      this.state.releaseNotes = this._formatReleaseNotes(info.releaseNotes);
-      this.log('info', `Update available: v${info.version}`, { current: this.state.currentVersion });
-      this._notifyRenderer();
-
-      // Show native prompt asking user if they want to download
-      this._promptUpdateAvailable(info);
-    });
-
-    autoUpdater.on('update-not-available', (info) => {
-      this.state.status = 'not-available';
-      this.state.availableVersion = info.version;
-      this.log('info', `Update not available. Current version v${this.state.currentVersion} is up to date.`);
-      this._notifyRenderer();
-
-      if (this.isManualCheck) {
-        this._showUpToDateDialog();
-      }
-    });
-
-    autoUpdater.on('download-progress', (progressObj) => {
-      this.state.status = 'downloading';
-      this.state.downloadProgress = {
-        percent: Math.round(progressObj.percent || 0),
-        bytesPerSecond: progressObj.bytesPerSecond || 0,
-        transferred: progressObj.transferred || 0,
-        total: progressObj.total || 0
+    if (autoUpdater) {
+      autoUpdater.autoDownload = false;
+      autoUpdater.autoInstallOnAppQuit = true;
+      autoUpdater.allowPrerelease = false;
+      autoUpdater.allowDowngrade = false;
+      autoUpdater.logger = {
+        info: (msg) => this.log('info', msg),
+        warn: (msg) => this.log('warn', msg),
+        error: (msg) => this.log('error', msg)
       };
-      this._notifyRenderer();
-    });
 
-    autoUpdater.on('update-downloaded', (info) => {
-      this.state.status = 'downloaded';
-      this.state.downloadProgress = { percent: 100 };
-      this.log('info', `Update downloaded successfully: v${info.version}`);
-      this._notifyRenderer();
-
-      this._promptUpdateDownloaded(info);
-    });
-
-    autoUpdater.on('error', (err) => {
-      const errMsg = err == null ? 'Unknown updater error' : (err.message || String(err));
-      if (errMsg.includes('app-update.yml')) {
-        this.log('info', 'Unpacked directory build detected without app-update.yml. Updater is idle.');
-        this.state.status = 'idle';
+      autoUpdater.on('download-progress', (progressObj) => {
+        this.state.status = 'downloading';
+        this.state.downloadProgress = {
+          percent: Math.round(progressObj.percent || 0),
+          bytesPerSecond: progressObj.bytesPerSecond || 0,
+          transferred: progressObj.transferred || 0,
+          total: progressObj.total || 0
+        };
         this._notifyRenderer();
-        return;
-      }
-      this.state.status = 'error';
-      this.state.error = this._humanizeError(errMsg);
-      this.log('error', `Updater encountered an error: ${errMsg}`);
-      this._notifyRenderer();
+      });
 
-      if (this.isManualCheck) {
-        this._showErrorDialog(this.state.error);
-      }
-    });
+      autoUpdater.on('update-downloaded', (info) => {
+        this.state.status = 'downloaded';
+        this.state.downloadProgress = { percent: 100 };
+        this.log('info', `Update downloaded successfully via autoUpdater: v${info.version}`);
+        this._notifyRenderer();
+      });
+
+      autoUpdater.on('error', (err) => {
+        const errMsg = err == null ? 'Unknown updater error' : (err.message || String(err));
+        if (errMsg.includes('app-update.yml')) {
+          this.log('info', 'Unpacked directory build detected without app-update.yml.');
+          return;
+        }
+        this.state.status = 'error';
+        this.state.error = this._humanizeError(errMsg);
+        this.log('error', `autoUpdater error: ${errMsg}`);
+        this._notifyRenderer();
+      });
+    }
 
     this._registerIpc();
   }
@@ -201,7 +173,7 @@ class UpdateManager {
   }
 
   _humanizeError(rawError) {
-    const lower = rawError.toLowerCase();
+    const lower = (rawError || '').toLowerCase();
     if (lower.includes('net::err_internet_disconnected') || lower.includes('enotfound') || lower.includes('offline')) {
       return 'Unable to reach update server. Please check your internet connection.';
     }
@@ -211,24 +183,23 @@ class UpdateManager {
     if (lower.includes('404') || lower.includes('cannot find')) {
       return 'Update metadata not found on the release server.';
     }
-    if (lower.includes('sha512 checksum mismatch') || lower.includes('verification failed')) {
+    if (lower.includes('sha512') || lower.includes('integrity') || lower.includes('verification failed')) {
       return 'Downloaded package failed integrity verification. The file may be corrupted.';
     }
     if (lower.includes('app-update.yml') || lower.includes('enoent')) {
-      return 'Unable to reach the update service. Please check your internet connection or download updates from the releases page.';
+      return 'Unable to reach the update service. Please check your internet connection.';
     }
     return rawError;
   }
 
   _fetchLatestYml() {
-    const https = require('https');
     return new Promise((resolve, reject) => {
       const getWithRedirect = (url, redirectCount = 0) => {
-        if (redirectCount > 5) {
+        if (redirectCount > 6) {
           return reject(new Error('Too many redirects while checking update server.'));
         }
         const req = https.get(url, { headers: { 'User-Agent': 'Clipxton-Desktop-Client' }, timeout: 10000 }, (res) => {
-          if (res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 307 || res.statusCode === 308) {
+          if ([301, 302, 307, 308].includes(res.statusCode)) {
             const loc = res.headers.location;
             if (!loc) return reject(new Error('Redirect without location header.'));
             return getWithRedirect(loc, redirectCount + 1);
@@ -265,6 +236,24 @@ class UpdateManager {
       }
       const remoteVersion = versionMatch[1].trim().replace(/^v/, '');
 
+      // Parse files, sha512, releaseDate, path from yaml
+      const pathMatch = yamlText.match(/^path:\s*([^\r\n]+)/m) || yamlText.match(/url:\s*([^\r\n]+)/m);
+      const shaMatch = yamlText.match(/sha512:\s*([^\r\n]+)/m);
+      const sizeMatch = yamlText.match(/size:\s*([0-9]+)/m);
+      const dateMatch = yamlText.match(/^releaseDate:\s*['"]?([^'"\r\n]+)/m);
+
+      const artifactFilename = pathMatch ? pathMatch[1].trim() : `Clipxton-${remoteVersion}-Portable.exe`;
+      const artifactSha512 = shaMatch ? shaMatch[1].trim() : null;
+      const artifactSize = sizeMatch ? parseInt(sizeMatch[1].trim(), 10) : 0;
+      const releaseDate = dateMatch ? dateMatch[1].trim() : null;
+
+      this.state.availableVersion = remoteVersion;
+      this.state.artifactFilename = artifactFilename;
+      this.state.artifactSha512 = artifactSha512;
+      this.state.artifactSize = artifactSize;
+      this.state.releaseDate = releaseDate;
+      this.state.artifactUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${remoteVersion}/${artifactFilename}`;
+
       const clean = v => v.replace(/^v/, '').split('-')[0].split('.').map(Number);
       const [maj1, min1, pat1] = clean(remoteVersion);
       const [maj2, min2, pat2] = clean(this.state.currentVersion);
@@ -275,17 +264,13 @@ class UpdateManager {
 
       if (cmp > 0) {
         this.state.status = 'available';
-        this.state.availableVersion = remoteVersion;
-        this.log('info', `Update available: v${remoteVersion}`, { current: this.state.currentVersion });
+        this.log('info', `Update available: v${remoteVersion}`, { current: this.state.currentVersion, artifact: artifactFilename });
         this._notifyRenderer();
-        await this._promptUpdateAvailable({ version: remoteVersion });
         return { success: true, updateAvailable: true, version: remoteVersion };
       } else {
         this.state.status = 'not-available';
-        this.state.availableVersion = remoteVersion;
         this.log('info', `Update not available. Current version v${this.state.currentVersion} is up to date.`);
         this._notifyRenderer();
-        if (isManual) this._showUpToDateDialog();
         return { success: true, updateAvailable: false };
       }
     } catch (err) {
@@ -293,7 +278,6 @@ class UpdateManager {
       this.state.status = 'error';
       this.state.error = errorMsg;
       this._notifyRenderer();
-      if (isManual) this._showErrorDialog(errorMsg);
       return { success: false, error: errorMsg };
     }
   }
@@ -302,7 +286,7 @@ class UpdateManager {
     this.isManualCheck = isManual;
 
     if (!app.isPackaged) {
-      this.log('info', 'App is running in development mode (unpackaged). Mocking update check.');
+      this.log('info', 'App is running in development mode. Simulating update check.');
       this.state.status = 'checking';
       this._notifyRenderer();
 
@@ -310,21 +294,12 @@ class UpdateManager {
         this.state.status = 'not-available';
         this.state.lastCheckTime = new Date().toISOString();
         this._notifyRenderer();
-        if (isManual) {
-          dialog.showMessageBox(this.mainWindow, {
-            type: 'info',
-            title: 'Development Mode',
-            message: `Clipxton v${this.state.currentVersion} (Development Build)`,
-            detail: 'Automatic background update checks are active in production packaged builds.\nAll updater IPC channels and contracts are verified operational.'
-          });
-        }
       }, 600);
       return { success: true, status: 'dev_mode' };
     }
 
     const hasUpdateConfig = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
 
-    // In portable builds or when app-update.yml is not present, use the direct manifest check
     if (this.isPortableBuild() || !hasUpdateConfig || !autoUpdater) {
       return this._checkUpdatesViaDirectManifest(isManual);
     }
@@ -334,63 +309,248 @@ class UpdateManager {
       await autoUpdater.checkForUpdates();
       return { success: true };
     } catch (err) {
-      this.log('warn', `autoUpdater check encountered an error (${err.message}). Falling back to direct manifest check...`);
+      this.log('warn', `autoUpdater check failed (${err.message}). Falling back to direct manifest check...`);
       return this._checkUpdatesViaDirectManifest(isManual);
     }
   }
 
   async downloadUpdate() {
-    if (this.isPortableBuild()) {
-      // Portable edition requires manual download
-      const releaseUrl = 'https://github.com/jarifansathaorko/clipxton-releases/releases/latest';
-      shell.openExternal(releaseUrl);
-      return { success: false, error: 'Portable build requires manual download.' };
+    if (this.state.status === 'downloading') {
+      return { success: false, error: 'Download already in progress.' };
     }
 
-    if (!autoUpdater) {
-      return { success: false, error: 'Update engine unavailable.' };
-    }
+    const isPortable = this.isPortableBuild();
+    this.log('info', `Starting update download for ${isPortable ? 'portable' : 'installed'} build...`);
 
-    try {
-      this.state.status = 'downloading';
-      this.state.downloadProgress = { percent: 0, transferred: 0, total: 0 };
-      this._notifyRenderer();
+    this.state.status = 'downloading';
+    this.state.error = null;
+    this.state.downloadProgress = { percent: 0, transferred: 0, total: this.state.artifactSize || 0 };
+    this._notifyRenderer();
 
-      this.cancellationToken = new (require('builder-util-runtime').CancellationToken)();
-      await autoUpdater.downloadUpdate(this.cancellationToken);
-      return { success: true };
-    } catch (err) {
-      if (err.message && err.message.includes('cancelled')) {
-        this.state.status = 'available';
-        this.state.error = 'Download was cancelled.';
+    // Direct streaming download for portable build
+    return this._downloadPortableArtifact();
+  }
+
+  _downloadPortableArtifact() {
+    return new Promise((resolve, reject) => {
+      try {
+        const tempDir = path.join(app.getPath('temp'), 'clipxton-update');
+        if (!fs.existsSync(tempDir)) {
+          fs.mkdirSync(tempDir, { recursive: true });
+        }
+
+        const fileName = this.state.artifactFilename || `Clipxton-${this.state.availableVersion}-Portable.exe`;
+        const targetPath = path.join(tempDir, fileName);
+        this.state.downloadedFilePath = targetPath;
+
+        const downloadUrl = this.state.artifactUrl || `https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/${fileName}`;
+        this.log('info', `Streaming update package from: ${downloadUrl}`);
+
+        const fileStream = fs.createWriteStream(targetPath);
+        const hash = crypto.createHash('sha512');
+
+        let transferred = 0;
+        let total = this.state.artifactSize || 0;
+        let lastReportTime = Date.now();
+        let lastTransferred = 0;
+
+        const getWithRedirect = (url, redirectCount = 0) => {
+          if (redirectCount > 6) {
+            fileStream.close();
+            const err = new Error('Too many redirects while downloading update package.');
+            this.state.status = 'error';
+            this.state.error = err.message;
+            this._notifyRenderer();
+            return reject(err);
+          }
+
+          const req = https.get(url, { headers: { 'User-Agent': 'Clipxton-Desktop-Client' } }, (res) => {
+            if ([301, 302, 307, 308].includes(res.statusCode)) {
+              const redirectUrl = res.headers.location;
+              if (!redirectUrl) {
+                fileStream.close();
+                const err = new Error('Redirect without location header.');
+                this.state.status = 'error';
+                this.state.error = err.message;
+                this._notifyRenderer();
+                return reject(err);
+              }
+              return getWithRedirect(redirectUrl, redirectCount + 1);
+            }
+
+            if (res.statusCode !== 200) {
+              fileStream.close();
+              const err = new Error(`Update server returned HTTP ${res.statusCode}`);
+              this.state.status = 'error';
+              this.state.error = this._humanizeError(err.message);
+              this._notifyRenderer();
+              return reject(err);
+            }
+
+            const headerLen = parseInt(res.headers['content-length'], 10);
+            if (headerLen && !isNaN(headerLen)) {
+              total = headerLen;
+            }
+
+            res.on('data', (chunk) => {
+              transferred += chunk.length;
+              fileStream.write(chunk);
+              hash.update(chunk);
+
+              const now = Date.now();
+              if (now - lastReportTime >= 200 || transferred === total) {
+                const elapsedSec = (now - lastReportTime) / 1000;
+                const bytesDiff = transferred - lastTransferred;
+                const speed = elapsedSec > 0 ? Math.round(bytesDiff / elapsedSec) : 0;
+                const percent = total > 0 ? Math.min(100, Math.round((transferred / total) * 100)) : 0;
+
+                this.state.downloadProgress = {
+                  percent,
+                  bytesPerSecond: speed,
+                  transferred,
+                  total
+                };
+                lastReportTime = now;
+                lastTransferred = transferred;
+                this._notifyRenderer();
+              }
+            });
+
+            res.on('end', () => {
+              fileStream.end(() => {
+                const computedSha512 = hash.digest('base64');
+                this.log('info', `Download complete. Computed SHA-512: ${computedSha512}`);
+
+                // Cryptographic checksum verification
+                if (this.state.artifactSha512) {
+                  if (computedSha512 !== this.state.artifactSha512) {
+                    try { fs.unlinkSync(targetPath); } catch (e) {}
+                    const err = new Error('Downloaded update failed cryptographic integrity verification (SHA-512 mismatch).');
+                    this.state.status = 'error';
+                    this.state.error = err.message;
+                    this._notifyRenderer();
+                    return reject(err);
+                  }
+                  this.log('info', 'Cryptographic SHA-512 checksum verified successfully!');
+                }
+
+                this.state.status = 'downloaded';
+                this.state.downloadProgress = { percent: 100, transferred: total, total };
+                this.log('info', `Update package verified and ready: v${this.state.availableVersion}`);
+                this._notifyRenderer();
+                resolve({ success: true, filePath: targetPath });
+              });
+            });
+
+            res.on('error', (err) => {
+              fileStream.close();
+              try { fs.unlinkSync(targetPath); } catch (e) {}
+              this.state.status = 'error';
+              this.state.error = this._humanizeError(err.message);
+              this._notifyRenderer();
+              reject(err);
+            });
+          });
+
+          this.activeRequest = req;
+
+          req.on('error', (err) => {
+            fileStream.close();
+            try { fs.unlinkSync(targetPath); } catch (e) {}
+            this.state.status = 'error';
+            this.state.error = this._humanizeError(err.message);
+            this._notifyRenderer();
+            reject(err);
+          });
+        };
+
+        getWithRedirect(downloadUrl);
+      } catch (err) {
+        this.state.status = 'error';
+        this.state.error = this._humanizeError(err.message);
         this._notifyRenderer();
-        return { success: false, cancelled: true };
+        reject(err);
       }
-      this.state.status = 'error';
-      this.state.error = this._humanizeError(err.message || String(err));
-      this._notifyRenderer();
-      return { success: false, error: this.state.error };
-    }
+    });
   }
 
   cancelDownload() {
-    if (this.cancellationToken) {
-      this.cancellationToken.cancel();
-      this.cancellationToken = null;
-      this.state.status = 'available';
-      this.state.downloadProgress = null;
-      this.log('info', 'Update download cancelled by user.');
-      this._notifyRenderer();
-      return { success: true };
+    if (this.activeRequest) {
+      try { this.activeRequest.destroy(); } catch (e) {}
+      this.activeRequest = null;
     }
-    return { success: false, error: 'No active download to cancel.' };
+    if (this.cancellationToken) {
+      try { this.cancellationToken.cancel(); } catch (e) {}
+      this.cancellationToken = null;
+    }
+    if (this.state.downloadedFilePath) {
+      try { fs.unlinkSync(this.state.downloadedFilePath); } catch (e) {}
+    }
+    this.state.status = 'available';
+    this.state.downloadProgress = null;
+    this.log('info', 'Update download cancelled by user.');
+    this._notifyRenderer();
+    return { success: true };
+  }
+
+  generateUpdaterHelperScript(currentExe, newExe, pid) {
+    const tempDir = path.dirname(newExe);
+    const helperPath = path.join(tempDir, 'clipxton-updater.cmd');
+    const helperContent = `@echo off
+setlocal enabledelayedexpansion
+title Clipxton Updater
+
+set "OLD_EXE=%~1"
+set "NEW_EXE=%~2"
+set "PID=%~3"
+set "BAK_EXE=%~1.bak"
+
+set /a attempts=0
+
+:wait_loop
+set /a attempts+=1
+if !attempts! geq 45 goto force_kill
+tasklist /fi "pid eq %PID%" 2>nul | findstr /i "%PID%" >nul
+if errorlevel 1 goto apply_update
+ping 127.0.0.1 -n 2 >nul
+goto wait_loop
+
+:force_kill
+taskkill /f /pid %PID% >nul 2>&1
+ping 127.0.0.1 -n 2 >nul
+
+:apply_update
+taskkill /f /im "Clipxton-Worker.exe" >nul 2>&1
+taskkill /f /im "worker.exe" >nul 2>&1
+ping 127.0.0.1 -n 2 >nul
+
+if exist "!OLD_EXE!" (
+  move /y "!OLD_EXE!" "!BAK_EXE!" >nul 2>&1
+  if errorlevel 1 (
+    ping 127.0.0.1 -n 3 >nul
+    move /y "!OLD_EXE!" "!BAK_EXE!" >nul 2>&1
+  )
+)
+
+copy /y "!NEW_EXE!" "!OLD_EXE!" >nul 2>&1
+if errorlevel 1 (
+  if exist "!BAK_EXE!" move /y "!BAK_EXE!" "!OLD_EXE!" >nul 2>&1
+  start "" "!OLD_EXE!"
+  exit /b 1
+)
+
+start "" "!OLD_EXE!" --updated
+
+ping 127.0.0.1 -n 3 >nul
+if exist "!BAK_EXE!" del /f /q "!BAK_EXE!" >nul 2>&1
+if exist "!NEW_EXE!" del /f /q "!NEW_EXE!" >nul 2>&1
+exit /b 0
+`;
+    fs.writeFileSync(helperPath, helperContent, 'utf8');
+    return helperPath;
   }
 
   async quitAndInstall() {
-    if (this.isPortableBuild()) {
-      return { success: false, error: 'Portable build does not support in-place installation.' };
-    }
-
     this.log('info', 'Preparing to quit and install update...');
 
     // Run clean worker teardown before quitting
@@ -402,96 +562,42 @@ class UpdateManager {
       }
     }
 
-    // Call electron-updater's supported NSIS lifecycle
-    // isSilent: false (shows NSIS installer progress), isForceRunAfter: true (restarts Clipxton immediately)
-    setTimeout(() => {
-      autoUpdater.quitAndInstall(false, true);
-    }, 150);
+    if (this.isPortableBuild() || this.state.downloadedFilePath) {
+      const currentExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+      const newExe = this.state.downloadedFilePath;
 
-    return { success: true };
-  }
-
-  async _promptUpdateAvailable(info) {
-    if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
-
-    if (this.isPortableBuild()) {
-      // Portable build notice
-      const response = await dialog.showMessageBox(this.mainWindow, {
-        type: 'info',
-        title: 'Clipxton Update Available',
-        message: `A new version of Clipxton is available: v${info.version}`,
-        detail: `Current Version: v${this.state.currentVersion}\nAvailable Version: v${info.version}\n\nYou are running the standalone portable version of Clipxton. Automatic in-place installation is supported for the installed Windows edition.\n\nWould you like to open the releases page to download the latest portable executable?`,
-        buttons: ['Download Latest Portable Build', 'Later'],
-        defaultId: 0,
-        cancelId: 1,
-        noLink: true
-      });
-
-      if (response.response === 0) {
-        shell.openExternal('https://github.com/jarifansathaorko/clipxton-releases/releases/latest');
+      if (!newExe || !fs.existsSync(newExe)) {
+        this.state.status = 'error';
+        this.state.error = 'Downloaded update package could not be located.';
+        this._notifyRenderer();
+        return { success: false, error: this.state.error };
       }
-      return;
-    }
 
-    // Installed NSIS build notice with Changelog & Download button
-    const cleanNotes = this.state.releaseNotes ? `\n\nRelease Notes:\n${this.state.releaseNotes.substring(0, 400)}` : '';
-    const response = await dialog.showMessageBox(this.mainWindow, {
-      type: 'info',
-      title: 'Update Available',
-      message: `A new version of Clipxton is available!`,
-      detail: `Current Version: v${this.state.currentVersion}\nNew Version: v${info.version}${cleanNotes}\n\nWould you like to download this update now?`,
-      buttons: ['Download Now', 'Later'],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true
-    });
+      this.log('info', `Spawning updater helper to replace "${currentExe}" with "${newExe}"...`);
+      const helperScript = this.generateUpdaterHelperScript(currentExe, newExe, process.pid);
 
-    if (response.response === 0) {
-      this.downloadUpdate().catch(err => {
-        this.log('error', `Download error: ${err.message}`);
+      const helperProc = spawn('cmd.exe', ['/c', helperScript, currentExe, newExe, String(process.pid)], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
       });
+      helperProc.unref();
+
+      setTimeout(() => {
+        app.quit();
+      }, 300);
+
+      return { success: true };
     }
-  }
 
-  async _promptUpdateDownloaded(info) {
-    if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
-
-    const response = await dialog.showMessageBox(this.mainWindow, {
-      type: 'question',
-      title: 'Update Ready to Install',
-      message: `Clipxton v${info.version} has finished downloading.`,
-      detail: 'The update is ready to be installed. Would you like to restart Clipxton now to complete the update, or apply it automatically next time you close the app?',
-      buttons: ['Restart & Install Now', 'Install on Exit'],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true
-    });
-
-    if (response.response === 0) {
-      await this.quitAndInstall();
+    if (autoUpdater) {
+      setTimeout(() => {
+        autoUpdater.quitAndInstall(false, true);
+      }, 150);
+      return { success: true };
     }
-  }
 
-  _showUpToDateDialog() {
-    if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
-    dialog.showMessageBox(this.mainWindow, {
-      type: 'info',
-      title: "You're Up to Date",
-      message: 'Clipxton is up to date.',
-      detail: `Clipxton v${this.state.currentVersion} is currently the newest version available.`,
-      buttons: ['OK']
-    });
-  }
-
-  _showErrorDialog(message) {
-    if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
-    dialog.showMessageBox(this.mainWindow, {
-      type: 'warning',
-      title: 'Update Check Notice',
-      message: 'Unable to complete update check.',
-      detail: message,
-      buttons: ['OK']
-    });
+    return { success: false, error: 'No update installer available.' };
   }
 }
 

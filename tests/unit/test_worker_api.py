@@ -251,3 +251,38 @@ def test_api_projects_delete(server_port):
     except HTTPError as e:
         assert e.code == 400
 
+
+
+def test_api_check_folder_for_models(server_port, tmp_path):
+    from model_obfuscation import pack_model_directory
+    # Test 1: Empty folder -> not found
+    empty_dir = str(tmp_path / "empty_models")
+    os.makedirs(empty_dir, exist_ok=True)
+    res, status = http_post(server_port, "/api/tools/check-folder-models", {"folder_path": empty_dir})
+    assert status == 200
+    assert res["success"] is True
+    assert res["found"] is False
+    assert "aren't any downloaded version" in res["message"]
+
+    # Test 2: Valid container .dat model -> found
+    src_dir = tmp_path / "src_model"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    (src_dir / "model.bin").write_bytes(b"dummy_weights" * 100000)
+    (src_dir / "config.json").write_text("{}", encoding="utf-8")
+
+    model_dir = str(tmp_path / "valid_models")
+    os.makedirs(model_dir, exist_ok=True)
+    pack_model_directory(str(src_dir), os.path.join(model_dir, "engine_core_v1.dat"))
+
+    res2, status2 = http_post(server_port, "/api/tools/check-folder-models", {"folder_path": model_dir})
+    assert status2 == 200
+    assert res2["success"] is True
+    assert res2["found"] is True
+    assert "base" in res2["models"]
+
+    # Cleanup: Reset tool paths so tests don't leak state
+    http_post(server_port, "/api/tools/set-paths", {
+        "ffmpeg_dir": "",
+        "whisper_models_dir": "",
+        "utilities_dir": ""
+    })

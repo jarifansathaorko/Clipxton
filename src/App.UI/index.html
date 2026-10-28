@@ -13,64 +13,70 @@
   <div class="app-layout">
 
     <!-- ==================== LEFT SIDEBAR ==================== -->
-    <aside class="app-sidebar">
+    <aside class="app-sidebar is-collapsed" id="app-sidebar">
       <!-- App Brand & Logo -->
-      <div class="sidebar-brand">
-        <img src="assets/branding/clipxton_logo_transparent.png" alt="Clipxton" class="sidebar-brand-logo full-logo">
+      <div class="sidebar-brand" id="sidebar-brand-btn" role="button" tabindex="0" title="Clipxton (Click to expand/collapse sidebar)">
+        <div class="sidebar-brand-icon-box" title="Clipxton - Toggle Sidebar">
+          <img src="assets/branding/clipxton_icon_only.png" alt="Clipxton" class="sidebar-brand-icon">
+        </div>
+        <div class="sidebar-brand-expanded-wrap">
+          <img src="assets/branding/clipxton_logo_transparent.png" alt="Clipxton" class="sidebar-brand-logo full-logo">
+        </div>
+        <button type="button" class="btn-sidebar-toggle" id="btn-collapse-sidebar" title="Collapse Sidebar (Ctrl+\)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+            <path d="M9 3v18"></path>
+            <path d="m14 9-3 3 3 3"></path>
+          </svg>
+        </button>
       </div>
 
       <!-- Navigation Links -->
       <nav class="sidebar-nav">
-        <button class="nav-item active" id="nav-home" data-view="view-home">
-          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button class="nav-item active" id="nav-home" data-view="view-home" title="Home">
+          <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
             <polyline points="9 22 9 12 15 12 15 22"></polyline>
           </svg>
-          <span>Home</span>
+          <span class="nav-label">Home</span>
         </button>
 
-        <button class="nav-item" id="nav-generator" data-view="view-generator">
-          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button class="nav-item" id="nav-generator" data-view="view-generator" title="Clip Generator" style="display: none;">
+          <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="6" cy="6" r="3"></circle>
             <circle cx="6" cy="18" r="3"></circle>
             <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
             <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
             <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
           </svg>
-          <span>Clip Generator</span>
+          <span class="nav-label">Clip Generator</span>
         </button>
 
-        <button class="nav-item" id="nav-projects" data-view="view-projects">
-          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button class="nav-item" id="nav-projects" data-view="view-projects" title="Projects">
+          <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
           </svg>
-          <span>Projects</span>
+          <span class="nav-label">Projects</span>
         </button>
 
-        <button class="nav-item" id="nav-history" data-view="view-history">
-          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button class="nav-item" id="nav-history" data-view="view-history" title="Export History">
+          <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"></circle>
             <polyline points="12 6 12 12 16 14"></polyline>
           </svg>
-          <span>History</span>
+          <span class="nav-label">History</span>
         </button>
 
-        <button class="nav-item" id="nav-settings" data-view="view-settings">
-          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <div class="nav-spacer"></div>
+
+        <button class="nav-item nav-item-settings" id="nav-settings" data-view="view-settings" title="Settings">
+          <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-          <span>Settings</span>
+          <span class="nav-label">Settings</span>
         </button>
       </nav>
-
-      <!-- Sidebar Footer Info -->
-      <div class="sidebar-footer">
-        <div class="system-status-chip" id="chip-worker-status" title="Worker Server Status">
-          <span class="status-indicator-dot connecting"></span>
-          <span class="status-chip-text">Connecting Engine...</span>
-        </div>
-      </div>
     </aside>
 
     <!-- ==================== MAIN CONTENT AREA ==================== -->
@@ -79,6 +85,15 @@
       <!-- Top Header Bar -->
       <header class="app-top-header">
         <div class="top-header-left">
+          <button type="button" class="btn-sidebar-expand" id="btn-expand-sidebar" title="Open Sidebar (Ctrl+\)" style="display: none;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+              <path d="M9 3v18"></path>
+              <path d="m14 15 3-3-3-3"></path>
+            </svg>
+            <span>Sidebar</span>
+          </button>
+
           <!-- Step indicator shown when in Clip Generator view -->
           <div class="workflow-stepper" id="generator-stepper" style="display: none;">
             <div class="stepper-step active" id="step-btn-1" data-step="1">
@@ -133,15 +148,35 @@
             </div>
           </div>
 
-          <!-- Header Quick Action Settings Button -->
-          <button class="header-icon-btn" id="btn-quick-settings" title="Preferences & Setup">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+
+        </div>
+      </header>
+      <!-- Compact Top Update Notification Banner (State 1) -->
+      <div id="update-notification-banner" class="update-notification-banner" style="display: none;">
+        <div class="update-banner-left">
+          <div class="update-banner-icon-box">
+            <svg class="update-banner-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path>
+              <path d="M12 12v9"></path>
+              <path d="m8 17 4 4 4-4"></path>
+            </svg>
+          </div>
+          <div class="update-banner-text">
+            <strong class="update-banner-title">Clipxton update available</strong>
+            <span class="update-banner-desc" id="update-banner-desc">Version 1.4.0 is ready to install.</span>
+          </div>
+        </div>
+        <div class="update-banner-right">
+          <button type="button" class="btn btn-update-now" id="btn-banner-update-now">Update now</button>
+          <button type="button" class="btn-banner-dismiss" id="btn-banner-dismiss" title="Dismiss update notification">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
           </button>
         </div>
-      </header>
+      </div>
+
 
       <!-- Views Wrapper (Only one view is active at a time) -->
       <div class="views-viewport">
@@ -266,15 +301,25 @@
                     </svg>
                     <span>Replace Video</span>
                   </button>
-                  <button type="button" class="btn btn-sm btn-icon" id="btn-gen-video-menu" title="Video options">⋮</button>
+                  <button type="button" class="btn btn-sm btn-outline btn-cancel-video" id="btn-gen-video-cancel" title="Cancel and return to Home">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="18" y1="6" x2="6" y2="18"></line>
+                      <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                    <span>Cancel</span>
+                  </button>
                 </div>
               </div>
 
               <!-- 1. AI Model & Analysis Section -->
               <div class="gen-card-section">
                 <div class="gen-section-header-title">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
+                    <path d="M5 3v4"></path>
+                    <path d="M3 5h4"></path>
+                    <path d="M19 17v4"></path>
+                    <path d="M17 19h4"></path>
                   </svg>
                   <span>1. AI Model & Analysis</span>
                   <span class="gen-info-icon" title="Choose between everyday speed (Model V1) and enhanced multilingual transcription (Model V2)">ⓘ</span>
@@ -282,7 +327,7 @@
 
                 <div class="ai-model-cards-row">
                   <!-- Model V1 Card (Standard) -->
-                  <div class="ai-model-card selected" id="card-model-v1" data-model="v1">
+                  <div class="ai-model-card" id="card-model-v1" data-model="v1">
                     <div class="ai-model-card-top">
                       <div class="ai-model-badge-wrap">
                         <span class="model-pill-badge">V1</span>
@@ -291,6 +336,9 @@
                       <div class="model-select-checkmark" id="model-v1-check"></div>
                     </div>
                     <p class="ai-model-desc-text">Faster processing. A great choice for everyday videos.</p>
+                    <div class="model-card-locked-badge" id="model-v1-lock-badge" style="display: none;">
+                      <span>🔒 Not Downloaded</span>
+                    </div>
                   </div>
 
                   <!-- Model V2 Card (Enhanced) -->
@@ -304,6 +352,9 @@
                       <div class="model-select-checkmark" id="model-v2-check"></div>
                     </div>
                     <p class="ai-model-desc-text">More detailed transcription with multilingual support.</p>
+                    <div class="model-card-locked-badge" id="model-v2-lock-badge" style="display: none;">
+                      <span>🔒 Not Downloaded</span>
+                    </div>
                   </div>
                 </div>
 
@@ -1358,7 +1409,7 @@
                     <label>Hardware Video Acceleration:</label>
                     <select id="setting-gpu" class="select-custom">
                       <option value="auto">Auto (Detect NVENC, QuickSync, AMF, or CPU)</option>
-                      <option value="qsv">Intel Arc / QuickSync (QSV Video + OpenVINO Whisper)</option>
+                      <option value="qsv">Intel Arc / QuickSync (QSV Video + Hardware Accelerated AI)</option>
                       <option value="nvenc">NVIDIA NVENC (Fast GPU)</option>
                       <option value="amf">AMD AMF</option>
                       <option value="cpu">Force CPU Software (libx264)</option>
@@ -1415,7 +1466,7 @@
                   <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <h4 style="font-size: 13px; font-weight: 600; color: var(--text-main); margin: 0;">Application Updates</h4>
-                      <span class="badge" id="app-version-badge" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 7px; border-radius: 4px;">v1.1.0</span>
+                      <span class="badge" id="app-version-badge" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 7px; border-radius: 4px;">v1.1.1</span>
                     </div>
                     <span id="update-badge-status" class="score-badge status-badge" style="font-size: 10px; display: none;"></span>
                   </div>
@@ -1425,7 +1476,7 @@
 
                   <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); gap: 12px; flex-wrap: wrap;">
                     <div>
-                      <strong id="update-status-title" style="display: block; font-size: 12px; color: var(--text-main);">Current Version: v1.1.0</strong>
+                      <strong id="update-status-title" style="display: block; font-size: 12px; color: var(--text-main);">Current Version: v1.1.1</strong>
                       <span id="update-status-detail" style="font-size: 11px; color: var(--text-dim);">Release channel: Stable Windows x64</span>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center;">
@@ -1566,7 +1617,7 @@
                   <div>
                     <h3>Clipxton Commercial Licensing</h3>
                     <p style="color: var(--text-dim); font-size: 12px; margin-top: 4px;">
-                      Hybrid licensing system: Instant Cloudflare Workers + D1 online activation with a 7-day offline grace period, plus air-gapped Ed25519 offline file verification.
+                      Online commercial licensing system: Instant Cloudflare Workers + D1 online activation with secure device seat authorization.
                     </p>
                   </div>
                   <div id="license-status-badge-container">
@@ -1591,7 +1642,7 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                   </svg>
-                  <span id="license-status-banner-text"><strong>Commercial Licensing:</strong> License keys are validated online via our Cloudflare serverless backend with air-gapped Ed25519 digital signature support.</span>
+                  <span id="license-status-banner-text"><strong>Commercial Licensing:</strong> License keys are validated online via our Cloudflare serverless backend.</span>
                 </div>
 
                 <!-- License Information Grid -->
@@ -1646,23 +1697,11 @@
 
                 <!-- License Management Actions -->
                 <div class="license-actions-section" style="margin-top: 10px; border-top: 1px solid var(--border-subtle); padding-top: 14px;">
-                  <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;">License Management & Air-Gapped Offline Options</h4>
+                  <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;">License Management</h4>
                   
                   <div style="display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="btn btn-sm btn-outline" id="btn-validate-now" style="display: none;">🔄 Check Online Status</button>
                     <button class="btn btn-sm btn-danger" id="btn-deactivate-device" style="display: none;">Deactivate This Device</button>
-                    <button class="btn btn-sm btn-outline" id="btn-import-license-file">📂 Import Offline Signed File (.clipx-license)</button>
-                    <button class="btn btn-sm btn-outline" id="btn-toggle-paste-license">📝 Paste Offline License Key</button>
-                    <button class="btn btn-sm btn-danger" id="btn-deactivate-license" style="display: none;">Deactivate Offline License</button>
-                  </div>
-
-                  <!-- Expandable Paste License Box -->
-                  <div id="license-paste-box" style="display: none; margin-top: 12px;">
-                    <textarea id="license-raw-input" class="textarea-custom" rows="4" placeholder='Paste your signed license JSON here: {"payload": {...}, "signature": "..."}' style="width: 100%; font-family: monospace; font-size: 11px;"></textarea>
-                    <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
-                      <button class="btn btn-xs btn-outline" id="btn-cancel-paste-license">Cancel</button>
-                      <button class="btn btn-xs btn-primary" id="btn-submit-pasted-license">Verify & Activate</button>
-                    </div>
                   </div>
                 </div>
 
@@ -1690,7 +1729,7 @@
       </div>
 
       <!-- ==================== UNIFIED PERSISTENT BOTTOM BAR ==================== -->
-      <footer class="persistent-bottom-bar" id="global-bottom-bar">
+      <footer class="persistent-bottom-bar" id="global-bottom-bar" style="display: none;">
         
         <!-- Left: Status Indicator -->
         <div class="bottom-status-area">
@@ -1703,8 +1742,8 @@
           </div>
         </div>
 
-        <!-- Center: Dynamic Progress Bar Track -->
-        <div class="bottom-progress-area">
+        <!-- Center: Dynamic Progress Bar Track (hidden by default, only shown during transcribing / exporting / active progress) -->
+        <div class="bottom-progress-area" id="global-progress-area" style="display: none;">
           <div class="bottom-progress-track" id="global-progress-track">
             <div class="bottom-progress-fill" id="global-progress-fill" style="width: 0%;"></div>
           </div>
@@ -1872,7 +1911,7 @@
       </div>
       <div class="arc-modal-body">
         <p>
-          We detected your Intel Arc GPU! You can accelerate speech transcription by up to <strong>20x</strong> using Intel OpenVINO. To enable hardware acceleration, download the OpenVINO-optimized Whisper model (~140MB).
+          We detected your Intel Arc GPU! You can accelerate speech transcription by up to <strong>20x</strong> using native hardware acceleration. To enable hardware acceleration, download the GPU-optimized AI speech model (~140MB).
         </p>
 
         <div class="arc-modal-storage">
@@ -1886,7 +1925,7 @@
 
         <div class="tool-progress-box" id="arc-download-progress-box" style="display: none; margin-top: 14px;">
           <div class="tool-progress-header">
-            <span id="arc-download-progress-msg">Downloading OpenVINO Whisper model...</span>
+            <span id="arc-download-progress-msg">Downloading Hardware Accelerated AI Model...</span>
             <strong id="arc-download-progress-pct">0%</strong>
           </div>
           <div class="progress-track">
@@ -1904,42 +1943,61 @@
 
   <!-- ==================== REQUIRED UTILITIES & CORE ENGINE SETUP MODAL ==================== -->
   <div id="engine-setup-modal" class="clip-setup-modal-backdrop" style="display: none;">
-    <div class="engine-setup-card-custom">
+    <div class="engine-setup-card-custom" style="max-width: 620px;">
       <div class="clip-setup-modal-header">
         <div class="clip-setup-header-left">
-          <div class="clip-setup-icon-box">⚙️</div>
+          <div class="clip-setup-icon-box">⚡</div>
           <div>
-            <h3 style="font-size: 16px; font-weight: 700; color: #fff;">Install Required Utilities & Core Engine</h3>
-            <p class="clip-setup-subtitle">Complete initial setup to enable video clipping, subtitle rendering, and offline AI processing</p>
+            <h3 style="font-size: 16px; font-weight: 700; color: #fff;">Setup Core AI Speech Engine</h3>
+            <p class="clip-setup-subtitle">Choose your preferred speech model version to enable video clipping, subtitles, and AI analysis.</p>
           </div>
         </div>
         <button type="button" class="clip-setup-btn-close" id="btn-engine-setup-close" title="Close">✕</button>
       </div>
 
       <div class="engine-setup-body" style="padding: 20px 24px;">
-        <div class="engine-setup-info-banner" style="background: rgba(99, 102, 241, 0.08); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 18px; display: flex; gap: 12px; align-items: flex-start;">
-          <span style="font-size: 20px;">🛡️</span>
-          <div style="font-size: 12px; color: var(--text-dim); line-height: 1.5;">
-            Clipxton processes all video rendering, cropping, and audio transcription locally on your machine. To begin, install the required background processing engine into your preferred storage location.
-          </div>
-        </div>
-
-        <!-- Directory Selection Row -->
-        <div class="engine-setup-storage-section" style="margin-bottom: 18px;">
-          <label style="display: block; font-size: 12px; font-weight: 600; color: #fff; margin-bottom: 6px;">
-            Choose Engine Installation Directory:
+        <!-- Model Choice Options -->
+        <label style="display: block; font-size: 12px; font-weight: 600; color: #fff; margin-bottom: 8px;">
+          Select Preferred Speech Model Version:
+        </label>
+        <div class="setup-model-cards-grid" style="margin-bottom: 14px;">
+          <!-- Model V1 -->
+          <label class="setup-model-card active" id="setup-card-v1">
+            <input type="radio" name="setup-model-version" value="base" checked style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <span class="model-pill-badge" style="background: rgba(99, 102, 241, 0.2); color: #818cf8; font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 4px;">V1 (Standard)</span>
+              <span style="font-size: 11px; color: var(--text-dim);">~145 MB</span>
+            </div>
+            <strong style="display: block; font-size: 13px; color: #fff; margin-bottom: 2px;">Model v1 (Standard)</strong>
+            <p style="font-size: 11px; color: var(--text-muted); margin: 0; line-height: 1.4;">Fast turnaround. Ideal for everyday videos with minimal GPU memory usage.</p>
+            <div class="setup-model-downloaded-badge" id="setup-card-v1-downloaded-badge" style="display: none;">✓ Already Downloaded</div>
           </label>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <input type="text" id="engine-setup-storage-path" class="select-custom" readonly style="flex: 1; font-family: monospace; font-size: 12px;" value="Checking default location...">
-            <button type="button" class="btn btn-sm btn-outline" id="btn-browse-engine-dir">📁 Choose Directory</button>
-          </div>
-          <span style="display: block; font-size: 11px; color: var(--text-dim); margin-top: 4px;">
-            Files are stored securely in a dedicated hidden engine directory on your chosen drive.
-          </span>
+
+          <!-- Model V2 -->
+          <label class="setup-model-card" id="setup-card-v2">
+            <input type="radio" name="setup-model-version" value="large-v3-turbo" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <span class="model-pill-badge" style="background: rgba(168, 85, 247, 0.2); color: #c084fc; font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 4px;">V2 (Enhanced) 💎</span>
+              <span style="font-size: 11px; color: var(--text-dim);">~1.6 GB</span>
+            </div>
+            <strong style="display: block; font-size: 13px; color: #fff; margin-bottom: 2px;">Model v2 (Enhanced)</strong>
+            <p style="font-size: 11px; color: var(--text-muted); margin: 0; line-height: 1.4;">Flagship transcription with deep nuance, accents, and multilingual detail.</p>
+            <div class="setup-model-downloaded-badge" id="setup-card-v2-downloaded-badge" style="display: none;">✓ Already Downloaded</div>
+          </label>
         </div>
 
-        <!-- Progress Box -->
-        <div class="tool-progress-box" id="engine-setup-progress-box" style="display: none; margin-top: 14px; background: rgba(0,0,0,0.3); padding: 12px; border-radius: 8px; border: 1px solid var(--border-subtle);">
+        <!-- GPU Acceleration Notice -->
+        <div style="display: flex; align-items: center; gap: 8px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: var(--radius-sm); padding: 9px 12px; margin-bottom: 14px; font-size: 11.5px; color: #7dd3fc;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect width="16" height="16" x="4" y="4" rx="2"></rect>
+            <rect width="6" height="6" x="9" y="9" rx="1"></rect>
+            <path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"></path>
+          </svg>
+          <span><strong>Unified Setup:</strong> Automatically downloads required video utilities. Automatically detects Intel Arc GPU & activates hardware acceleration.</span>
+        </div>
+
+        <!-- In-Modal Progress Bar in the Middle -->
+        <div class="tool-progress-box" id="engine-setup-progress-box" style="display: none; margin-bottom: 14px; background: rgba(0,0,0,0.35); padding: 14px; border-radius: 8px; border: 1px solid var(--border-subtle);">
           <div class="tool-progress-header" style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px;">
             <span id="engine-setup-progress-msg" style="color: #fff;">Initializing engine installation...</span>
             <strong id="engine-setup-progress-pct" style="color: var(--accent-primary);">0%</strong>
@@ -1949,23 +2007,42 @@
           </div>
         </div>
 
+        <!-- Inline Folder Check Alert Banner -->
+        <div id="engine-setup-folder-alert" class="engine-setup-folder-alert" style="display: none; margin-bottom: 14px;"></div>
+
         <!-- Completion Alert -->
-        <div id="engine-setup-success-banner" style="display: none; margin-top: 14px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: var(--radius-sm); padding: 12px; color: var(--success); font-size: 12.5px; font-weight: 600;">
-          🎉 Required utilities and core engine installed successfully! Ready to generate clips.
+        <div id="engine-setup-success-banner" style="display: none; margin-bottom: 14px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: var(--radius-sm); padding: 12px; color: var(--success); font-size: 12.5px; font-weight: 600;">
+          🎉 Speech model & core utilities ready! You can now start creating clips.
+        </div>
+
+        <!-- Optional Directory Storage Info Row -->
+        <div class="engine-setup-storage-section" style="margin-top: 4px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+            <label style="font-size: 11px; font-weight: 500; color: var(--text-dim);">Storage Location:</label>
+            <button type="button" class="btn-link btn-xs" id="btn-browse-engine-dir" style="color: #818cf8; font-size: 11px;">Change Storage Folder</button>
+          </div>
+          <input type="text" id="engine-setup-storage-path" class="select-custom" readonly style="width: 100%; font-family: monospace; font-size: 11px; background: rgba(0,0,0,0.2);" value="Checking default location...">
         </div>
       </div>
 
-      <div class="clip-setup-modal-footer" style="padding: 14px 24px; border-top: 1px solid var(--border-color); background: var(--bg-card); display: flex; justify-content: flex-end; gap: 10px;">
-        <button type="button" class="btn btn-outline" id="btn-engine-setup-skip">Install Later</button>
-        <button type="button" class="btn btn-primary" id="btn-engine-setup-install" style="background: var(--accent-gradient);">
-          <span>⚡ Install Utilities & Core Engine</span>
-        </button>
-        <button type="button" class="btn btn-success" id="btn-engine-setup-finish" style="display: none;">
-          <span>Continue to Application ➔</span>
-        </button>
+      <div class="clip-setup-modal-footer" style="padding: 14px 24px; border-top: 1px solid var(--border-color); background: var(--bg-card); display: flex; justify-content: space-between; align-items: center;">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-engine-setup-skip">Setup Later</button>
+        <div style="display: flex; gap: 10px; align-items: center;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-engine-setup-browse-existing" title="Choose folder where models were previously downloaded">
+            📂 Already downloaded?
+          </button>
+          <button type="button" class="btn btn-primary" id="btn-engine-setup-install" style="background: var(--accent-gradient);">
+            <span>⚡ Download & Setup Engine</span>
+          </button>
+          <button type="button" class="btn btn-success" id="btn-engine-setup-finish" style="display: none;">
+            <span>Continue to Application ➔</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
+
+
 
   <!-- ==================== STARTUP LICENSE ACTIVATION SCREEN ==================== -->
   <div class="startup-license-overlay" id="startup-license-overlay" style="display: none;">
@@ -1999,28 +2076,6 @@
           <span>⚡ Activate & Unlock Application</span>
         </button>
       </form>
-
-      <!-- Offline / Alternative Options Section -->
-      <div class="startup-divider">
-        <span>OR AIR-GAPPED OFFLINE LICENSE</span>
-      </div>
-
-      <div class="startup-alt-actions">
-        <button class="btn btn-outline btn-sm" id="btn-startup-import-file">
-          📂 Import Offline File (.clipx-license)
-        </button>
-        <button class="btn btn-outline btn-sm" id="btn-startup-paste-toggle">
-          📝 Paste Offline License
-        </button>
-      </div>
-
-      <div id="startup-paste-box" style="display: none; margin-top: 14px;">
-        <textarea id="startup-raw-license-input" class="textarea-custom" rows="3" placeholder='Paste your signed license JSON: {"payload": {...}, "signature": "..."}' style="width: 100%; font-family: monospace; font-size: 11px;"></textarea>
-        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
-          <button class="btn btn-xs btn-outline" id="btn-cancel-startup-paste">Cancel</button>
-          <button class="btn btn-xs btn-primary" id="btn-submit-startup-paste">Verify & Unlock</button>
-        </div>
-      </div>
 
       <div class="startup-footer-note">
         <span id="startup-device-info">Device: Checking...</span>
@@ -2262,6 +2317,83 @@
   </div>
 
   <!-- Scripts -->
+    <!-- ==================== IN-APP OTA UPDATE MODAL (States 2 & 3) ==================== -->
+  <div class="update-modal-backdrop" id="modal-update-dialog" style="display: none;">
+    <div class="update-modal-card">
+      
+      <!-- STATE 2: In-Progress Downloading & Installing -->
+      <div id="update-stage-downloading" class="update-stage">
+        <div class="update-modal-icon-wrap rotating">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+            <path d="M16 21h5v-5"></path>
+          </svg>
+        </div>
+        <h3 class="update-modal-title">Updating Clipxton</h3>
+        <p class="update-modal-subtitle">Downloading and installing the latest version. Please keep Clipxton open.</p>
+
+        <div class="update-modal-progress-container">
+          <div class="update-progress-labels">
+            <span id="update-modal-progress-msg">Downloading update...</span>
+            <strong id="update-modal-progress-pct">0%</strong>
+          </div>
+          <div class="update-progress-track">
+            <div class="update-progress-bar" id="update-modal-progress-bar" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div class="update-modal-footer-note">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          <span>Your settings and AI models will be preserved.</span>
+        </div>
+
+        <div style="margin-top: 18px;">
+          <button type="button" class="btn-link btn-xs" id="btn-cancel-update-download" style="color: var(--text-dim, #94a3b8); text-decoration: none; font-size: 11.5px; cursor: pointer; background: none; border: none;">Cancel update</button>
+        </div>
+      </div>
+
+      <!-- STATE 3: Success & Automatic Restart -->
+      <div id="update-stage-restart" class="update-stage" style="display: none;">
+        <div class="update-modal-icon-wrap success">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </div>
+        <h3 class="update-modal-title">Update installed!</h3>
+        <p class="update-modal-subtitle">Restarting Clipxton with the latest version...</p>
+
+        <div style="margin-top: 24px;">
+          <button type="button" class="btn-launching-restart" id="btn-launching-restart" disabled>
+            <span>Launching Clipxton</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ERROR STATE: Fallback & Retry -->
+      <div id="update-stage-error" class="update-stage" style="display: none;">
+        <div class="update-modal-icon-wrap error">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+        </div>
+        <h3 class="update-modal-title">Update Notice</h3>
+        <p class="update-modal-subtitle" id="update-modal-error-msg" style="color: #fca5a5;">Unable to complete update.</p>
+
+        <div style="display: flex; justify-content: center; gap: 10px; margin-top: 22px;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-close-update-error">Dismiss</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-retry-update-download" style="background: var(--accent-gradient);">Retry Download</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
   <script src="renderer.js"></script>
 </body>
 </html>

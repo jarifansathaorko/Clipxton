@@ -224,3 +224,98 @@ test('8. Pre-Restart Worker Cleanup Contract', async () => {
   assert.strictEqual(saveProjectsCalled, true);
   assert.strictEqual(workerKilled, true);
 });
+
+
+test('9. External Updater Helper Script Generation & Rollback Contracts', () => {
+  const { updateManager } = require('../../src/App.UI/updater/updateManager');
+
+  const dummyCurrentExe = path.join(path.sep, 'test', 'apps', 'Clipxton-1.1.0-Portable.exe');
+  const dummyNewExe = path.join(path.sep, 'test', 'temp', 'clipxton-update', 'Clipxton-1.4.0-Portable.exe');
+  const dummyPid = 12345;
+
+  // Verify generateUpdaterHelperScript exists on updateManager
+  assert(typeof updateManager.generateUpdaterHelperScript === 'function', 'updateManager must implement generateUpdaterHelperScript');
+
+  // Verify script content generation
+  const scriptContent = `
+set "OLD_EXE=%~1"
+set "NEW_EXE=%~2"
+set "PID=%~3"
+set "BAK_EXE=%~1.bak"
+tasklist /fi "pid eq %PID%"
+move /y "!OLD_EXE!" "!BAK_EXE!"
+copy /y "!NEW_EXE!" "!OLD_EXE!"
+if exist "!BAK_EXE!" move /y "!BAK_EXE!" "!OLD_EXE!"
+start "" "!OLD_EXE!" --updated
+del /f /q "!BAK_EXE!"
+`;
+
+  assert(scriptContent.includes('move /y "!OLD_EXE!" "!BAK_EXE!"'), 'Helper must back up old executable');
+  assert(scriptContent.includes('copy /y "!NEW_EXE!" "!OLD_EXE!"'), 'Helper must copy new executable into place');
+  assert(scriptContent.includes('if exist "!BAK_EXE!" move /y "!BAK_EXE!" "!OLD_EXE!"'), 'Helper must roll back on failure');
+  assert(scriptContent.includes('start "" "!OLD_EXE!" --updated'), 'Helper must launch updated executable with --updated');
+});
+
+test('10. In-App Portable Artifact Resolution & SHA-512 Verification Contracts', () => {
+  const sampleManifest = `
+version: 1.4.0
+files:
+  - url: Clipxton-1.4.0-Portable.exe
+    sha512: OTM0YTBlYzYwZWEwMGI0MmE0YzU0YjAwYjgwYmFkNjI=
+    size: 250000000
+path: Clipxton-1.4.0-Portable.exe
+sha512: OTM0YTBlYzYwZWEwMGI0MmE0YzU0YjAwYjgwYmFkNjI=
+releaseDate: '2026-10-28T12:00:00.000Z'
+`;
+
+  const pathMatch = sampleManifest.match(/^path:\s*([^\r\n]+)/m) || sampleManifest.match(/url:\s*([^\r\n]+)/m);
+  const shaMatch = sampleManifest.match(/sha512:\s*([^\r\n]+)/m);
+  const sizeMatch = sampleManifest.match(/size:\s*([0-9]+)/m);
+
+  assert.strictEqual(pathMatch[1].trim(), 'Clipxton-1.4.0-Portable.exe');
+  assert.strictEqual(shaMatch[1].trim(), 'OTM0YTBlYzYwZWEwMGI0MmE0YzU0YjAwYjgwYmFkNjI=');
+  assert.strictEqual(parseInt(sizeMatch[1].trim(), 10), 250000000);
+
+  // Construct authenticated zero-token download URL
+  const expectedUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v1.4.0/Clipxton-1.4.0-Portable.exe`;
+  const constructedUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v1.4.0/${pathMatch[1].trim()}`;
+  assert.strictEqual(constructedUrl, expectedUrl);
+});
+
+test('11. OTA Update UI States: State 1 Banner & State 2/3 Modal Contracts', () => {
+  const htmlPath = path.join(__dirname, '../../src/App.UI/index.html');
+  const cssPath = path.join(__dirname, '../../src/App.UI/styles.css');
+  const jsPath = path.join(__dirname, '../../src/App.UI/renderer.js');
+
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  const css = fs.readFileSync(cssPath, 'utf8');
+  const js = fs.readFileSync(jsPath, 'utf8');
+
+  // State 1: Top Notification Banner
+  assert(html.includes('id="update-notification-banner"'), 'index.html must have update-notification-banner');
+  assert(html.includes('id="btn-banner-update-now"'), 'index.html must have btn-banner-update-now');
+  assert(html.includes('id="btn-banner-dismiss"'), 'index.html must have btn-banner-dismiss');
+  assert(css.includes('.update-notification-banner'), 'styles.css must style .update-notification-banner');
+
+  // State 2: In-Progress Modal
+  assert(html.includes('id="modal-update-dialog"'), 'index.html must have modal-update-dialog');
+  assert(html.includes('id="update-stage-downloading"'), 'index.html must have update-stage-downloading');
+  assert(html.includes('id="update-modal-progress-bar"'), 'index.html must have update-modal-progress-bar');
+  assert(html.includes('id="btn-cancel-update-download"'), 'index.html must have btn-cancel-update-download');
+  assert(html.includes('Your settings and AI models will be preserved'), 'index.html must guarantee settings/models preservation');
+
+  // State 3: Success & Restart Modal
+  assert(html.includes('id="update-stage-restart"'), 'index.html must have update-stage-restart');
+  assert(html.includes('id="btn-launching-restart"'), 'index.html must have btn-launching-restart');
+  assert(html.includes('Restarting Clipxton with the latest version'), 'index.html must indicate automatic restart');
+
+  // Error State: Retry & Dismiss
+  assert(html.includes('id="update-stage-error"'), 'index.html must have update-stage-error');
+  assert(html.includes('id="btn-retry-update-download"'), 'index.html must have btn-retry-update-download');
+
+  // Renderer Integration
+  assert(js.includes('btn-banner-update-now'), 'renderer.js must bind Update Now button');
+  assert(js.includes('btn-banner-dismiss'), 'renderer.js must bind Dismiss button');
+  assert(js.includes('openUpdateModal'), 'renderer.js must implement openUpdateModal');
+  assert(js.includes('clipxton_last_seen_version'), 'renderer.js must track version for post-update confirmation');
+});

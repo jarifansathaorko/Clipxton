@@ -75,6 +75,7 @@ from tool_manager import (
     check_ffmpeg_status,
     check_whisper_model_status,
     download_whisper_model,
+    delete_whisper_model,
     download_and_install_ffmpeg,
     run_easy_setup,
     get_download_status,
@@ -82,7 +83,8 @@ from tool_manager import (
     get_active_whisper_models_dir,
     detect_intel_arc_gpu,
     check_openvino_whisper_status,
-    download_openvino_whisper_model
+    download_openvino_whisper_model,
+    check_folder_for_models
 )
 
 # Asynchronously prewarm hardware encoder probe so /health endpoint responds instantaneously
@@ -193,7 +195,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "status": "ok",
                 "service": "AI Clipper Worker",
-                "version": "1.1.0",
+                "version": "1.1.1",
                 "ffmpeg_available": bool(ffmpeg_path and os.path.exists(ffmpeg_path)),
                 "ffmpeg_path": ffmpeg_path or "",
                 "hardware_acceleration": hw
@@ -547,6 +549,11 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 manifest = relink_media(project_id, new_path)
                 self._send_json({"manifest": manifest.model_dump(), "success": True})
 
+            elif path == "/api/tools/check-folder-models":
+                folder_path = body.get("folder_path")
+                res = check_folder_for_models(folder_path)
+                self._send_json(res)
+
             elif path == "/api/tools/set-paths":
                 utilities_dir = body.get("utilities_dir")
                 ffmpeg_dir = body.get("ffmpeg_dir")
@@ -569,6 +576,13 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 thread = threading.Thread(target=run_model_dl, daemon=True)
                 thread.start()
                 self._send_json({"status": "started", "model_id": model_id, "success": True})
+
+            elif path == "/api/tools/delete-model":
+                model_id = body.get("model_id", "base")
+                storage_dir = body.get("storage_dir")
+                result = delete_whisper_model(model_id, storage_dir=storage_dir)
+                status = get_all_tools_status()
+                self._send_json({"result": result, "tools": status, "success": True})
 
             elif path == "/api/tools/download-openvino-model":
                 model_id = body.get("model_id", "base")
