@@ -5986,6 +5986,8 @@ async function initUpdater() {
             showToast('Update check notice: ' + res.error, 'warning', 5000);
           } else if (res && !res.updateAvailable) {
             showToast('Clipxton is up to date. Latest release installed.', 'success', 4000);
+          } else if (res && res.updateAvailable) {
+            showToast(`Clipxton v${res.version} is available!`, 'info', 4000);
           }
         }
       } catch (err) {
