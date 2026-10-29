@@ -263,10 +263,10 @@ async function main() {
 - **Standalone Portable Edition**: Self-contained single-executable for zero-install instant execution on any Windows machine.
 
 ### Release Artifacts & Checksums
-Refer to `SHA256SUMS.txt` for SHA-256 verification hashes of all released executable binaries.
+Refer to \`SHA256SUMS.txt\` for SHA-256 verification hashes of all released executable binaries.
 
 ### Usage Instructions
-- Download and launch `Clipxton-${version}-Portable.exe` directly. No installation required.
+- Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation required.
 `;
 
     // 1. Publish to public distribution repository
