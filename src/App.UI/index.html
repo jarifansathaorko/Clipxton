@@ -1609,7 +1609,10 @@
 
                   <!-- Provider Selector Dropdown -->
                   <div class="setting-item" style="margin-bottom: 14px;">
-                    <label>Provider:</label>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                      <label style="margin: 0;">Provider:</label>
+                      <span id="provider-auto-detect-tag" style="font-size: 11px; color: #a855f7; font-weight: 500;">⚡ Auto-detected when pasting key</span>
+                    </div>
                     <select id="api-provider-select" class="select-custom" style="width: 100%;">
                       <option value="openai">OpenAI (GPT-4o, GPT-4o-mini)</option>
                       <option value="gemini">Google Gemini (Gemini 1.5 Flash, Pro)</option>
@@ -1624,7 +1627,7 @@
                       <span id="byok-key-status-badge" style="font-size: 11px; color: var(--text-dim);">No key configured</span>
                     </div>
                     <div style="display: flex; gap: 8px;">
-                      <input type="password" id="api-key-input" class="select-custom" style="flex: 1;" placeholder="Enter provider API key (e.g. sk-...)">
+                      <input type="password" id="api-key-input" class="select-custom" style="flex: 1;" placeholder="Paste ANY API key (OpenAI, Gemini, or Claude)...">
                       <button type="button" class="btn btn-sm btn-outline" id="btn-toggle-key-visibility" title="Show / Hide Key">👁</button>
                       <button type="button" class="btn btn-sm btn-primary" id="btn-save-api-key">Save Key</button>
                       <button type="button" class="btn btn-sm btn-outline" id="btn-remove-api-key" style="display: none; color: #ef4444; border-color: rgba(239,68,68,0.4);" title="Clear saved key">✕</button>
