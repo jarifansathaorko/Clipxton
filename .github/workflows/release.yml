@@ -65,17 +65,21 @@ jobs:
           pip install pyinstaller pytest pytest-asyncio
 
       - name: Install Electron UI Dependencies
+        working-directory: src/App.UI
         run: |
-          npm --prefix src/App.UI install
+          npm install
 
       - name: Download FFmpeg Binaries
         run: |
           powershell -ExecutionPolicy Bypass -File tools/download_ffmpeg.ps1
 
       - name: Run Full Automated Test Suite
+        shell: powershell
         run: |
           # 1. UI structure, updater contracts, and licensing tests
-          npm --prefix src/App.UI test
+          Push-Location src/App.UI
+          npm test
+          Pop-Location
           # 2. Python core and worker test suite
           pytest
 
@@ -84,10 +88,11 @@ jobs:
           python tools/build_worker.py
 
       - name: Package Windows Optimized Portable Executable
+        working-directory: src/App.UI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          npm --prefix src/App.UI run dist:portable
+          npm run dist:portable
 
       - name: Generate Checksum Manifest (SHA256SUMS.txt)
         shell: powershell
