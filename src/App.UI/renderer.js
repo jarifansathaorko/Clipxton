@@ -1026,6 +1026,9 @@ async function initAiProvidersUi() {
   function renderMode(mode) {
     modeCards.forEach(card => {
       const cardMode = card.getAttribute('data-mode');
+      card.style.removeProperty('border');
+      card.style.removeProperty('background');
+      card.style.removeProperty('box-shadow');
       if (cardMode === mode) {
         card.classList.add('active');
       } else {
