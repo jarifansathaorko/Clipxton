@@ -29,7 +29,7 @@ class TranscriptSegment(BaseModel):
     words: List[WordItem] = Field(default_factory=list)
 
 class TranscriptData(BaseModel):
-    version: str = "1.3.3"
+    version: str = "1.3.4"
     language: str = "en"
     duration_ms: int = Field(ge=0)
     model_used: str = "faster-whisper-base.en"
@@ -125,7 +125,7 @@ class ProjectSettings(BaseModel):
     output_directory: Optional[str] = None
 
 class ProjectManifest(BaseModel):
-    version: str = "1.3.3"
+    version: str = "1.3.4"
     project_id: str
     name: str
     created_at: str = Field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
