@@ -385,7 +385,7 @@ function setupApplicationMenu() {
               type: 'info',
               title: 'About Clipxton',
               message: 'Clipxton — AI Video Clipper & Subtitler',
-              detail: `Version: ${app.getVersion()}\nArchitecture: Windows x64\nUpdate Channel: GitHub Releases (NSIS & Portable)\nDistribution: Commercial Edition\n\n© 2026 Clipxton. All rights reserved.`,
+              detail: `Version: ${app.getVersion()}\nArchitecture: Windows x64\nUpdate Channel: GitHub Releases (NSIS & Portable)\nDistribution: Commercial Edition\n\nDeveloped & Published by Hexton Systems\nSoftware solutions for businesses.\n\n© 2026 Hexton Systems. All rights reserved.`,
               buttons: ['OK']
             });
           }
