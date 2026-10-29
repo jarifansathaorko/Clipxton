@@ -11,10 +11,12 @@ function optimizePortableNsi() {
 
   let content = fs.readFileSync(portableNsiPath, 'utf8');
 
-  // Check if already optimized
-  if (content.includes('; Portable workspace is already cached. Skip extraction')) {
-    console.log('[Optimize-Portable] portable.nsi is already optimized.');
-    return;
+  // If content contains old optimization, unwrap it cleanly to raw extraction
+  const oldOptRegex = /\$\{If\}\s+\$\{FileExists\}[\s\S]*?; Portable workspace is already cached[\s\S]*?\$\{Else\}\r?\n([\s\S]*?)\r?\n\s*\$\{EndIf\}\r?\n\r?\n\s*/;
+  if (oldOptRegex.test(content)) {
+    content = content.replace(oldOptRegex, (m, p1) => {
+      return p1.replace(/FileOpen \$R9[\s\S]*?FileClose \$R9\r?\n\s*/g, '').trim() + '\r\n\r\n  ';
+    });
   }
 
   // Target the start of extraction: RMDir /r $INSTDIR followed by SetOutPath $INSTDIR
@@ -25,8 +27,17 @@ function optimizePortableNsi() {
   let startMarker = hasCrLf ? extractionStartCrLf : extractionStart;
 
   if (!content.includes(startMarker)) {
-    console.warn('[Optimize-Portable] Extraction start marker not found in portable.nsi.');
-    return;
+    // Also try with leading spaces
+    const alt1 = '  RMDir /r $INSTDIR\r\n    SetOutPath $INSTDIR';
+    const alt2 = '    RMDir /r $INSTDIR\r\n    SetOutPath $INSTDIR';
+    const alt3 = '  RMDir /r $INSTDIR\n    SetOutPath $INSTDIR';
+    if (content.includes(alt1)) startMarker = alt1;
+    else if (content.includes(alt2)) startMarker = alt2;
+    else if (content.includes(alt3)) startMarker = alt3;
+    else {
+      console.warn('[Optimize-Portable] Extraction start marker not found in portable.nsi.');
+      return;
+    }
   }
 
   // Target the end of extraction before SetEnvironmentVariable
@@ -43,11 +54,19 @@ function optimizePortableNsi() {
   const indent = hasCrLf ? '\r\n  ' : '\n  ';
   const lineBreak = hasCrLf ? '\r\n' : '\n';
 
+  // Read app version from package.json to stamp the cache precisely
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+  const version = pkg.version || '1.0.0';
+  const buildStamp = `v${version}_stamp`;
+
   const optimizedExtraction = 
     '${If} ${FileExists} "$INSTDIR\\${APP_EXECUTABLE_FILENAME}"' + indent +
-    '; Portable workspace is already cached. Skip extraction to open instantly!' + indent +
+    '${AndIf} ${FileExists} "$INSTDIR\\build_stamp_' + buildStamp + '.txt"' + indent +
+    '; Portable workspace is already cached for this exact version. Skip extraction to open instantly!' + indent +
     '${Else}' + indent +
     '  ' + extractionBlock.trim().replace(/\r?\n/g, lineBreak + '  ') + indent +
+    '  FileOpen $R9 "$INSTDIR\\build_stamp_' + buildStamp + '.txt" w' + indent +
+    '  FileClose $R9' + indent +
     '${EndIf}' + lineBreak + lineBreak + '  ';
 
   content = content.substring(0, startIndex) + optimizedExtraction + content.substring(envIndex);
@@ -56,7 +75,6 @@ function optimizePortableNsi() {
   const cleanupMarker = hasCrLf ? 'SetOutPath $EXEDIR\r\n\tRMDir /r $INSTDIR' : 'SetOutPath $EXEDIR\n\tRMDir /r $INSTDIR';
   const cleanupMarkerAlt = hasCrLf ? 'SetOutPath $EXEDIR\r\n  RMDir /r $INSTDIR' : 'SetOutPath $EXEDIR\n  RMDir /r $INSTDIR';
 
-  let cleanupFound = false;
   for (const marker of [cleanupMarker, cleanupMarkerAlt]) {
     if (content.includes(marker)) {
       const optimizedCleanup = 
@@ -65,17 +83,12 @@ function optimizePortableNsi() {
         '  RMDir /r $INSTDIR' + indent +
         '!endif';
       content = content.replace(marker, optimizedCleanup);
-      cleanupFound = true;
       break;
     }
   }
 
-  if (!cleanupFound) {
-    console.warn('[Optimize-Portable] Exit cleanup marker not found.');
-  }
-
   fs.writeFileSync(portableNsiPath, content, 'utf8');
-  console.log('✓ Successfully patched portable.nsi with instant-launch extraction caching!');
+  console.log('✓ Successfully patched portable.nsi with instant-launch extraction caching (Stamp: ' + buildStamp + ')!');
 }
 
 optimizePortableNsi();
