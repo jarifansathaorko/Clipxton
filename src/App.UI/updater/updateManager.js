@@ -9,6 +9,10 @@
  * - External updater helper with PID wait, automatic backup, swap, and rollback resilience
  * - Clean background worker shutdown before restart
  * - Structured logging to userData/logs/updater.log
+ * - OTA manifest support for selective UI-only patches
+ * - Disk space pre-check before download
+ * - Concurrent download lock
+ * - Post-install version verification via --updated flag
  */
 
 const electron = require('electron');
@@ -26,7 +30,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const https = require('https');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 
 let autoUpdater = null;
 try {
@@ -42,6 +46,7 @@ class UpdateManager {
     this.cancellationToken = null;
     this.activeRequest = null;
     this.isManualCheck = false;
+    this._downloadLock = false;
 
     this.state = {
       status: 'idle', // idle | checking | available | not-available | downloading | downloaded | error
@@ -108,13 +113,52 @@ class UpdateManager {
     return pat1 > pat2;
   }
 
+  /**
+   * Check available disk space on the drive containing the given path.
+   * @param {number} requiredBytes - Bytes needed (artifact size + 20% buffer handled by caller)
+   * @returns {{ ok: boolean, available: number, required: number }}
+   */
+  async _checkDiskSpace(requiredBytes) {
+    try {
+      // Use PowerShell to query free space on the target drive
+      const tempDir = app.getPath('temp');
+      const driveLetter = path.parse(tempDir).root.replace(/\\/g, '');
+      const psCmd = `(Get-PSDrive -Name '${driveLetter.replace(':', '')}' | Select-Object -ExpandProperty Free)`;
+      let freeBytes = 0;
+      try {
+        const output = execFileSync('powershell.exe', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          psCmd
+        ], { timeout: 8000, encoding: 'utf8' });
+        freeBytes = parseInt(output.trim(), 10) || 0;
+      } catch (psErr) {
+        this.log('warn', `Disk space PowerShell check failed: ${psErr.message}. Assuming sufficient space.`);
+        return { ok: true, available: Infinity, required: requiredBytes };
+      }
+
+      const ok = freeBytes >= requiredBytes;
+      if (!ok) {
+        this.log('warn', `Insufficient disk space. Available: ${freeBytes} bytes, Required: ${requiredBytes} bytes.`);
+      }
+      return { ok, available: freeBytes, required: requiredBytes };
+    } catch (err) {
+      this.log('warn', `Disk space check error: ${err.message}. Assuming sufficient space.`);
+      return { ok: true, available: Infinity, required: requiredBytes };
+    }
+  }
+
   init(mainWindow, options = {}) {
     this.mainWindow = mainWindow;
     this.cleanupCallback = options.onBeforeRestart || null;
 
+    // Apply staged UI patch files if present (from a previous ui-patch download)
+    this._applyStagedUiPatch();
+
     if (autoUpdater) {
       autoUpdater.autoDownload = false;
-      autoUpdater.autoInstallOnAppQuit = true;
+      autoUpdater.autoInstallOnAppQuit = false;
       autoUpdater.allowPrerelease = false;
       autoUpdater.allowDowngrade = false;
       autoUpdater.logger = {
@@ -188,6 +232,60 @@ class UpdateManager {
     this._registerIpc();
   }
 
+  /**
+   * Apply any staged UI patch files on startup.
+   * Called from init() before registering IPC.
+   */
+  _applyStagedUiPatch() {
+    try {
+      const stagingDir = path.join(app.getPath('userData'), 'update-staging');
+      if (!fs.existsSync(stagingDir)) return;
+
+      const stageManifest = path.join(stagingDir, 'patch-manifest.json');
+      if (!fs.existsSync(stageManifest)) return;
+
+      const manifest = JSON.parse(fs.readFileSync(stageManifest, 'utf8'));
+      this.log('info', `Applying staged UI patch v${manifest.version || 'unknown'}...`);
+
+      // Determine destination: resources/app.asar or resources/app directory
+      const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
+      let resourcesDir = null;
+      if (portableDir) {
+        resourcesDir = path.join(portableDir, 'resources');
+      } else if (process.resourcesPath) {
+        resourcesDir = process.resourcesPath;
+      }
+
+      if (!resourcesDir || !fs.existsSync(resourcesDir)) {
+        this.log('warn', 'Could not determine resources directory for staged patch. Skipping.');
+        return;
+      }
+
+      // Copy staged files into resources
+      const stagedFiles = manifest.files || [];
+      for (const rel of stagedFiles) {
+        const src = path.join(stagingDir, 'files', rel);
+        const dest = path.join(resourcesDir, rel);
+        if (fs.existsSync(src)) {
+          const destDir = path.dirname(dest);
+          if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+          fs.copyFileSync(src, dest);
+        }
+      }
+
+      this.log('info', 'Staged UI patch applied successfully.');
+
+      // Clean up staging directory
+      try {
+        fs.rmSync(stagingDir, { recursive: true, force: true });
+      } catch (cleanErr) {
+        this.log('warn', `Failed to clean staging directory: ${cleanErr.message}`);
+      }
+    } catch (e) {
+      this.log('warn', `Failed to apply staged UI patch: ${e.message}`);
+    }
+  }
+
   _registerIpc() {
     ipcMain.handle('updater:check', (_, isManual = true) => this.checkForUpdates(isManual));
     ipcMain.handle('updater:download', () => this.downloadUpdate());
@@ -235,6 +333,9 @@ class UpdateManager {
     if (lower.includes('app-update.yml') || lower.includes('enoent')) {
       return 'Unable to reach the update service. Please check your internet connection.';
     }
+    if (lower.includes('insufficient disk space')) {
+      return rawError;
+    }
     return rawError;
   }
 
@@ -265,6 +366,232 @@ class UpdateManager {
       };
       getWithRedirect('https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/latest.yml');
     });
+  }
+
+  /**
+   * Fetch and parse the OTA manifest JSON.
+   * Returns structured component info or null if absent/malformed.
+   * Expected shape: { version, channel, components: { ui, worker, ffmpeg }, fullExe, releaseNotes, minVersion }
+   */
+  async _checkOtaManifest() {
+    return new Promise((resolve) => {
+      const OTA_MANIFEST_URL = 'https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/ota-manifest.json';
+
+      const getWithRedirect = (url, redirectCount = 0) => {
+        if (redirectCount > 6) {
+          this.log('warn', 'OTA manifest: too many redirects, falling back.');
+          return resolve(null);
+        }
+        const req = https.get(url, { headers: { 'User-Agent': 'Clipxton-Desktop-Client' }, timeout: 10000 }, (res) => {
+          if ([301, 302, 307, 308].includes(res.statusCode)) {
+            const loc = res.headers.location;
+            if (!loc) { resolve(null); return; }
+            return getWithRedirect(loc, redirectCount + 1);
+          }
+          if (res.statusCode === 404) {
+            this.log('info', 'OTA manifest not found (404). Falling back to latest.yml.');
+            return resolve(null);
+          }
+          if (res.statusCode !== 200) {
+            this.log('warn', `OTA manifest returned HTTP ${res.statusCode}. Falling back.`);
+            return resolve(null);
+          }
+          let data = '';
+          res.on('data', chunk => { data += chunk; });
+          res.on('end', () => {
+            try {
+              const manifest = JSON.parse(data);
+              // Validate required fields
+              if (
+                typeof manifest.version !== 'string' ||
+                !manifest.components ||
+                typeof manifest.components !== 'object' ||
+                !manifest.fullExe ||
+                typeof manifest.fullExe.url !== 'string'
+              ) {
+                this.log('warn', 'OTA manifest schema invalid. Falling back to latest.yml.');
+                return resolve(null);
+              }
+              this.log('info', `OTA manifest fetched: v${manifest.version} channel=${manifest.channel || 'stable'}`);
+              resolve({
+                version: manifest.version,
+                channel: manifest.channel || 'stable',
+                components: {
+                  ui: manifest.components.ui || null,
+                  worker: manifest.components.worker || null,
+                  ffmpeg: manifest.components.ffmpeg || null
+                },
+                fullExe: manifest.fullExe,
+                releaseNotes: manifest.releaseNotes || null,
+                minVersion: manifest.minVersion || null
+              });
+            } catch (parseErr) {
+              this.log('warn', `OTA manifest JSON parse error: ${parseErr.message}. Falling back.`);
+              resolve(null);
+            }
+          });
+        });
+        req.on('error', (err) => {
+          this.log('warn', `OTA manifest fetch error: ${err.message}. Falling back.`);
+          resolve(null);
+        });
+        req.on('timeout', () => {
+          req.destroy();
+          this.log('warn', 'OTA manifest fetch timed out. Falling back.');
+          resolve(null);
+        });
+      };
+
+      getWithRedirect(OTA_MANIFEST_URL);
+    });
+  }
+
+  /**
+   * Decide which update path to take based on the OTA manifest and current version.
+   * @param {object} manifest - Parsed OTA manifest
+   * @param {string} currentVersion
+   * @returns {{ type: 'ui-patch'|'full-exe', url: string, hash: string } | null}
+   */
+  _selectUpdatePath(manifest, currentVersion) {
+    if (!manifest) return null;
+
+    // Force full update if current version is older than minVersion
+    if (manifest.minVersion && this._isNewerVersion(manifest.minVersion, currentVersion)) {
+      this.log('info', `Forced full update: current v${currentVersion} < minVersion v${manifest.minVersion}`);
+      return {
+        type: 'full-exe',
+        url: manifest.fullExe.url,
+        hash: manifest.fullExe.sha512 || manifest.fullExe.sha256 || null
+      };
+    }
+
+    const uiComp = manifest.components && manifest.components.ui;
+    const workerComp = manifest.components && manifest.components.worker;
+    const ffmpegComp = manifest.components && manifest.components.ffmpeg;
+
+    // Check if only UI changed and a patch URL is available
+    const uiChanged = uiComp && uiComp.version && this._isNewerVersion(uiComp.version, currentVersion);
+    const workerChanged = workerComp && workerComp.version && this._isNewerVersion(workerComp.version, currentVersion);
+    const ffmpegChanged = ffmpegComp && ffmpegComp.version && this._isNewerVersion(ffmpegComp.version, currentVersion);
+
+    if (uiChanged && !workerChanged && !ffmpegChanged && uiComp.patchUrl) {
+      this.log('info', `UI-only patch available for v${uiComp.version}`);
+      return {
+        type: 'ui-patch',
+        url: uiComp.patchUrl,
+        hash: uiComp.patchSha256 || uiComp.sha256 || null
+      };
+    }
+
+    // Fall back to full EXE
+    this.log('info', 'Full EXE update path selected.');
+    return {
+      type: 'full-exe',
+      url: manifest.fullExe.url,
+      hash: manifest.fullExe.sha512 || manifest.fullExe.sha256 || null
+    };
+  }
+
+  /**
+   * Download a UI-only patch zip, verify SHA-256, stage it for application on next startup.
+   * @param {{ url: string, hash: string|null }} patchInfo
+   */
+  async _downloadAndApplyUiPatch(patchInfo) {
+    const resolvedUrl = (patchInfo.url.startsWith('http://') || patchInfo.url.startsWith('https://'))
+      ? patchInfo.url
+      : `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${this.state.availableVersion || 'latest'}/${patchInfo.url}`;
+    this.log('info', `Downloading UI patch from: ${resolvedUrl}`);
+
+    const tempDir = path.join(app.getPath('temp'), 'clipxton-update');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+
+    const patchPath = path.join(tempDir, 'ui-patch.zip');
+    const stagingDir = path.join(app.getPath('userData'), 'update-staging');
+
+    // Download the patch zip
+    await new Promise((resolve, reject) => {
+      const fileStream = fs.createWriteStream(patchPath);
+      const hash = crypto.createHash('sha256');
+
+      const getWithRedirect = (url, redirectCount = 0) => {
+        if (redirectCount > 6) {
+          fileStream.close();
+          return reject(new Error('Too many redirects downloading UI patch.'));
+        }
+        const req = https.get(url, { headers: { 'User-Agent': 'Clipxton-Desktop-Client' } }, (res) => {
+          if ([301, 302, 307, 308].includes(res.statusCode)) {
+            const loc = res.headers.location;
+            if (!loc) { fileStream.close(); return reject(new Error('Redirect without location.')); }
+            return getWithRedirect(loc, redirectCount + 1);
+          }
+          if (res.statusCode !== 200) {
+            fileStream.close();
+            return reject(new Error(`UI patch server returned HTTP ${res.statusCode}`));
+          }
+          res.on('data', chunk => { fileStream.write(chunk); hash.update(chunk); });
+          res.on('end', () => {
+            fileStream.end(() => {
+              if (patchInfo.hash) {
+                const computed = hash.digest('hex');
+                if (computed !== patchInfo.hash) {
+                  try { fs.unlinkSync(patchPath); } catch (_) {}
+                  return reject(new Error('UI patch SHA-256 integrity check failed.'));
+                }
+              }
+              resolve();
+            });
+          });
+          res.on('error', (err) => { fileStream.close(); reject(err); });
+        });
+        req.on('error', (err) => { fileStream.close(); reject(err); });
+      };
+      getWithRedirect(resolvedUrl);
+    });
+
+    this.log('info', 'UI patch downloaded and verified. Extracting to staging area...');
+
+    // Extract zip to staging directory using PowerShell (built-in on Windows)
+    if (!fs.existsSync(stagingDir)) fs.mkdirSync(stagingDir, { recursive: true });
+    const filesDir = path.join(stagingDir, 'files');
+    if (!fs.existsSync(filesDir)) fs.mkdirSync(filesDir, { recursive: true });
+
+    try {
+      execFileSync('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `Expand-Archive -Path '${patchPath}' -DestinationPath '${filesDir}' -Force`
+      ], { timeout: 30000 });
+    } catch (extractErr) {
+      throw new Error(`Failed to extract UI patch: ${extractErr.message}`);
+    }
+
+    // Write a patch manifest so init() knows what to apply
+    const extractedFiles = [];
+    const collectFiles = (dir, base) => {
+      for (const entry of fs.readdirSync(dir)) {
+        const full = path.join(dir, entry);
+        const rel = base ? base + '/' + entry : entry;
+        if (fs.statSync(full).isDirectory()) {
+          collectFiles(full, rel);
+        } else {
+          extractedFiles.push(rel);
+        }
+      }
+    };
+    collectFiles(filesDir, '');
+
+    fs.writeFileSync(
+      path.join(stagingDir, 'patch-manifest.json'),
+      JSON.stringify({ version: this.state.availableVersion, files: extractedFiles, stagedAt: new Date().toISOString() }),
+      'utf8'
+    );
+
+    // Clean up temp zip
+    try { fs.unlinkSync(patchPath); } catch (_) {}
+
+    this.log('info', `UI patch staged (${extractedFiles.length} files). Restart Clipxton to apply.`);
+    return { success: true, staged: true, message: 'UI patch staged. Restart Clipxton to apply the update.' };
   }
 
   async _checkUpdatesViaDirectManifest(isManual = false) {
@@ -338,6 +665,44 @@ class UpdateManager {
       return { success: true, status: 'dev_mode', updateAvailable: false };
     }
 
+    // Try OTA manifest first
+    const otaManifest = await this._checkOtaManifest();
+    if (otaManifest) {
+      const isAvailable = this._isNewerVersion(otaManifest.version, this.state.currentVersion);
+      if (isAvailable) {
+        this.state.status = 'available';
+        this.state.error = null;
+        this.state.availableVersion = otaManifest.version;
+        this.state.releaseNotes = otaManifest.releaseNotes || null;
+        this.state.lastCheckTime = new Date().toISOString();
+
+        // Populate artifact info from fullExe for fallback compatibility
+        if (otaManifest.fullExe) {
+          this.state.artifactUrl = otaManifest.fullExe.url;
+          this.state.artifactSha512 = otaManifest.fullExe.sha512 || null;
+          this.state.artifactSize = otaManifest.fullExe.size || 0;
+          this.state.artifactFilename = path.basename(otaManifest.fullExe.url);
+        }
+
+        // Store OTA manifest for downloadUpdate() to use
+        this._pendingOtaManifest = otaManifest;
+
+        this.log('info', `OTA update available: v${otaManifest.version}`, { current: this.state.currentVersion });
+        this._notifyRenderer();
+        return { success: true, updateAvailable: true, version: otaManifest.version };
+      } else {
+        this.state.status = 'not-available';
+        this.state.error = null;
+        this.state.lastCheckTime = new Date().toISOString();
+        this.log('info', `OTA: current version v${this.state.currentVersion} is up to date.`);
+        this._notifyRenderer();
+        return { success: true, updateAvailable: false, version: this.state.currentVersion };
+      }
+    }
+
+    // OTA manifest absent or malformed — fall back to latest.yml path
+    this._pendingOtaManifest = null;
+
     const hasUpdateConfig = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
 
     if (this.isPortableBuild() || !hasUpdateConfig || !autoUpdater) {
@@ -379,34 +744,77 @@ class UpdateManager {
   }
 
   async downloadUpdate() {
+    // Concurrent download lock — more robust than state check alone
+    if (this._downloadLock) {
+      return { success: false, error: 'Download already in progress.' };
+    }
     if (this.state.status === 'downloading') {
       return { success: false, error: 'Download already in progress.' };
     }
 
-    const isPortable = this.isPortableBuild();
-    const hasUpdateConfig = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+    this._downloadLock = true;
 
-    this.state.status = 'downloading';
-    this.state.error = null;
-    this.state.downloadProgress = { percent: 0, transferred: 0, total: this.state.artifactSize || 0 };
-    this._notifyRenderer();
-
-    if (!isPortable && hasUpdateConfig && autoUpdater) {
-      this.log('info', 'Downloading update via autoUpdater (differential blockmap enabled)...');
-      try {
-        await autoUpdater.downloadUpdate();
-        this.state.downloadedViaAutoUpdater = true;
-        return { success: true };
-      } catch (err) {
-        this.log('warn', `autoUpdater.downloadUpdate failed (${err.message}). Falling back to direct download...`);
-        this.state.downloadedViaAutoUpdater = false;
-        return this._downloadPortableArtifact();
+    try {
+      // Disk space check before starting download
+      const artifactSize = this.state.artifactSize || 0;
+      const requiredBytes = Math.ceil(artifactSize * 1.2); // +20% buffer
+      if (requiredBytes > 0) {
+        const spaceCheck = await this._checkDiskSpace(requiredBytes);
+        if (!spaceCheck.ok) {
+          const availMB = Math.round(spaceCheck.available / 1024 / 1024);
+          const reqMB = Math.round(spaceCheck.required / 1024 / 1024);
+          const errMsg = `Insufficient disk space. Available: ${availMB} MB, Required: ${reqMB} MB.`;
+          this.state.status = 'error';
+          this.state.error = errMsg;
+          this._notifyRenderer();
+          return { success: false, error: errMsg };
+        }
       }
-    }
 
-    this.log('info', `Starting direct download for ${isPortable ? 'portable' : 'installed'} build...`);
-    this.state.downloadedViaAutoUpdater = false;
-    return this._downloadPortableArtifact();
+      const isPortable = this.isPortableBuild();
+      const hasUpdateConfig = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+
+      this.state.status = 'downloading';
+      this.state.error = null;
+      this.state.downloadProgress = { percent: 0, transferred: 0, total: this.state.artifactSize || 0 };
+      this._notifyRenderer();
+
+      // If we have a pending OTA manifest, select the optimal update path
+      if (this._pendingOtaManifest) {
+        const updatePath = this._selectUpdatePath(this._pendingOtaManifest, this.state.currentVersion);
+        if (updatePath && updatePath.type === 'ui-patch') {
+          try {
+            const result = await this._downloadAndApplyUiPatch(updatePath);
+            this.state.status = 'downloaded';
+            this.state.downloadProgress = { percent: 100 };
+            this._notifyRenderer();
+            return result;
+          } catch (patchErr) {
+            this.log('warn', `UI patch download failed: ${patchErr.message}. Falling back to full EXE.`);
+            // Fall through to full EXE download
+          }
+        }
+      }
+
+      if (!isPortable && hasUpdateConfig && autoUpdater) {
+        this.log('info', 'Downloading update via autoUpdater (differential blockmap enabled)...');
+        try {
+          await autoUpdater.downloadUpdate();
+          this.state.downloadedViaAutoUpdater = true;
+          return { success: true };
+        } catch (err) {
+          this.log('warn', `autoUpdater.downloadUpdate failed (${err.message}). Falling back to direct download...`);
+          this.state.downloadedViaAutoUpdater = false;
+          return this._downloadPortableArtifact();
+        }
+      }
+
+      this.log('info', `Starting direct download for ${isPortable ? 'portable' : 'installed'} build...`);
+      this.state.downloadedViaAutoUpdater = false;
+      return this._downloadPortableArtifact();
+    } finally {
+      this._downloadLock = false;
+    }
   }
 
   _downloadPortableArtifact() {
@@ -563,6 +971,7 @@ class UpdateManager {
     if (this.state.downloadedFilePath) {
       try { fs.unlinkSync(this.state.downloadedFilePath); } catch (e) {}
     }
+    this._downloadLock = false;
     this.state.status = 'available';
     this.state.downloadProgress = null;
     this.log('info', 'Update download cancelled by user.');
@@ -570,6 +979,16 @@ class UpdateManager {
     return { success: true };
   }
 
+  /**
+   * Generate the PowerShell and VBScript helper scripts for the portable updater.
+   *
+   * SECURITY/ROBUSTNESS FIXES applied here:
+   * 1. PowerShell param() block has NO default values — all paths are passed as arguments
+   *    via VBScript/wscript, eliminating path-injection via template literal interpolation.
+   * 2. Backup (.bak) is kept for 5 seconds after the new process launches; only then deleted.
+   * 3. If Copy-Item fails, the .bak is restored automatically (rollback).
+   * 4. The expected version is passed as a 5th argument for future verification use.
+   */
   generateUpdaterHelperScript(currentExe, newExe, pid, targetExe = null) {
     const tempDir = path.dirname(newExe);
     if (!fs.existsSync(tempDir)) {
@@ -579,11 +998,13 @@ class UpdateManager {
     const psScriptPath = path.join(tempDir, 'clipxton-updater.ps1');
     const vbsScriptPath = path.join(tempDir, 'clipxton-updater.vbs');
 
+    // NOTE: param() block has NO default values — all values come from wscript arguments only.
     const psScriptContent = `param(
-    [string]$OldExe = "${currentExe.replace(/["`$]/g, '\\$&')}",
-    [string]$NewExe = "${newExe.replace(/["`$]/g, '\\$&')}",
-    [string]$TargetExe = "${destinationExe.replace(/["`$]/g, '\\$&')}",
-    [int]$PidToWait = ${pid || 0}
+    [string]$OldExe,
+    [string]$NewExe,
+    [string]$TargetExe,
+    [int]$PidToWait,
+    [string]$ExpectedVersion
 )
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -709,23 +1130,49 @@ $workerTimer.Add_Tick({
             & $updateProgress "Copying application payload..." 75
             [System.Threading.Thread]::Sleep(150)
 
-            Copy-Item -Path $NewExe -Destination $dest -Force -ErrorAction Stop
-
-            if (Test-Path $bak) {
-                try { Remove-Item -Path $bak -Force -ErrorAction SilentlyContinue } catch {}
+            $copySuccess = $false
+            try {
+                Copy-Item -Path $NewExe -Destination $dest -Force -ErrorAction Stop
+                $copySuccess = $true
+            } catch {
+                # Copy failed — restore from backup
+                & $updateProgress "Copy failed. Restoring backup..." 80
+                if (Test-Path $bak) {
+                    try {
+                        Move-Item -Path $bak -Destination $OldExe -Force -ErrorAction SilentlyContinue
+                    } catch {}
+                }
+                $statusLabel.Text = "Update failed: $($_.Exception.Message)"
+                $progressBar.Value = 100
+                $percentLabel.Text = "Failed"
+                $form.Refresh()
+                [System.Threading.Thread]::Sleep(2500)
+                $form.Close()
+                return
             }
-            if ($OldExe -ne $dest -and (Test-Path $OldExe)) {
-                try { Remove-Item -Path $OldExe -Force -ErrorAction SilentlyContinue } catch {}
+
+            if ($copySuccess) {
+                & $updateProgress "Update completed successfully!" 95
+                [System.Threading.Thread]::Sleep(300)
+
+                & $updateProgress "Launching Clipxton..." 100
+                [System.Threading.Thread]::Sleep(350)
+
+                # Launch the new app and wait 5 seconds before removing the backup
+                Start-Process -FilePath $dest -ArgumentList "--updated"
+
+                # Keep .bak alive for 5 seconds to allow new instance to start and self-verify
+                [System.Threading.Thread]::Sleep(5000)
+
+                # Now safe to remove backup and temp payload
+                if (Test-Path $bak) {
+                    try { Remove-Item -Path $bak -Force -ErrorAction SilentlyContinue } catch {}
+                }
+                if ($OldExe -ne $dest -and (Test-Path $OldExe)) {
+                    try { Remove-Item -Path $OldExe -Force -ErrorAction SilentlyContinue } catch {}
+                }
+                try { Remove-Item -Path $NewExe -Force -ErrorAction SilentlyContinue } catch {}
             }
-            try { Remove-Item -Path $NewExe -Force -ErrorAction SilentlyContinue } catch {}
-
-            & $updateProgress "Update completed successfully!" 95
-            [System.Threading.Thread]::Sleep(300)
-
-            & $updateProgress "Launching Clipxton..." 100
-            [System.Threading.Thread]::Sleep(350)
-
-            Start-Process -FilePath $dest -ArgumentList "--updated"
         } else {
             & $updateProgress "Update completed." 100
             [System.Threading.Thread]::Sleep(350)
@@ -749,10 +1196,11 @@ $form.Add_Shown({
 [System.Windows.Forms.Application]::Run($form)
 `;
 
+    // VBScript passes all arguments positionally — no defaults embedded in PS script
     const vbsScriptContent = `Set WshShell = CreateObject("WScript.Shell")
 scriptDir = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
 psScript = scriptDir & "\\clipxton-updater.ps1"
-cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & psScript & """ -OldExe """ & WScript.Arguments(0) & """ -NewExe """ & WScript.Arguments(1) & """ -TargetExe """ & WScript.Arguments(2) & """ -PidToWait " & WScript.Arguments(3)
+cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & psScript & """ -OldExe """ & WScript.Arguments(0) & """ -NewExe """ & WScript.Arguments(1) & """ -TargetExe """ & WScript.Arguments(2) & """ -PidToWait " & WScript.Arguments(3) & " -ExpectedVersion """ & WScript.Arguments(4) & """"
 WshShell.Run cmd, 0, False
 `;
 
@@ -802,12 +1250,26 @@ WshShell.Run cmd, 0, False
       const newFilename = path.basename(newExe);
       const targetExe = path.join(targetDir, newFilename);
 
+      // Write expected version to a staging file so handleUpdatedFlag() can verify it
+      try {
+        const stagingDir = path.join(app.getPath('userData'), 'update-staging');
+        if (!fs.existsSync(stagingDir)) fs.mkdirSync(stagingDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(stagingDir, 'expected-version.json'),
+          JSON.stringify({ version: this.state.availableVersion, writtenAt: new Date().toISOString() }),
+          'utf8'
+        );
+      } catch (e) {
+        this.log('warn', `Failed to write expected version staging file: ${e.message}`);
+      }
+
       this.log('info', `Spawning updater helper to update "${currentExe}" to "${targetExe}" using payload "${newExe}"...`);
+      const expectedVersion = this.state.availableVersion || '';
       const vbsHelperScript = this.generateUpdaterHelperScript(currentExe, newExe, process.pid, targetExe);
       const psScriptPath = path.join(path.dirname(newExe), 'clipxton-updater.ps1');
 
       try {
-        const helperProc = spawn('wscript.exe', ['//B', vbsHelperScript, currentExe, newExe, targetExe, String(process.pid)], {
+        const helperProc = spawn('wscript.exe', ['//B', vbsHelperScript, currentExe, newExe, targetExe, String(process.pid), expectedVersion], {
           detached: true,
           stdio: 'ignore'
         });
@@ -821,7 +1283,8 @@ WshShell.Run cmd, 0, False
           '-OldExe', currentExe,
           '-NewExe', newExe,
           '-TargetExe', targetExe,
-          '-PidToWait', String(process.pid)
+          '-PidToWait', String(process.pid),
+          '-ExpectedVersion', expectedVersion
         ], {
           detached: true,
           stdio: 'ignore',
@@ -883,8 +1346,81 @@ WshShell.Run cmd, 0, False
 
     return { success: false, error: 'No update installer available.' };
   }
+
+  /**
+   * Handle the --updated flag passed by the updater helper on restart.
+   * Verifies the running version matches the expected version from the staging file.
+   * Cleans up staging files and old .bak files.
+   * @param {function} logFn - Logging function (msg: string) => void
+   */
+  static handleUpdatedFlag(logFn = console.log) {
+    if (!process.argv.includes('--updated')) return;
+
+    logFn('[Updater] Launched with --updated flag. Running post-install version verification...');
+
+    try {
+      const userData = app.getPath('userData');
+      const stagingDir = path.join(userData, 'update-staging');
+      const versionFile = path.join(stagingDir, 'expected-version.json');
+
+      if (fs.existsSync(versionFile)) {
+        let expectedVersion = null;
+        try {
+          const data = JSON.parse(fs.readFileSync(versionFile, 'utf8'));
+          expectedVersion = data.version || null;
+        } catch (parseErr) {
+          logFn(`[Updater] Could not parse expected version file: ${parseErr.message}`);
+        }
+
+        const runningVersion = app.getVersion();
+        if (expectedVersion) {
+          if (runningVersion === expectedVersion || runningVersion.replace(/^v/, '') === expectedVersion.replace(/^v/, '')) {
+            logFn(`[Updater] Post-install verification PASSED: running v${runningVersion} matches expected v${expectedVersion}.`);
+          } else {
+            logFn(`[Updater] Post-install verification FAILED: running v${runningVersion} but expected v${expectedVersion}.`);
+          }
+        } else {
+          logFn(`[Updater] Post-install: --updated flag present but expected version unknown. Running: v${runningVersion}.`);
+        }
+
+        // Clean up staging files
+        try {
+          fs.rmSync(stagingDir, { recursive: true, force: true });
+          logFn('[Updater] Staging files cleaned up.');
+        } catch (cleanErr) {
+          logFn(`[Updater] Failed to clean staging directory: ${cleanErr.message}`);
+        }
+      } else {
+        logFn(`[Updater] --updated flag present but no expected-version staging file found. Running: v${app.getVersion()}.`);
+      }
+
+      // Clean up any leftover .bak files near the current executable
+      try {
+        const exeDir = path.dirname(process.env.PORTABLE_EXECUTABLE_FILE || process.execPath);
+        const entries = fs.readdirSync(exeDir);
+        for (const entry of entries) {
+          if (entry.endsWith('.bak')) {
+            const bakPath = path.join(exeDir, entry);
+            try {
+              fs.unlinkSync(bakPath);
+              logFn(`[Updater] Removed leftover backup: ${bakPath}`);
+            } catch (bakErr) {
+              logFn(`[Updater] Could not remove backup ${bakPath}: ${bakErr.message}`);
+            }
+          }
+        }
+      } catch (dirErr) {
+        logFn(`[Updater] Could not scan for .bak files: ${dirErr.message}`);
+      }
+    } catch (err) {
+      logFn(`[Updater] handleUpdatedFlag error: ${err.message}`);
+    }
+  }
 }
 
 const updateManager = new UpdateManager();
+
+// Run post-install verification if launched with --updated
+UpdateManager.handleUpdatedFlag((msg) => console.log('[Updater]', msg));
 
 module.exports = { UpdateManager, updateManager };

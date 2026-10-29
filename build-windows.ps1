@@ -21,7 +21,7 @@ $distDir = Join-Path $rootDir 'dist'
 $buildDir = Join-Path $rootDir 'build'
 
 # STEP 1: Pre-flight Environment Checks
-Write-Host "`n[1/5] Verifying Build Environment Prerequisites..." -ForegroundColor Cyan
+Write-Host "`n[1/6] Verifying Build Environment Prerequisites..." -ForegroundColor Cyan
 
 if (-not (Test-Path $venvPython)) {
     Write-Error "Python virtual environment not found at $venvPython. Please run .\tools\setup_env.ps1 first."
@@ -42,7 +42,7 @@ Write-Host "  Found FFmpeg: $ffmpegBin" -ForegroundColor Gray
 
 # STEP 2: Run Full Automated Test Suite
 if (-not $SkipTests) {
-    Write-Host "`n[2/5] Running Automated Test Battery..." -ForegroundColor Cyan
+    Write-Host "`n[2/6] Running Automated Test Battery..." -ForegroundColor Cyan
 
     Write-Host '  Running UI contracts, Offline and Online licensing tests...' -ForegroundColor Gray
     Push-Location $uiDir
@@ -60,11 +60,11 @@ if (-not $SkipTests) {
 
     Write-Host '  All test suites passed cleanly!' -ForegroundColor Green
 } else {
-    Write-Host "`n[2/5] Skipping test suites (-SkipTests specified)..." -ForegroundColor Yellow
+    Write-Host "`n[2/6] Skipping test suites (-SkipTests specified)..." -ForegroundColor Yellow
 }
 
 # STEP 3: Compile Python Worker with PyInstaller
-Write-Host "`n[3/5] Compiling Python Background Worker with PyInstaller..." -ForegroundColor Cyan
+Write-Host "`n[3/6] Compiling Python Background Worker with PyInstaller..." -ForegroundColor Cyan
 
 $buildWorkerScript = Join-Path $rootDir 'tools\build_worker.py'
 & $venvPython $buildWorkerScript
@@ -79,7 +79,7 @@ if (-not (Test-Path $workerExe)) {
 Write-Host "  Worker compiled successfully: $workerExe" -ForegroundColor Green
 
 # STEP 4: Package Electron Application (electron-builder)
-Write-Host "`n[4/5] Packaging Electron Desktop Application..." -ForegroundColor Cyan
+Write-Host "`n[4/6] Packaging Electron Desktop Application..." -ForegroundColor Cyan
 
 Push-Location $uiDir
 try {
@@ -97,8 +97,25 @@ try {
     Pop-Location
 }
 
-# STEP 5: Verify Artifacts and Generate Manifest
-Write-Host "`n[5/5] Verifying Release Artifacts..." -ForegroundColor Cyan
+# STEP 5: Generate OTA Manifest and UI Patch
+Write-Host "`n[5/6] Generating OTA Update Manifest and UI Patch..." -ForegroundColor Cyan
+
+node tools/generate_ota_manifest.js
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  OTA manifest generation failed (non-fatal for local builds)." -ForegroundColor Yellow
+} else {
+    Write-Host "  OTA manifest written to dist/ota-manifest.json" -ForegroundColor Green
+}
+
+node tools/create_ui_patch.js
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  UI patch zip creation failed (non-fatal)." -ForegroundColor Yellow
+} else {
+    Write-Host "  UI patch zip written to dist/" -ForegroundColor Green
+}
+
+# STEP 6: Verify Artifacts and Generate Manifest
+Write-Host "`n[6/6] Verifying Release Artifacts..." -ForegroundColor Cyan
 
 $artifacts = @()
 

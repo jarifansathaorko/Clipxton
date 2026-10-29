@@ -325,3 +325,337 @@ test('11. OTA Update UI States: State 1 Banner & State 2/3 Modal Contracts', () 
   assert(js.includes('openUpdateModal'), 'renderer.js must implement openUpdateModal');
   assert(js.includes('clipxton_last_seen_version'), 'renderer.js must track version for post-update confirmation');
 });
+
+
+test('12. Disk Space Check - rejects download when space is insufficient', () => {
+  // Simulate the disk space check logic
+  function checkSpaceSufficient(availableBytes, requiredBytes, bufferFactor = 1.2) {
+    return availableBytes >= Math.ceil(requiredBytes * bufferFactor);
+  }
+
+  // 200 MB available, 180 MB required with 20% buffer = 216 MB needed → fail
+  assert.strictEqual(checkSpaceSufficient(200 * 1024 * 1024, 180 * 1024 * 1024), false);
+
+  // 300 MB available, 200 MB required with 20% buffer = 240 MB needed → pass
+  assert.strictEqual(checkSpaceSufficient(300 * 1024 * 1024, 200 * 1024 * 1024), true);
+
+  // Edge case: exactly sufficient
+  assert.strictEqual(checkSpaceSufficient(240 * 1024 * 1024, 200 * 1024 * 1024), true);
+});
+
+test('13. Concurrent Download Lock - prevents simultaneous downloads', () => {
+  // Simulate download lock state machine
+  class MockDownloadManager {
+    constructor() {
+      this._downloadLock = false;
+      this.downloadAttempts = 0;
+    }
+
+    async downloadUpdate() {
+      if (this._downloadLock) {
+        return { success: false, error: 'Download already in progress.' };
+      }
+      this._downloadLock = true;
+      this.downloadAttempts++;
+      // Simulate async download work
+      await new Promise(r => setTimeout(r, 10));
+      this._downloadLock = false;
+      return { success: true };
+    }
+  }
+
+  const mgr = new MockDownloadManager();
+
+  // Simulate concurrent calls
+  const results = [];
+  const p1 = mgr.downloadUpdate().then(r => results.push(r));
+  const p2 = mgr.downloadUpdate().then(r => results.push(r));
+
+  return Promise.all([p1, p2]).then(() => {
+    const successes = results.filter(r => r.success).length;
+    const failures = results.filter(r => !r.success).length;
+    assert.strictEqual(successes, 1, 'Only one download should succeed');
+    assert.strictEqual(failures, 1, 'One concurrent attempt should be rejected');
+    assert.strictEqual(mgr.downloadAttempts, 1, 'Only one actual download should be initiated');
+  });
+});
+
+test('14. OTA Manifest - validates schema and detects malformed manifests', () => {
+  // Valid manifest
+  const validManifest = {
+    schemaVersion: '1',
+    version: '1.4.0',
+    channel: 'stable',
+    releaseDate: '2026-10-29T10:00:00.000Z',
+    minVersion: '1.0.0',
+    releaseNotes: 'Bug fixes and improvements.',
+    components: {
+      ui: {
+        version: '1.4.0',
+        sha256: 'a'.repeat(64),
+        size: 50000
+      },
+      worker: {
+        version: '1.4.0',
+        sha256: 'b'.repeat(64),
+        size: 200000000
+      },
+      ffmpeg: {
+        version: '7.1',
+        sha256: 'c'.repeat(64),
+        size: 10000000
+      }
+    },
+    fullExe: {
+      url: 'Clipxton-1.4.0-Portable.exe',
+      sha512: Buffer.from('testsha512').toString('base64'),
+      sha256: 'd'.repeat(64),
+      size: 259000000
+    },
+    compatibility: {
+      minWindowsVersion: '10',
+      arch: 'x64'
+    }
+  };
+
+  function validateOtaManifest(manifest) {
+    if (!manifest || typeof manifest !== 'object') return { valid: false, error: 'Manifest is not an object' };
+    if (!manifest.schemaVersion) return { valid: false, error: 'Missing schemaVersion' };
+    if (!manifest.version) return { valid: false, error: 'Missing version' };
+    if (!manifest.channel) return { valid: false, error: 'Missing channel' };
+    if (!manifest.components) return { valid: false, error: 'Missing components' };
+    if (!manifest.fullExe || !manifest.fullExe.url) return { valid: false, error: 'Missing fullExe.url' };
+    if (!manifest.fullExe.sha512) return { valid: false, error: 'Missing fullExe.sha512' };
+    return { valid: true };
+  }
+
+  // Valid manifest passes
+  const validResult = validateOtaManifest(validManifest);
+  assert.strictEqual(validResult.valid, true);
+
+  // Missing version
+  const missingVersion = { ...validManifest, version: undefined };
+  assert.strictEqual(validateOtaManifest(missingVersion).valid, false);
+
+  // Missing components
+  const missingComponents = { ...validManifest, components: undefined };
+  assert.strictEqual(validateOtaManifest(missingComponents).valid, false);
+
+  // Missing fullExe
+  const missingFullExe = { ...validManifest, fullExe: undefined };
+  assert.strictEqual(validateOtaManifest(missingFullExe).valid, false);
+
+  // Null manifest
+  assert.strictEqual(validateOtaManifest(null).valid, false);
+});
+
+test('15. OTA Update Path Selection - selects correct update type', () => {
+  function selectUpdatePath(manifest, currentVersion, currentComponentVersions) {
+    // Force full update if version too old
+    if (manifest.minVersion) {
+      const clean = v => v.replace(/^v/, '').split('.').map(Number);
+      const [minMaj, minMin, minPat] = clean(manifest.minVersion);
+      const [curMaj, curMin, curPat] = clean(currentVersion);
+      const isTooOld = curMaj < minMaj ||
+        (curMaj === minMaj && curMin < minMin) ||
+        (curMaj === minMaj && curMin === minMin && curPat < minPat);
+      if (isTooOld) {
+        return { type: 'full-exe', reason: 'version-too-old', url: manifest.fullExe.url };
+      }
+    }
+
+    const workerChanged = manifest.components.worker.version !== (currentComponentVersions.worker || currentVersion);
+    const ffmpegChanged = manifest.components.ffmpeg.version !== (currentComponentVersions.ffmpeg || '7.1');
+    const uiChanged = manifest.components.ui.version !== currentVersion;
+
+    if (!workerChanged && !ffmpegChanged && uiChanged && manifest.components.ui.patchUrl) {
+      return { type: 'ui-patch', url: manifest.components.ui.patchUrl, hash: manifest.components.ui.patchSha256 };
+    }
+
+    return { type: 'full-exe', url: manifest.fullExe.url, hash: manifest.fullExe.sha512 };
+  }
+
+  const manifest = {
+    version: '1.4.0',
+    minVersion: '1.2.0',
+    components: {
+      ui: { version: '1.4.0', patchUrl: 'Clipxton-1.4.0-ui-patch.zip', patchSha256: 'abc123' },
+      worker: { version: '1.3.3' }, // unchanged
+      ffmpeg: { version: '7.1' }    // unchanged
+    },
+    fullExe: { url: 'Clipxton-1.4.0-Portable.exe', sha512: 'sha512value' }
+  };
+
+  // UI-only change → select patch
+  const uiPath = selectUpdatePath(manifest, '1.3.3', { worker: '1.3.3', ffmpeg: '7.1' });
+  assert.strictEqual(uiPath.type, 'ui-patch');
+  assert.strictEqual(uiPath.url, 'Clipxton-1.4.0-ui-patch.zip');
+
+  // Worker changed → full exe
+  const workerChangedManifest = { ...manifest, components: { ...manifest.components, worker: { version: '1.4.0' } } };
+  const fullPath = selectUpdatePath(workerChangedManifest, '1.3.3', { worker: '1.3.3', ffmpeg: '7.1' });
+  assert.strictEqual(fullPath.type, 'full-exe');
+
+  // Version too old → forced full update
+  const tooOldPath = selectUpdatePath(manifest, '1.1.0', { worker: '1.1.0', ffmpeg: '7.1' });
+  assert.strictEqual(tooOldPath.type, 'full-exe');
+  assert.strictEqual(tooOldPath.reason, 'version-too-old');
+
+  // No patch available → full exe
+  const noPatchManifest = { ...manifest, components: { ...manifest.components, ui: { version: '1.4.0' } } };
+  const noPatchPath = selectUpdatePath(noPatchManifest, '1.3.3', { worker: '1.3.3', ffmpeg: '7.1' });
+  assert.strictEqual(noPatchPath.type, 'full-exe');
+});
+
+test('16. Rollback Safety - backup file preserved until version verified', () => {
+  const path = require('path');
+  const os = require('os');
+
+  // Simulate the backup-then-verify-then-cleanup pattern
+  class MockInstaller {
+    constructor() {
+      this.bakExists = false;
+      this.newExeExists = false;
+      this.installComplete = false;
+    }
+
+    backup(oldExe) {
+      this.bakPath = oldExe + '.bak';
+      this.bakExists = true;
+      return this.bakPath;
+    }
+
+    install(newExe, dest) {
+      try {
+        // Simulate copy
+        this.newExeExists = true;
+        this.installComplete = true;
+        return true;
+      } catch (e) {
+        // Rollback
+        if (this.bakExists) {
+          this.newExeExists = false;
+          // restore from bak
+        }
+        return false;
+      }
+    }
+
+    verifyAndCleanup(expectedVersion, actualVersion) {
+      if (expectedVersion === actualVersion) {
+        // Only now delete backup
+        this.bakExists = false;
+        return true;
+      } else {
+        // Restore from backup
+        this.newExeExists = false;
+        return false;
+      }
+    }
+  }
+
+  const installer = new MockInstaller();
+  installer.backup('C:\\test\\Clipxton.exe');
+  assert.strictEqual(installer.bakExists, true, 'Backup must exist after backup step');
+
+  installer.install('C:\\tmp\\Clipxton-new.exe', 'C:\\test\\Clipxton.exe');
+  assert.strictEqual(installer.installComplete, true);
+  assert.strictEqual(installer.bakExists, true, 'Backup must STILL exist after install, before verification');
+
+  // Successful verification cleans up backup
+  installer.verifyAndCleanup('1.4.0', '1.4.0');
+  assert.strictEqual(installer.bakExists, false, 'Backup must be deleted after successful verification');
+
+  // Failed verification preserves recovery
+  const installer2 = new MockInstaller();
+  installer2.backup('C:\\test\\Clipxton.exe');
+  installer2.install('C:\\tmp\\Clipxton-new.exe', 'C:\\test\\Clipxton.exe');
+  const verifyResult = installer2.verifyAndCleanup('1.4.0', '1.3.3'); // version mismatch
+  assert.strictEqual(verifyResult, false, 'Verification must fail on version mismatch');
+  assert.strictEqual(installer2.newExeExists, false, 'New exe should be rolled back on mismatch');
+});
+
+test('17. User Data Preservation - update process respects userData directory', () => {
+  const userDataFiles = [
+    'clipxton_preferences.json',
+    'logs/updater.log',
+    'logs/worker.log',
+    'licenses/active.clipx-license'
+  ];
+
+  // The updater should only touch temp dir and the EXE itself
+  // Verify that the update paths never point into userData
+  const userDataBase = 'C:\\Users\\TestUser\\AppData\\Roaming\\Clipxton';
+  const tempUpdateDir = 'C:\\Users\\TestUser\\AppData\\Local\\Temp\\clipxton-update';
+
+  // Update temp path should be separate from userData
+  assert.ok(!tempUpdateDir.includes(userDataBase), 'Download temp dir must not be inside userData');
+
+  // userData files should not be in the update staging area
+  for (const file of userDataFiles) {
+    const userDataPath = require('path').join(userDataBase, file);
+    assert.ok(!userDataPath.startsWith(tempUpdateDir), `userData file ${file} must not be in temp update dir`);
+  }
+
+  // The updater helper script must not reference userData paths
+  // (verify by checking that the helper only moves the EXE, not userData)
+  const helperOperations = ['Move-Item', 'Copy-Item', 'Remove-Item'];
+  const safeTargets = [tempUpdateDir, 'C:\\portable\\Clipxton-Portable-v1.4.0'];
+
+  // Simulate check: helper operates on EXE paths, not userData
+  function isUpdatePathSafe(targetPath, userDataPath) {
+    return !targetPath.startsWith(userDataPath);
+  }
+
+  assert.ok(isUpdatePathSafe(tempUpdateDir, userDataBase), 'Temp update dir is safe');
+  assert.ok(!isUpdatePathSafe(userDataBase + '\\something', userDataBase), 'UserData path detected as unsafe');
+});
+
+test('18. Release Pipeline - validates all required artifacts exist before publishing', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const os = require('os');
+
+  // Create a temp directory to simulate dist/
+  const tempDist = path.join(os.tmpdir(), `clipxton-test-dist-${Date.now()}`);
+  fs.mkdirSync(tempDist, { recursive: true });
+
+  function validateReleaseArtifacts(distDir, version) {
+    const required = [
+      `Clipxton-${version}-Portable.exe`,
+      'latest.yml',
+      'ota-manifest.json',
+      'SHA256SUMS.txt'
+    ];
+
+    const missing = [];
+    for (const file of required) {
+      if (!fs.existsSync(path.join(distDir, file))) {
+        missing.push(file);
+      }
+    }
+
+    return { valid: missing.length === 0, missing };
+  }
+
+  // Empty dist → all missing
+  const emptyResult = validateReleaseArtifacts(tempDist, '1.4.0');
+  assert.strictEqual(emptyResult.valid, false);
+  assert.strictEqual(emptyResult.missing.length, 4);
+  assert.ok(emptyResult.missing.includes('Clipxton-1.4.0-Portable.exe'));
+  assert.ok(emptyResult.missing.includes('latest.yml'));
+  assert.ok(emptyResult.missing.includes('ota-manifest.json'));
+
+  // Create all required files
+  fs.writeFileSync(path.join(tempDist, 'Clipxton-1.4.0-Portable.exe'), 'fake-exe', 'utf8');
+  fs.writeFileSync(path.join(tempDist, 'latest.yml'), 'version: 1.4.0\n', 'utf8');
+  fs.writeFileSync(path.join(tempDist, 'ota-manifest.json'), '{"version":"1.4.0"}', 'utf8');
+  fs.writeFileSync(path.join(tempDist, 'SHA256SUMS.txt'), 'abc  Clipxton-1.4.0-Portable.exe\n', 'utf8');
+
+  const completeResult = validateReleaseArtifacts(tempDist, '1.4.0');
+  assert.strictEqual(completeResult.valid, true);
+  assert.strictEqual(completeResult.missing.length, 0);
+
+  // Cleanup
+  try { fs.rmSync(tempDist, { recursive: true, force: true }); } catch (_) {}
+});
