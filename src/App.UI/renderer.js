@@ -988,6 +988,320 @@ function loadPreferences() {
   }
 }
 
+// ==================== AI PROVIDERS & BYOK MANAGEMENT ====================
+let cachedAiConfig = null;
+
+async function initAiProvidersUi() {
+  if (!window.api || !window.api.getAiConfig) return;
+
+  try {
+    cachedAiConfig = await window.api.getAiConfig();
+  } catch (err) {
+    console.warn('Failed to load AI config:', err);
+    return;
+  }
+
+  const modeCards = document.querySelectorAll('.ai-mode-card');
+  const panels = {
+    clipxton_ai: document.getElementById('ai-panel-clipxton-ai'),
+    byok: document.getElementById('ai-panel-byok'),
+    manual_handoff: document.getElementById('ai-panel-manual')
+  };
+  const modePill = document.getElementById('active-ai-mode-pill');
+  const providerSelect = document.getElementById('api-provider-select');
+  const apiKeyInput = document.getElementById('api-key-input');
+  const keyStatusBadge = document.getElementById('byok-key-status-badge');
+  const modelSelect = document.getElementById('byok-model-select');
+  const btnToggleKey = document.getElementById('btn-toggle-key-visibility');
+  const btnSaveKey = document.getElementById('btn-save-api-key');
+  const btnRemoveKey = document.getElementById('btn-remove-api-key');
+  const btnRefreshModels = document.getElementById('btn-refresh-models');
+  const btnTestByok = document.getElementById('btn-test-byok-connection');
+  const byokTestResult = document.getElementById('byok-test-result');
+  const btnTestCloudAi = document.getElementById('btn-test-cloud-ai');
+  const cloudAiBadge = document.getElementById('cloud-ai-badge');
+  const cloudAiEntitlement = document.getElementById('cloud-ai-entitlement-text');
+  const cloudAiTestFeedback = document.getElementById('cloud-ai-test-feedback');
+
+  function renderMode(mode) {
+    modeCards.forEach(card => {
+      const cardMode = card.getAttribute('data-mode');
+      if (cardMode === mode) {
+        card.classList.add('active');
+      } else {
+        card.classList.remove('active');
+      }
+    });
+
+    Object.entries(panels).forEach(([m, panel]) => {
+      if (panel) panel.style.display = (m === mode ? 'block' : 'none');
+    });
+
+    if (modePill) {
+      if (mode === 'clipxton_ai') {
+        modePill.textContent = 'Clipxton AI (Managed)';
+        modePill.className = 'storage-status-tag ready';
+      } else if (mode === 'byok') {
+        modePill.textContent = 'BYOK Mode';
+        modePill.className = 'storage-status-tag ready';
+      } else {
+        modePill.textContent = 'Manual Handoff (Free)';
+        modePill.className = 'storage-status-tag';
+      }
+    }
+  }
+
+  function renderProvider(provider) {
+    const pConf = cachedAiConfig.providers?.[provider] || { hasKey: false, maskedKey: '', selectedModel: '', availableModels: [] };
+
+    if (keyStatusBadge) {
+      if (pConf.hasKey) {
+        keyStatusBadge.textContent = `Encrypted Key Stored (${pConf.maskedKey})`;
+        keyStatusBadge.style.color = '#4ade80';
+      } else {
+        keyStatusBadge.textContent = 'No key saved';
+        keyStatusBadge.style.color = 'var(--text-dim)';
+      }
+    }
+
+    if (apiKeyInput) {
+      apiKeyInput.value = '';
+      apiKeyInput.placeholder = pConf.hasKey ? `Key saved: ${pConf.maskedKey}` : `Enter ${provider.toUpperCase()} API key...`;
+    }
+
+    if (btnRemoveKey) {
+      btnRemoveKey.style.display = pConf.hasKey ? 'inline-block' : 'none';
+    }
+
+    if (modelSelect) {
+      modelSelect.innerHTML = '';
+      const models = pConf.availableModels || [];
+      models.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        if (m === pConf.selectedModel) opt.selected = true;
+        modelSelect.appendChild(opt);
+      });
+    }
+
+    if (byokTestResult) {
+      byokTestResult.textContent = '';
+    }
+  }
+
+  // Render initial state
+  renderMode(cachedAiConfig.activeMode || 'byok');
+
+  if (cloudAiBadge && cloudAiEntitlement) {
+    const isEntitled = cachedAiConfig.isLicensed;
+    const isOnline = cachedAiConfig.cloudAiStatus?.enabled;
+    if (isOnline) {
+      cloudAiBadge.textContent = isEntitled ? 'Active & Entitled' : 'Requires Pro/Studio';
+      cloudAiBadge.className = isEntitled ? 'storage-status-tag ready' : 'storage-status-tag';
+      cloudAiEntitlement.textContent = isEntitled
+        ? `Cloud AI Service Ready (${cachedAiConfig.cloudAiStatus?.model || 'gemini-1.5-flash'})`
+        : 'Your license plan does not include cloud generation. Upgrade or use BYOK.';
+    } else {
+      cloudAiBadge.textContent = 'Unconfigured';
+      cloudAiBadge.className = 'storage-status-tag';
+      cloudAiEntitlement.textContent = 'Server provider key not configured. Please use BYOK or Manual AI Handoff.';
+    }
+  }
+
+  const activeProv = cachedAiConfig.activeProvider || 'openai';
+  if (providerSelect) {
+    providerSelect.value = activeProv;
+    renderProvider(activeProv);
+  }
+
+  // Mode click listeners
+  modeCards.forEach(card => {
+    card.addEventListener('click', async () => {
+      const mode = card.getAttribute('data-mode');
+      try {
+        await window.api.setAiMode(mode);
+        cachedAiConfig.activeMode = mode;
+        renderMode(mode);
+        showToast(`AI generation set to: ${mode.replace('_', ' ').toUpperCase()}`, 'info');
+      } catch (err) {
+        showToast(`Failed to switch mode: ${err.message}`, 'error');
+      }
+    });
+  });
+
+  // Provider change listener
+  if (providerSelect) {
+    providerSelect.addEventListener('change', async (e) => {
+      const prov = e.target.value;
+      try {
+        await window.api.setAiProvider(prov);
+        cachedAiConfig.activeProvider = prov;
+        renderProvider(prov);
+      } catch (err) {
+        showToast(`Failed to switch provider: ${err.message}`, 'error');
+      }
+    });
+  }
+
+  // Model change listener
+  if (modelSelect) {
+    modelSelect.addEventListener('change', async (e) => {
+      const model = e.target.value;
+      const prov = providerSelect ? providerSelect.value : 'openai';
+      try {
+        await window.api.setAiModel(prov, model);
+        if (cachedAiConfig.providers[prov]) {
+          cachedAiConfig.providers[prov].selectedModel = model;
+        }
+      } catch (_) {}
+    });
+  }
+
+  // Toggle key visibility
+  if (btnToggleKey && apiKeyInput) {
+    btnToggleKey.addEventListener('click', () => {
+      const current = apiKeyInput.getAttribute('type');
+      apiKeyInput.setAttribute('type', current === 'password' ? 'text' : 'password');
+    });
+  }
+
+  // Save key
+  if (btnSaveKey && apiKeyInput) {
+    btnSaveKey.addEventListener('click', async () => {
+      const key = apiKeyInput.value.trim();
+      const prov = providerSelect ? providerSelect.value : 'openai';
+      const model = modelSelect ? modelSelect.value : null;
+
+      if (!key) {
+        showToast('Please enter an API key to save.', 'warning');
+        return;
+      }
+
+      try {
+        btnSaveKey.disabled = true;
+        btnSaveKey.textContent = 'Encrypting...';
+        await window.api.saveByokKey(prov, key, model);
+        cachedAiConfig = await window.api.getAiConfig();
+        renderProvider(prov);
+        showToast(`${prov.toUpperCase()} API key encrypted and saved securely!`, 'success');
+      } catch (err) {
+        showToast(`Failed to save key: ${err.message}`, 'error');
+      } finally {
+        btnSaveKey.disabled = false;
+        btnSaveKey.textContent = 'Save Key';
+      }
+    });
+  }
+
+  // Remove key
+  if (btnRemoveKey) {
+    btnRemoveKey.addEventListener('click', async () => {
+      const prov = providerSelect ? providerSelect.value : 'openai';
+      try {
+        await window.api.removeByokKey(prov);
+        cachedAiConfig = await window.api.getAiConfig();
+        renderProvider(prov);
+        showToast(`Removed saved key for ${prov.toUpperCase()}.`, 'info');
+      } catch (err) {
+        showToast(`Failed to remove key: ${err.message}`, 'error');
+      }
+    });
+  }
+
+  // Refresh models
+  if (btnRefreshModels) {
+    btnRefreshModels.addEventListener('click', async () => {
+      const prov = providerSelect ? providerSelect.value : 'openai';
+      try {
+        btnRefreshModels.disabled = true;
+        btnRefreshModels.textContent = 'Fetching...';
+        const models = await window.api.refreshAiModels(prov);
+        cachedAiConfig = await window.api.getAiConfig();
+        renderProvider(prov);
+        showToast(`Fetched ${models.length} active models for ${prov.toUpperCase()}!`, 'success');
+      } catch (err) {
+        showToast(`Failed to refresh models: ${err.message}`, 'error');
+      } finally {
+        btnRefreshModels.disabled = false;
+        btnRefreshModels.textContent = '⟳ Refresh';
+      }
+    });
+  }
+
+  // Test BYOK connection
+  if (btnTestByok) {
+    btnTestByok.addEventListener('click', async () => {
+      const prov = providerSelect ? providerSelect.value : 'openai';
+      const keyInputVal = apiKeyInput ? apiKeyInput.value.trim() : '';
+      const model = modelSelect ? modelSelect.value : null;
+
+      try {
+        btnTestByok.disabled = true;
+        if (byokTestResult) {
+          byokTestResult.textContent = 'Testing connection...';
+          byokTestResult.style.color = 'var(--text-dim)';
+        }
+
+        const res = await window.api.testAiConnection(prov, keyInputVal, model);
+        if (byokTestResult) {
+          byokTestResult.textContent = `✓ Connected! Latency: ${res.latencyMs}ms (${res.model})`;
+          byokTestResult.style.color = '#4ade80';
+        }
+        showToast(`Successfully connected to ${prov.toUpperCase()} (${res.latencyMs}ms)!`, 'success');
+      } catch (err) {
+        if (byokTestResult) {
+          byokTestResult.textContent = `✕ ${err.message}`;
+          byokTestResult.style.color = '#ef4444';
+        }
+        showToast(`Connection test failed: ${err.message}`, 'error');
+      } finally {
+        btnTestByok.disabled = false;
+      }
+    });
+  }
+
+  // Test Cloud AI
+  if (btnTestCloudAi) {
+    btnTestCloudAi.addEventListener('click', async () => {
+      try {
+        btnTestCloudAi.disabled = true;
+        if (cloudAiTestFeedback) cloudAiTestFeedback.textContent = 'Pinging Cloud AI backend...';
+        cachedAiConfig = await window.api.getAiConfig();
+        const status = cachedAiConfig.cloudAiStatus;
+        if (status && status.enabled) {
+          if (cloudAiTestFeedback) {
+            cloudAiTestFeedback.textContent = `✓ Server AI active (${status.provider} - ${status.model})`;
+            cloudAiTestFeedback.style.color = '#4ade80';
+          }
+          showToast('Clipxton AI cloud generation service is active and responsive!', 'success');
+        } else {
+          if (cloudAiTestFeedback) {
+            cloudAiTestFeedback.textContent = `✕ ${status?.message || 'Server AI not configured.'}`;
+            cloudAiTestFeedback.style.color = '#f59e0b';
+          }
+          showToast(status?.message || 'Server AI not configured.', 'warning');
+        }
+      } catch (err) {
+        if (cloudAiTestFeedback) {
+          cloudAiTestFeedback.textContent = `✕ ${err.message}`;
+          cloudAiTestFeedback.style.color = '#ef4444';
+        }
+      } finally {
+        btnTestCloudAi.disabled = false;
+      }
+    });
+  }
+
+  // Web AI Links
+  const btnChatGpt = document.getElementById('btn-open-chatgpt');
+  if (btnChatGpt) btnChatGpt.addEventListener('click', () => window.api.openExternal('https://chatgpt.com/'));
+  const btnClaude = document.getElementById('btn-open-claude');
+  if (btnClaude) btnClaude.addEventListener('click', () => window.api.openExternal('https://claude.ai/'));
+  const btnGemini = document.getElementById('btn-open-gemini');
+  if (btnGemini) btnGemini.addEventListener('click', () => window.api.openExternal('https://gemini.google.com/'));
+}
+
 // ==================== APP INITIALIZATION ====================
 async function init() {
   log('info', 'Initializing Clipxton UI...');
@@ -1016,6 +1330,7 @@ async function init() {
   updateBottomBar({ title: 'Ready', detail: 'Import a video to get started' });
   loadAndRenderLicense().catch(() => {});
   initUpdater().catch(() => {});
+  initAiProvidersUi().catch(() => {});
 
   try {
     const health = await window.api.getWorkerHealth();
@@ -8570,26 +8885,65 @@ async function handleGenerateAiClipsAction() {
 
     // Milestone 2: Finding best moments
     let clips = [];
-    const settings = getSettingsFormData();
-    if (settings && settings.api_key && window.api.generateWithAPI) {
-      log('info', 'Analyzing transcript with configured Cloud AI...');
+    let aiConfig = null;
+    if (window.api && window.api.getAiConfig) {
       try {
-        const aiRes = await window.api.generateWithAPI({
-          provider: settings.api_provider || 'openai',
-          api_key: settings.api_key,
+        aiConfig = await window.api.getAiConfig();
+      } catch (_) {}
+    }
+
+    const activeMode = aiConfig?.activeMode || 'byok';
+
+    if (activeMode === 'manual_handoff') {
+      clearInterval(pollInterval);
+      state.isTranscribing = false;
+      if (loadingScreen) loadingScreen.style.display = 'none';
+      if (deckSteps) deckSteps.style.display = 'grid';
+      const manualDrawer = document.getElementById('manual-handoff-drawer');
+      const toggleAutoClips = document.getElementById('toggle-auto-clips');
+      if (toggleAutoClips) toggleAutoClips.checked = false;
+      if (manualDrawer) manualDrawer.style.display = 'block';
+      generateManualHandoffPacket();
+      showToast('Switched to Manual AI Handoff. Copy your prompt to generate clips.', 'info');
+      return;
+    }
+
+    // Automated Generation (Clipxton AI Managed or BYOK Direct)
+    if (window.api && window.api.generateAiClips) {
+      const modeLabel = activeMode === 'clipxton_ai' 
+        ? 'Clipxton AI (Managed Cloud)' 
+        : `BYOK (${(aiConfig?.activeProvider || 'OpenAI').toUpperCase()})`;
+      log('info', `Analyzing transcript with ${modeLabel}...`);
+      updateLoadingProgress(65, 2);
+
+      const transcriptText = (state.currentTranscript.segments || []).map(s => `[${formatTime(s.start_ms / 1000)} -> ${formatTime(s.end_ms / 1000)}] ${s.text}`).join('\n');
+
+      try {
+        const aiRes = await window.api.generateAiClips({
+          prompt_text: transcriptText,
+          transcript_text: transcriptText,
           media_duration_ms: state.currentProject.source_media.duration_ms,
           min_duration_sec: minDur,
           max_duration_sec: maxDur,
-          prompt_text: (state.currentTranscript.segments || []).map(s => s.text).join(' ')
+          clip_count: clipCount,
+          genre: deckState.selectedGenre || 'general'
         });
-        if (aiRes && aiRes.clips && aiRes.clips.length > 0) {
+
+        if (aiRes && aiRes.success && Array.isArray(aiRes.clips) && aiRes.clips.length > 0) {
           clips = aiRes.clips;
+          log('info', `AI successfully identified ${clips.length} viral clips.`);
+        } else {
+          const errMsg = aiRes?.error || 'AI generation failed.';
+          log('warn', `Automated AI generation issue: ${errMsg}`);
+          showToast(`${errMsg} — You can switch to Manual AI Handoff.`, 'warning');
         }
       } catch (aiErr) {
-        console.warn('Direct Cloud AI error, using local clipping:', aiErr);
+        log('warn', `Automated AI generation encountered error: ${aiErr.message}`);
+        showToast(`${aiErr.message} — Falling back to local segment detector.`, 'warning');
       }
     }
 
+    // Seamless zero-cost fallback if automated generation produced no clips
     if (!clips || clips.length === 0) {
       log('info', 'Generating candidate viral clips from speech segments...');
       clips = generateLocalTranscriptClips(state.currentTranscript, minDur, maxDur, clipCount);

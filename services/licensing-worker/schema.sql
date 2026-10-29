@@ -69,6 +69,23 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     timestamp TEXT NOT NULL
 );
 
+-- 6. AI Usage and Request Log Table
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id TEXT PRIMARY KEY,                       -- UUID v4
+    license_id TEXT REFERENCES licenses(id) ON DELETE SET NULL,
+    device_id TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'gemini',   -- Server provider e.g. 'gemini'
+    model TEXT NOT NULL,                       -- e.g. 'gemini-1.5-flash'
+    prompt_chars INTEGER NOT NULL DEFAULT 0,
+    completion_chars INTEGER NOT NULL DEFAULT 0,
+    clip_count INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'success',    -- 'success', 'rate_limited', 'error'
+    error_code TEXT,
+    ip_address TEXT,
+    created_at TEXT NOT NULL                   -- ISO-8601 timestamp
+);
+
 -- Indexes for high-performance zero-cost queries
 CREATE INDEX IF NOT EXISTS idx_licenses_key_hash ON licenses(license_key_hash);
 CREATE INDEX IF NOT EXISTS idx_licenses_status ON licenses(status);
@@ -77,3 +94,6 @@ CREATE INDEX IF NOT EXISTS idx_activations_license_status ON activations(license
 CREATE INDEX IF NOT EXISTS idx_activations_device ON activations(device_id);
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_expiry ON admin_sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(timestamp);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_license ON ai_usage(license_id);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_device_time ON ai_usage(device_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage(created_at);

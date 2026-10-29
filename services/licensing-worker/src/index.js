@@ -118,6 +118,116 @@ function calculateExpiry(durationType, fromDate = new Date()) {
   return exp.toISOString();
 }
 
+
+// AI Usage logger helper
+async function recordAiUsage(env, entry) {
+  try {
+    const id = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(`
+      INSERT INTO ai_usage (
+        id, license_id, device_id, provider, model, prompt_chars, completion_chars,
+        clip_count, duration_ms, status, error_code, ip_address, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      id,
+      entry.licenseId || null,
+      entry.deviceId || 'unknown',
+      entry.provider || 'gemini',
+      entry.model || 'gemini-1.5-flash',
+      entry.promptChars || 0,
+      entry.completionChars || 0,
+      entry.clipCount || 0,
+      entry.durationMs || 0,
+      entry.status || 'success',
+      entry.errorCode || null,
+      entry.ip || '',
+      nowIso
+    ).run();
+  } catch (err) {
+    console.error('Failed to write AI usage record:', err);
+  }
+}
+
+// Robust JSON extractor for LLM completions
+function extractJsonFromText(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null;
+  let text = rawText.trim();
+  const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fenceMatch) {
+    text = fenceMatch[1].trim();
+  }
+  text = text.replace(/,\s*([\]}])/g, '$1');
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    const firstBrace = text.indexOf('{');
+    const lastBrace = text.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        const sub = text.slice(firstBrace, lastBrace + 1).replace(/,\s*([\]}])/g, '$1');
+        return JSON.parse(sub);
+      } catch (e2) {}
+    }
+    const firstBracket = text.indexOf('[');
+    const lastBracket = text.lastIndexOf(']');
+    if (firstBracket !== -1 && lastBracket > firstBracket) {
+      try {
+        const sub = text.slice(firstBracket, lastBracket + 1).replace(/,\s*([\]}])/g, '$1');
+        return JSON.parse(sub);
+      } catch (e3) {}
+    }
+  }
+  return null;
+}
+
+// Normalizes clip list into standard Clipxton NormalizedClip format
+function normalizeClipsFromAi(parsed, mediaDurationSec = 0) {
+  let clipsList = [];
+  if (Array.isArray(parsed)) {
+    clipsList = parsed;
+  } else if (parsed && Array.isArray(parsed.clips)) {
+    clipsList = parsed.clips;
+  }
+
+  const result = [];
+  for (let i = 0; i < clipsList.length; i++) {
+    const item = clipsList[i];
+    if (!item) continue;
+    let startSec = parseFloat(item.start_sec ?? item.start ?? 0);
+    let endSec = parseFloat(item.end_sec ?? item.end ?? 0);
+    if (isNaN(startSec) || startSec < 0) startSec = 0;
+    if (isNaN(endSec) || endSec <= startSec) endSec = startSec + 30;
+    if (mediaDurationSec > 0 && endSec > mediaDurationSec) {
+      endSec = mediaDurationSec;
+    }
+    const title = String(item.title || `Viral Highlight #${i + 1}`).trim();
+    const rationale = String(item.rationale || item.reason || item.hook || '').trim();
+    const tags = Array.isArray(item.tags) ? item.tags.map(String) : ['highlight'];
+    const score = typeof item.score === 'number' ? Math.min(1.0, Math.max(0.0, item.score)) : 0.9;
+
+    const startMs = Math.round(startSec * 1000);
+    const endMs = Math.round(endSec * 1000);
+
+    result.push({
+      id: `clip_${i + 1}_${Math.round(startSec)}s`,
+      start_ms: startMs,
+      end_ms: endMs,
+      original_start_ms: startMs,
+      original_end_ms: endMs,
+      title,
+      rationale,
+      tags,
+      score: Math.round(score * 100) / 100,
+      status: 'suggested',
+      export_status: 'idle',
+      crop_x_percent: 0.5,
+      crop_mode: null
+    });
+  }
+  return result;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -605,6 +715,219 @@ export default {
         `).bind(nowIso, lic.id, device_id).run();
 
         return jsonResponse({ success: true, message: 'Device deactivated successfully.' });
+      }
+
+      // 4. AI CLOUD STATUS (GET /api/v1/ai/status or /ai/status)
+      if ((pathname === '/api/v1/ai/status' || pathname === '/ai/status') && request.method === 'GET') {
+        const apiKey = env.GEMINI_API_KEY || env.CLIPXTON_AI_KEY;
+        const isConfigured = Boolean(apiKey && apiKey.length > 5);
+        return jsonResponse({
+          success: true,
+          enabled: isConfigured,
+          provider: 'gemini',
+          model: env.GEMINI_MODEL || 'gemini-1.5-flash',
+          entitled_plans: ['pro', 'studio', 'creator', 'trial'],
+          features_required: ['cloud_ai'],
+          message: isConfigured
+            ? 'Clipxton AI cloud generation service is active.'
+            : 'Clipxton AI cloud provider key is not yet configured on this server.'
+        });
+      }
+
+      // 5. AI CLIPS GENERATION (POST /api/v1/ai/clips or /ai/clips)
+      if ((pathname === '/api/v1/ai/clips' || pathname === '/ai/clips') && request.method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const {
+          license_key,
+          device_id,
+          prompt_text,
+          transcript_text,
+          media_duration_ms = 0,
+          genre = 'general',
+          clip_count = 5
+        } = body;
+
+        if (!license_key || !device_id) {
+          return jsonResponse({
+            success: false,
+            error: 'Authentication failed: license_key and device_id are required.'
+          }, 400);
+        }
+
+        const promptPayload = (prompt_text || transcript_text || '').trim();
+        if (!promptPayload) {
+          return jsonResponse({
+            success: false,
+            error: 'Missing required transcript or prompt content.'
+          }, 400);
+        }
+
+        // Validate License
+        const keyHash = await hashSha256(license_key.trim());
+        const lic = await env.DB.prepare(`
+          SELECT id, plan, max_devices, status, issued_at, expires_at, features_json, customer_name
+          FROM licenses WHERE license_key_hash = ?
+        `).bind(keyHash).first();
+
+        if (!lic) {
+          return jsonResponse({ success: false, error: 'License key not recognized.' }, 404);
+        }
+
+        if (lic.status === 'revoked') {
+          return jsonResponse({ success: false, error: 'This license has been revoked.' }, 403);
+        }
+
+        const now = new Date();
+        if (lic.expires_at && new Date(lic.expires_at) <= now) {
+          await env.DB.prepare("UPDATE licenses SET status = 'expired' WHERE id = ?").bind(lic.id).run();
+          return jsonResponse({ success: false, error: 'This license has expired.' }, 403);
+        }
+
+        // Validate Device Activation
+        const act = await env.DB.prepare(`
+          SELECT id, status FROM activations WHERE license_id = ? AND device_id = ?
+        `).bind(lic.id, device_id).first();
+
+        if (!act || act.status !== 'active') {
+          return jsonResponse({
+            success: false,
+            error: 'This device is not actively activated under this license. Please activate Clipxton first.'
+          }, 403);
+        }
+
+        // Validate Plan Entitlement
+        const features = JSON.parse(lic.features_json || '[]');
+        const CLOUD_AI_PLANS = ['pro', 'studio', 'creator', 'trial'];
+        const isEntitled = features.includes('cloud_ai') || CLOUD_AI_PLANS.includes(lic.plan);
+        if (!isEntitled) {
+          return jsonResponse({
+            success: false,
+            error: `Your current plan (${lic.plan}) does not include Clipxton AI cloud generation. Please upgrade your license, or use 'Bring Your Own Key' or 'Manual AI Handoff'.`
+          }, 403);
+        }
+
+        // Check Rate Limits (per license / 24h)
+        const dailyLimit = lic.plan === 'studio' ? 60 : 25;
+        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        const usageCount = await env.DB.prepare(`
+          SELECT COUNT(*) as count FROM ai_usage
+          WHERE license_id = ? AND created_at > ? AND status = 'success'
+        `).bind(lic.id, oneDayAgo).first('count') || 0;
+
+        if (usageCount >= dailyLimit) {
+          return jsonResponse({
+            success: false,
+            error: `Daily cloud AI generation limit reached (${usageCount}/${dailyLimit} requests today). You can continue generating unlimited clips using 'Bring Your Own Key' (OpenAI / Claude / Gemini) or 'Manual AI Handoff'.`
+          }, 429);
+        }
+
+        // Verify Server Provider Key
+        const apiKey = env.GEMINI_API_KEY || env.CLIPXTON_AI_KEY;
+        if (!apiKey) {
+          return jsonResponse({
+            success: false,
+            error: 'Clipxton AI cloud provider key is not configured on this server. Please use "Bring Your Own Key" or "Manual AI Handoff".'
+          }, 503);
+        }
+
+        const geminiModel = env.GEMINI_MODEL || 'gemini-1.5-flash';
+        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
+
+        const targetClips = Math.min(Math.max(1, parseInt(clip_count) || 5), 10);
+        const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify the top ${targetClips} most engaging, high-retention clips.\n\nCRITICAL RULES:\n1. Every clip start_sec and end_sec MUST be expressed in decimal seconds (e.g. 14.5, 42.0).\n2. Return between 1 and ${targetClips} clips.\n3. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": 14.5,\n      "end_sec": 42.0,\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
+
+        const geminiPayload = {
+          contents: [
+            { parts: [{ text: systemPrompt }] }
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.7
+          }
+        };
+
+        const startTime = Date.now();
+        let geminiRes;
+        try {
+          geminiRes = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(geminiPayload)
+          });
+        } catch (fetchErr) {
+          await recordAiUsage(env, {
+            licenseId: lic.id,
+            deviceId: device_id,
+            provider: 'gemini',
+            model: geminiModel,
+            promptChars: promptPayload.length,
+            completionChars: 0,
+            clipCount: 0,
+            durationMs: Date.now() - startTime,
+            status: 'error',
+            errorCode: 'NET_' + (fetchErr.message || 'FAILED'),
+            ip: clientIp
+          });
+          return jsonResponse({
+            success: false,
+            error: 'Failed to connect to AI provider: ' + fetchErr.message
+          }, 502);
+        }
+
+        const durationMs = Date.now() - startTime;
+
+        if (!geminiRes.ok) {
+          const errText = await geminiRes.text();
+          await recordAiUsage(env, {
+            licenseId: lic.id,
+            deviceId: device_id,
+            provider: 'gemini',
+            model: geminiModel,
+            promptChars: promptPayload.length,
+            completionChars: errText.length,
+            clipCount: 0,
+            durationMs,
+            status: 'error',
+            errorCode: `HTTP_${geminiRes.status}`,
+            ip: clientIp
+          });
+          return jsonResponse({
+            success: false,
+            error: `Clipxton AI provider returned error (${geminiRes.status}). You can switch to Bring Your Own Key or Manual AI Handoff.`
+          }, 502);
+        }
+
+        const geminiData = await geminiRes.json();
+        const candidateText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const parsed = extractJsonFromText(candidateText);
+
+        const mediaDurationSec = media_duration_ms > 0 ? (media_duration_ms / 1000) : 0;
+        const normalizedClips = normalizeClipsFromAi(parsed, mediaDurationSec);
+
+        await recordAiUsage(env, {
+          licenseId: lic.id,
+          deviceId: device_id,
+          provider: 'gemini',
+          model: geminiModel,
+          promptChars: promptPayload.length,
+          completionChars: candidateText.length,
+          clipCount: normalizedClips.length,
+          durationMs,
+          status: 'success',
+          errorCode: null,
+          ip: clientIp
+        });
+
+        return jsonResponse({
+          success: true,
+          provider: 'gemini',
+          model: geminiModel,
+          clips: normalizedClips,
+          usage: {
+            clip_count: normalizedClips.length,
+            duration_ms: durationMs
+          }
+        });
       }
 
       return jsonResponse({ error: 'Endpoint not found.' }, 404);

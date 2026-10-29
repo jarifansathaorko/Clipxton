@@ -7,6 +7,11 @@ const { Readable } = require('stream');
 const { pathToFileURL } = require('url');
 const { licensingService } = require('./licensing/licensingService');
 const { updateManager } = require('./updater/updateManager');
+const { SecureKeyStore } = require('./ai/secureKeyStore');
+const { ByokAdapters } = require('./ai/byokAdapters');
+const { onlineLicenseClient } = require('./licensing/onlineLicenseClient');
+
+const aiKeyStore = new SecureKeyStore();
 
 // Register custom protocol for safe local video playback with webSecurity: true
 // Ensure media playback never blocks on user gesture or autoplay policy
@@ -654,6 +659,171 @@ ipcMain.handle('license:validateOnline', (_, force) => {
 
 ipcMain.handle('license:deactivateDevice', () => {
   return licensingService.deactivateDevice();
+});
+
+// ============================================================================
+// AI Generation Backend & BYOK Handlers
+// ============================================================================
+
+ipcMain.handle('ai:getConfig', async () => {
+  const publicConfig = aiKeyStore.getPublicConfig();
+  const isLicensed = licensingService.isFeatureEnabled('cloud_ai');
+  const serverUrl = licensingService.getServerUrl();
+  let cloudAiStatus = { enabled: false };
+  try {
+    const statusRes = await onlineLicenseClient.getAiStatus(serverUrl);
+    if (statusRes.ok && statusRes.data) {
+      cloudAiStatus = statusRes.data;
+    }
+  } catch (_) {}
+
+  return {
+    ...publicConfig,
+    isLicensed,
+    cloudAiStatus,
+    licenseStatus: licensingService.getStatus()
+  };
+});
+
+ipcMain.handle('ai:setActiveMode', (_, mode) => {
+  return aiKeyStore.setActiveMode(mode);
+});
+
+ipcMain.handle('ai:setActiveProvider', (_, provider) => {
+  return aiKeyStore.setActiveProvider(provider);
+});
+
+ipcMain.handle('ai:saveByokKey', (_, { provider, apiKey, selectedModel }) => {
+  return aiKeyStore.saveKey(provider, apiKey, selectedModel);
+});
+
+ipcMain.handle('ai:removeByokKey', (_, { provider }) => {
+  return aiKeyStore.removeKey(provider);
+});
+
+ipcMain.handle('ai:setSelectedModel', (_, { provider, model }) => {
+  return aiKeyStore.setSelectedModel(provider, model);
+});
+
+ipcMain.handle('ai:refreshModels', async (_, { provider }) => {
+  const apiKey = aiKeyStore.getKey(provider);
+  const models = await ByokAdapters.listModels(provider, apiKey);
+  aiKeyStore.setDiscoveredModels(provider, models);
+  return models;
+});
+
+ipcMain.handle('ai:testConnection', async (_, { provider, apiKey, model }) => {
+  const keyToUse = (apiKey && apiKey.trim()) || aiKeyStore.getKey(provider);
+  if (!keyToUse) {
+    throw new Error(`No API key provided or saved for ${provider}.`);
+  }
+  return await ByokAdapters.testConnection(provider, keyToUse, model);
+});
+
+ipcMain.handle('ai:generate', async (_, opts) => {
+  const activeMode = aiKeyStore.getActiveMode();
+  const promptText = opts.prompt_text || opts.transcript_text || '';
+  const mediaDurationMs = opts.media_duration_ms || 0;
+  const clipCount = opts.clip_count || 5;
+
+  // 1. Manual Handoff Mode
+  if (activeMode === 'manual_handoff') {
+    return {
+      success: true,
+      mode: 'manual_handoff',
+      openDrawer: true,
+      message: 'Switched to Manual AI Handoff.'
+    };
+  }
+
+  // 2. Clipxton AI Managed Mode
+  if (activeMode === 'clipxton_ai') {
+    const isEntitled = licensingService.isFeatureEnabled('cloud_ai');
+    if (!isEntitled) {
+      return {
+        success: false,
+        error: 'Clipxton AI cloud generation requires an active Pro, Studio, or Creator license. Switch to "Bring Your Own Key" or "Manual AI Handoff" to generate clips without upgrading.',
+        canFallbackToManual: true
+      };
+    }
+
+    const serverUrl = licensingService.getServerUrl();
+    const licenseKey = licensingService.getLicenseKey();
+    const deviceId = licensingService.getDeviceId();
+
+    if (!licenseKey || !deviceId) {
+      return {
+        success: false,
+        error: 'No active device license registration found. Please activate your license or use "Bring Your Own Key".',
+        canFallbackToManual: true
+      };
+    }
+
+    try {
+      const res = await onlineLicenseClient.generateAiClips(serverUrl, licenseKey, deviceId, {
+        prompt_text: promptText,
+        transcript_text: promptText,
+        media_duration_ms: mediaDurationMs,
+        clip_count: clipCount,
+        genre: opts.genre || 'general'
+      });
+
+      if (!res.ok || !res.data || !res.data.success) {
+        const errorMsg = res.data?.error || res.error || 'Failed to generate clips via Clipxton AI.';
+        return {
+          success: false,
+          error: errorMsg,
+          canFallbackToManual: true
+        };
+      }
+
+      return {
+        success: true,
+        mode: 'clipxton_ai',
+        provider: res.data.provider || 'gemini',
+        model: res.data.model || 'gemini-1.5-flash',
+        clips: res.data.clips || [],
+        usage: res.data.usage
+      };
+    } catch (err) {
+      return {
+        success: false,
+        error: `Clipxton AI connection failed: ${err.message}`,
+        canFallbackToManual: true
+      };
+    }
+  }
+
+  // 3. Bring Your Own Key (BYOK) Mode
+  const activeProvider = aiKeyStore.getActiveProvider();
+  const apiKey = aiKeyStore.getKey(activeProvider);
+  const model = aiKeyStore.getSelectedModel(activeProvider);
+
+  if (!apiKey) {
+    return {
+      success: false,
+      error: `No API key saved for ${activeProvider}. Please enter your key in Settings -> AI Providers, or use Manual AI Handoff.`,
+      canFallbackToManual: true
+    };
+  }
+
+  try {
+    const res = await ByokAdapters.generateClips(activeProvider, apiKey, model, promptText, {
+      clip_count: clipCount,
+      media_duration_ms: mediaDurationMs
+    });
+
+    return {
+      ...res,
+      mode: 'byok'
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: `${activeProvider.toUpperCase()} Error: ${err.message}`,
+      canFallbackToManual: true
+    };
+  }
 });
 
 ipcMain.handle('app:quit', () => {

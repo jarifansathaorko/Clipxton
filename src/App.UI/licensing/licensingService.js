@@ -442,6 +442,18 @@ class LicensingService {
    * Enforces feature gating for sensitive IPC calls in Electron main process.
    * @param {string} featureName 
    */
+  getServerUrl() {
+    return this.cachedState?.serverUrl || this.serverUrl;
+  }
+
+  getLicenseKey() {
+    return this.cachedState?.licenseKey || '';
+  }
+
+  getDeviceId() {
+    return this.deviceIdentity ? this.deviceIdentity.deviceId : '';
+  }
+
   assertFeature(featureName) {
     if (!this.isFeatureEnabled(featureName)) {
       const err = new Error(`The feature '${featureName}' requires an active Clipxton Pro or Studio license.`);

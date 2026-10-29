@@ -461,4 +461,144 @@ test('10. Client LicensingService Offline Resilience (No Grace Countdown)', asyn
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('11. AI Cloud Status - returns configured or unconfigured status based on GEMINI_API_KEY', async () => {
+  const env = createTestEnv();
+
+  // Without GEMINI_API_KEY
+  const resUnconfigured = await callWorker(env, '/api/v1/ai/status', 'GET');
+  assert.strictEqual(resUnconfigured.status, 200);
+  assert.strictEqual(resUnconfigured.data.enabled, false);
+
+  // With GEMINI_API_KEY
+  env.GEMINI_API_KEY = 'ai-secret-gemini-test-key-12345';
+  const resConfigured = await callWorker(env, '/api/v1/ai/status', 'GET');
+  assert.strictEqual(resConfigured.status, 200);
+  assert.strictEqual(resConfigured.data.enabled, true);
+  assert.strictEqual(resConfigured.data.provider, 'gemini');
+  assert.deepStrictEqual(resConfigured.data.entitled_plans, ['pro', 'studio', 'creator', 'trial']);
+});
+
+test('12. Cloud AI Clips Generation - validates entitlement, rate limit, normalizes clips, and logs usage in D1', async () => {
+  const env = createTestEnv();
+  env.GEMINI_API_KEY = 'ai-secret-gemini-test-key-12345';
+
+  // 1. Setup admin and create Pro license
+  await callWorker(env, '/api/admin/setup', 'POST', {
+    setup_secret: env.ADMIN_SETUP_SECRET,
+    username: 'aiadmin',
+    password: 'Password1234!'
+  });
+  const loginRes = await callWorker(env, '/api/admin/login', 'POST', {
+    username: 'aiadmin',
+    password: 'Password1234!'
+  });
+  const token = loginRes.data.token;
+
+  const licRes = await callWorker(env, '/api/admin/licenses', 'POST', {
+    customer_name: 'AI Test User',
+    plan: 'pro',
+    duration_type: '1y',
+    max_devices: 2
+  }, token);
+  const licenseKey = licRes.data.license_key;
+  const deviceId = 'device-ai-test-001';
+
+  // 2. Call /api/v1/ai/clips BEFORE activating device -> must fail 403
+  const preActRes = await callWorker(env, '/api/v1/ai/clips', 'POST', {
+    license_key: licenseKey,
+    device_id: deviceId,
+    prompt_text: 'Sample video transcript text for clipping test'
+  });
+  assert.strictEqual(preActRes.status, 403);
+  assert(preActRes.data.error.includes('not actively activated'));
+
+  // 3. Activate device
+  const actRes = await callWorker(env, '/api/v1/activate', 'POST', {
+    license_key: licenseKey,
+    device_id: deviceId,
+    device_name: 'Test-PC'
+  });
+  assert.strictEqual(actRes.status, 200);
+
+  // 4. Mock global fetch for Gemini API
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      assert(url.includes('generativelanguage.googleapis.com'));
+      assert(url.includes('gemini-1.5-flash'));
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify(this.mockData);
+        },
+        async json() {
+          return {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        clips: [
+                          {
+                            id: 1,
+                            start_sec: 15.2,
+                            end_sec: 45.8,
+                            title: 'The Breakthrough Moment',
+                            rationale: 'High excitement hook with immediate resolution',
+                            tags: ['breakthrough', 'viral'],
+                            score: 0.96
+                          },
+                          {
+                            id: 2,
+                            start_sec: 60.0,
+                            end_sec: 90.5,
+                            title: 'Pro Tip Secret',
+                            rationale: 'Valuable advice that keeps viewers engaged',
+                            tags: ['protip', 'insight'],
+                            score: 0.91
+                          }
+                        ]
+                      })
+                    }
+                  ]
+                }
+              }
+            ]
+          };
+        }
+      };
+    };
+
+    // 5. Call /api/v1/ai/clips with valid transcript
+    const aiRes = await callWorker(env, '/api/v1/ai/clips', 'POST', {
+      license_key: licenseKey,
+      device_id: deviceId,
+      prompt_text: 'This is the complete transcript with timestamps...',
+      media_duration_ms: 120000,
+      clip_count: 5
+    });
+
+    assert.strictEqual(aiRes.status, 200);
+    assert.strictEqual(aiRes.data.success, true);
+    assert.strictEqual(aiRes.data.clips.length, 2);
+    assert.strictEqual(aiRes.data.clips[0].start_ms, 15200);
+    assert.strictEqual(aiRes.data.clips[0].end_ms, 45800);
+    assert.strictEqual(aiRes.data.clips[0].title, 'The Breakthrough Moment');
+    assert.strictEqual(aiRes.data.clips[0].score, 0.96);
+
+    // 6. Verify D1 ai_usage record was created
+    const usageRow = await env.DB.prepare('SELECT * FROM ai_usage WHERE device_id = ?').bind(deviceId).first();
+    assert(usageRow !== null);
+    assert.strictEqual(usageRow.provider, 'gemini');
+    assert.strictEqual(usageRow.clip_count, 2);
+    assert.strictEqual(usageRow.status, 'success');
+
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 })();
