@@ -193,7 +193,7 @@ async function publishToRepo(owner, repo, tag, releaseName, releaseBody, assets,
         const stat = fs.statSync(assetPath);
         const match = existingAssets.find(a => a.name === filename);
 
-        if (match && match.size === stat.size && match.state === 'uploaded') {
+        if (match && match.size === stat.size && match.state === 'uploaded' && !filename.endsWith('.yml') && !filename.endsWith('.txt')) {
             console.log(`  ✓ Existing asset ${filename} is up-to-date (${(stat.size / 1024 / 1024).toFixed(2)} MB). Skipping re-upload.`);
             continue;
         }
