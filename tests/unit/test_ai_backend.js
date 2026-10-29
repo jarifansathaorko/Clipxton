@@ -17,7 +17,7 @@ const path = require('path');
 const os = require('os');
 
 const { SecureKeyStore } = require('../../src/App.UI/ai/secureKeyStore');
-const { ByokAdapters, extractJson, normalizeClips, buildClipPrompt } = require('../../src/App.UI/ai/byokAdapters');
+const { ByokAdapters, detectProviderFromKey, extractJson, normalizeClips, buildClipPrompt } = require('../../src/App.UI/ai/byokAdapters');
 
 // Helper to create a temporary store isolated for testing
 function createTestStore() {
@@ -311,4 +311,25 @@ test('8. ByokAdapters — Missing API key & HTTP error handling', async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('9. ByokAdapters — Automatic provider detection from API key signature', () => {
+  // OpenAI detection (starts with sk-, sk-proj-, etc.)
+  assert.strictEqual(detectProviderFromKey('sk-proj-abc1234567890'), 'openai');
+  assert.strictEqual(detectProviderFromKey('sk-admin-1234567890'), 'openai');
+  assert.strictEqual(detectProviderFromKey('sk-standardLegacyKey123'), 'openai');
+  assert.strictEqual(ByokAdapters.detectProvider('sk-proj-xyz'), 'openai');
+
+  // Anthropic Claude detection (starts with sk-ant-)
+  assert.strictEqual(detectProviderFromKey('sk-ant-api03-abcdef123456'), 'claude');
+  assert.strictEqual(ByokAdapters.detectProvider('sk-ant-admin-999'), 'claude');
+
+  // Google Gemini detection (starts with AIzaSy)
+  assert.strictEqual(detectProviderFromKey('AIzaSyAbCdEf1234567890GhIjKlMnOpQrStU'), 'gemini');
+  assert.strictEqual(ByokAdapters.detectProvider('AIzaSyCustomGoogleKey'), 'gemini');
+
+  // Unrecognized key format
+  assert.strictEqual(detectProviderFromKey('random_unknown_token_123'), null);
+  assert.strictEqual(detectProviderFromKey(''), null);
+  assert.strictEqual(detectProviderFromKey(null), null);
 });

@@ -15,6 +15,21 @@
 
 const { DEFAULT_PROVIDER_MODELS, DEFAULT_MODELS } = require('./secureKeyStore');
 
+/**
+ * Automatically identifies the AI provider from standard API key signatures:
+ * - OpenAI: starts with 'sk-' (e.g. sk-..., sk-proj-..., sk-admin-...)
+ * - Anthropic Claude: starts with 'sk-ant-'
+ * - Google Gemini: starts with 'AIzaSy' (standard Google Cloud / AI Studio key)
+ */
+function detectProviderFromKey(rawKey) {
+  if (!rawKey || typeof rawKey !== 'string') return null;
+  const key = rawKey.trim();
+  if (key.startsWith('sk-ant-')) return 'claude';
+  if (key.startsWith('sk-')) return 'openai';
+  if (key.startsWith('AIzaSy')) return 'gemini';
+  return null;
+}
+
 function extractJson(rawText) {
   if (!rawText || typeof rawText !== 'string') return null;
   let text = rawText.trim();
@@ -120,6 +135,10 @@ ${promptText}`;
 }
 
 class ByokAdapters {
+  static detectProvider(apiKey) {
+    return detectProviderFromKey(apiKey);
+  }
+
   // -------------------------------------------------------------
   // Model Discovery
   // -------------------------------------------------------------
@@ -381,6 +400,7 @@ class ByokAdapters {
 
 module.exports = {
   ByokAdapters,
+  detectProviderFromKey,
   extractJson,
   normalizeClips,
   buildClipPrompt

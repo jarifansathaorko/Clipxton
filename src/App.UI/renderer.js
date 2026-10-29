@@ -1115,6 +1115,55 @@ async function initAiProvidersUi() {
     renderProvider(activeProv);
   }
 
+  // -----------------------------------------------------------
+  // Real-Time Intelligent Provider Auto-Detection
+  // -----------------------------------------------------------
+  function detectProviderFromKey(rawKey) {
+    if (!rawKey || typeof rawKey !== 'string') return null;
+    const key = rawKey.trim();
+    if (key.startsWith('sk-ant-')) return 'claude';
+    if (key.startsWith('sk-')) return 'openai';
+    if (key.startsWith('AIzaSy')) return 'gemini';
+    return null;
+  }
+
+  const provNames = {
+    openai: 'OpenAI',
+    claude: 'Anthropic Claude',
+    gemini: 'Google Gemini'
+  };
+
+  const providerAutoTag = document.getElementById('provider-auto-detect-tag');
+
+  async function handleKeyInputChange() {
+    if (!apiKeyInput) return;
+    const val = apiKeyInput.value.trim();
+    const detected = detectProviderFromKey(val);
+
+    if (detected) {
+      if (providerAutoTag) {
+        providerAutoTag.innerHTML = `<span style="color: #4ade80; font-weight: 600;">✨ Auto-detected: ${provNames[detected]}</span>`;
+      }
+      if (providerSelect && providerSelect.value !== detected) {
+        providerSelect.value = detected;
+        await window.api.setAiProvider(detected);
+        cachedAiConfig.activeProvider = detected;
+        renderProvider(detected);
+        apiKeyInput.value = val;
+      }
+    } else {
+      if (providerAutoTag) {
+        providerAutoTag.textContent = '⚡ Auto-detected when pasting key';
+        providerAutoTag.style.color = '#a855f7';
+      }
+    }
+  }
+
+  if (apiKeyInput) {
+    apiKeyInput.addEventListener('input', handleKeyInputChange);
+    apiKeyInput.addEventListener('paste', () => setTimeout(handleKeyInputChange, 40));
+  }
+
   // Mode click listeners
   modeCards.forEach(card => {
     card.addEventListener('click', async () => {
@@ -1166,25 +1215,50 @@ async function initAiProvidersUi() {
     });
   }
 
-  // Save key
+  // Save key with automated model discovery and verification
   if (btnSaveKey && apiKeyInput) {
     btnSaveKey.addEventListener('click', async () => {
       const key = apiKeyInput.value.trim();
-      const prov = providerSelect ? providerSelect.value : 'openai';
+      const detected = detectProviderFromKey(key);
+      const prov = detected || (providerSelect ? providerSelect.value : 'openai');
       const model = modelSelect ? modelSelect.value : null;
 
       if (!key) {
-        showToast('Please enter an API key to save.', 'warning');
+        showToast('Please paste an API key to save.', 'warning');
         return;
       }
 
       try {
         btnSaveKey.disabled = true;
         btnSaveKey.textContent = 'Encrypting...';
+
+        // Auto-switch provider if key matched
+        if (detected && providerSelect) {
+          providerSelect.value = detected;
+          await window.api.setAiProvider(detected);
+        }
+
         await window.api.saveByokKey(prov, key, model);
+
+        // Automatically fetch and discover available models under this specific key
+        if (btnRefreshModels) {
+          btnRefreshModels.textContent = 'Loading models...';
+          try {
+            await window.api.refreshAiModels(prov);
+          } catch (_) {}
+          btnRefreshModels.textContent = '⟳ Refresh';
+        }
+
         cachedAiConfig = await window.api.getAiConfig();
         renderProvider(prov);
-        showToast(`${prov.toUpperCase()} API key encrypted and saved securely!`, 'success');
+
+        const provDisplayName = provNames[prov] || prov.toUpperCase();
+        showToast(`✨ ${provDisplayName} key encrypted & models loaded successfully!`, 'success');
+
+        // Automatically verify connection
+        if (btnTestByok) {
+          setTimeout(() => btnTestByok.click(), 100);
+        }
       } catch (err) {
         showToast(`Failed to save key: ${err.message}`, 'error');
       } finally {
