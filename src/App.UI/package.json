@@ -7,7 +7,8 @@
   "scripts": {
     "postinstall": "node scripts/optimize_portable_nsis.js",
     "start": "electron .",
-    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js && node ../../tests/unit/test_settings_and_storage.js && node ../../tests/unit/test_redesigned_ui_workflow.js && node ../../tests/unit/test_all_features_and_optimizations.js",
+    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js && node ../../tests/unit/test_ai_backend.js && node ../../tests/unit/test_settings_and_storage.js && node ../../tests/unit/test_redesigned_ui_workflow.js && node ../../tests/unit/test_all_features_and_optimizations.js",
+    "test:ai": "node ../../tests/unit/test_ai_backend.js",
     "test:licensing": "node ../../tests/unit/test_licensing.js",
     "test:online": "node ../../tests/unit/test_online_licensing.js",
     "test:updater": "node ../../tests/unit/test_updater.js",

@@ -75,6 +75,17 @@ contextBridge.exposeInMainWorld('api', {
   setMinimizeToTray: (enabled) => ipcRenderer.invoke('app:setMinimizeToTray', enabled),
   getMinimizeToTray: () => ipcRenderer.invoke('app:getMinimizeToTray'),
 
+  // AI Generation & BYOK APIs
+  getAiConfig: () => ipcRenderer.invoke('ai:getConfig'),
+  setAiMode: (mode) => ipcRenderer.invoke('ai:setActiveMode', mode),
+  setAiProvider: (provider) => ipcRenderer.invoke('ai:setActiveProvider', provider),
+  saveByokKey: (provider, apiKey, selectedModel) => ipcRenderer.invoke('ai:saveByokKey', { provider, apiKey, selectedModel }),
+  removeByokKey: (provider) => ipcRenderer.invoke('ai:removeByokKey', { provider }),
+  setAiModel: (provider, model) => ipcRenderer.invoke('ai:setSelectedModel', { provider, model }),
+  refreshAiModels: (provider) => ipcRenderer.invoke('ai:refreshModels', { provider }),
+  testAiConnection: (provider, apiKey, model) => ipcRenderer.invoke('ai:testConnection', { provider, apiKey, model }),
+  generateAiClips: (options) => ipcRenderer.invoke('ai:generate', options),
+
   // Automatic Updates APIs
   checkForUpdates: (manual = true) => ipcRenderer.invoke('updater:check', manual),
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),

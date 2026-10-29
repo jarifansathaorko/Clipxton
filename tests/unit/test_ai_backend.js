@@ -1,0 +1,314 @@
+/**
+ * Clipxton AI Generation Backend & BYOK Automated Test Suite
+ * 
+ * Verifies:
+ * - Secure credential storage, encryption at rest, and key masking
+ * - AI generation mode selection ('clipxton_ai', 'byok', 'manual_handoff')
+ * - BYOK provider adapters (OpenAI, Anthropic Claude, Google Gemini)
+ * - Model discovery, connection testing, and latency measurement
+ * - Structured JSON parsing and clip normalization
+ * - Actionable error reporting and graceful manual handoff fallback
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const { SecureKeyStore } = require('../../src/App.UI/ai/secureKeyStore');
+const { ByokAdapters, extractJson, normalizeClips, buildClipPrompt } = require('../../src/App.UI/ai/byokAdapters');
+
+// Helper to create a temporary store isolated for testing
+function createTestStore() {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cx-ai-test-'));
+  const storagePath = path.join(tempDir, 'credentials.json');
+  const store = new SecureKeyStore(storagePath);
+  return { store, tempDir, storagePath };
+}
+
+// ==================== TEST SUITE ====================
+
+test('1. SecureKeyStore — Initialization, defaults, and key masking', () => {
+  const { store, tempDir } = createTestStore();
+  try {
+    const config = store.getPublicConfig();
+    assert.strictEqual(config.activeMode, 'byok');
+    assert.strictEqual(config.activeProvider, 'openai');
+    assert.strictEqual(config.providers.openai.hasKey, false);
+    assert.strictEqual(config.providers.openai.maskedKey, '');
+    assert.strictEqual(config.providers.openai.selectedModel, 'gpt-4o');
+    assert(config.providers.openai.availableModels.includes('gpt-4o'));
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('2. SecureKeyStore — Encryption at rest, raw retrieval, and masked public config', () => {
+  const { store, tempDir, storagePath } = createTestStore();
+  try {
+    const rawKey = 'sk-proj-1234567890abcdefghijklmnopqrstuvwxyz';
+    const res = store.saveKey('openai', rawKey, 'gpt-4o-mini');
+
+    assert.strictEqual(res.success, true);
+    assert.strictEqual(res.hasKey, true);
+    assert(res.maskedKey.startsWith('sk-p••••••••'));
+    assert(res.maskedKey.endsWith('wxyz'));
+    assert(!res.maskedKey.includes('1234567890')); // Must never expose full secret
+
+    // On disk, key must be encrypted, never plaintext
+    const fileContents = fs.readFileSync(storagePath, 'utf8');
+    assert(!fileContents.includes(rawKey), 'Raw API key must NOT exist in storage file!');
+
+    // Internal decryption allows raw access for backend calls only
+    const retrievedKey = store.getKey('openai');
+    assert.strictEqual(retrievedKey, rawKey);
+
+    // Public config must still be masked
+    const publicConf = store.getPublicConfig();
+    assert.strictEqual(publicConf.providers.openai.hasKey, true);
+    assert.strictEqual(publicConf.providers.openai.maskedKey, res.maskedKey);
+    assert.strictEqual(publicConf.providers.openai.selectedModel, 'gpt-4o-mini');
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('3. SecureKeyStore — Mode switching and key removal', () => {
+  const { store, tempDir } = createTestStore();
+  try {
+    store.setActiveMode('clipxton_ai');
+    assert.strictEqual(store.getActiveMode(), 'clipxton_ai');
+
+    store.setActiveMode('manual_handoff');
+    assert.strictEqual(store.getActiveMode(), 'manual_handoff');
+
+    assert.throws(() => store.setActiveMode('invalid_mode'), /Invalid AI generation mode/);
+
+    store.saveKey('gemini', 'AIzaSyAABBCCDDEEFF123456', 'gemini-1.5-pro');
+    assert.strictEqual(store.getKey('gemini'), 'AIzaSyAABBCCDDEEFF123456');
+
+    store.removeKey('gemini');
+    assert.strictEqual(store.getKey('gemini'), null);
+    assert.strictEqual(store.getPublicConfig().providers.gemini.hasKey, false);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('4. JSON Extraction & Clip Normalization', () => {
+  const markdownLlmResponse = `
+Here are your requested clips:
+\`\`\`json
+{
+  "clips": [
+    {
+      "id": 1,
+      "start_sec": 12.5,
+      "end_sec": 42.0,
+      "title": "Secret Growth Hack",
+      "rationale": "High viral potential due to immediate proof",
+      "tags": ["growth", "viral"],
+      "score": 0.95
+    },
+    {
+      "id": 2,
+      "start_sec": 55.0,
+      "end_sec": 85.2,
+      "title": "Avoid This Big Mistake",
+      "rationale": "Strong curiosity gap",
+      "tags": ["mistake", "warning"],
+      "score": 0.88
+    }
+  ]
+}
+\`\`\`
+Hope you like these!`;
+
+  const parsed = extractJson(markdownLlmResponse);
+  assert(parsed !== null);
+  assert(Array.isArray(parsed.clips));
+  assert.strictEqual(parsed.clips.length, 2);
+
+  const normalized = normalizeClips(parsed, 120);
+  assert.strictEqual(normalized.length, 2);
+  assert.strictEqual(normalized[0].start_ms, 12500);
+  assert.strictEqual(normalized[0].end_ms, 42000);
+  assert.strictEqual(normalized[0].title, 'Secret Growth Hack');
+  assert.strictEqual(normalized[0].score, 0.95);
+  assert.strictEqual(normalized[0].status, 'suggested');
+});
+
+test('5. ByokAdapters — OpenAI Mocked Connection & Generation', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let calledUrl = '';
+    let calledBody = null;
+
+    globalThis.fetch = async (url, opts) => {
+      calledUrl = url;
+      calledBody = opts ? JSON.parse(opts.body) : null;
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    clips: [
+                      {
+                        id: 1,
+                        start_sec: 10.0,
+                        end_sec: 35.0,
+                        title: 'OpenAI Generated Clip',
+                        rationale: 'Engaging hook',
+                        tags: ['hook'],
+                        score: 0.92
+                      }
+                    ]
+                  })
+                }
+              }
+            ]
+          };
+        }
+      };
+    };
+
+    // Test Connection
+    const testResult = await ByokAdapters.testConnection('openai', 'sk-test-key', 'gpt-4o');
+    assert.strictEqual(testResult.success, true);
+    assert.strictEqual(testResult.provider, 'openai');
+    assert(testResult.latencyMs >= 0);
+
+    // Test Generation
+    const genResult = await ByokAdapters.generateClips('openai', 'sk-test-key', 'gpt-4o', 'Sample transcript', { clip_count: 3 });
+    assert.strictEqual(genResult.success, true);
+    assert.strictEqual(genResult.clips.length, 1);
+    assert.strictEqual(genResult.clips[0].title, 'OpenAI Generated Clip');
+    assert.strictEqual(genResult.clips[0].start_ms, 10000);
+    assert.strictEqual(genResult.clips[0].end_ms, 35000);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('6. ByokAdapters — Google Gemini Mocked Connection & Generation', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      assert(url.includes('generativelanguage.googleapis.com'));
+      assert(url.includes('key=gemini-test-key'));
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        clips: [
+                          {
+                            id: 1,
+                            start_sec: 5.5,
+                            end_sec: 30.0,
+                            title: 'Gemini Clip Title',
+                            rationale: 'Quick pacing',
+                            tags: ['fast'],
+                            score: 0.94
+                          }
+                        ]
+                      })
+                    }
+                  ]
+                }
+              }
+            ]
+          };
+        }
+      };
+    };
+
+    const genResult = await ByokAdapters.generateClips('gemini', 'gemini-test-key', 'gemini-1.5-flash', 'Gemini test transcript');
+    assert.strictEqual(genResult.success, true);
+    assert.strictEqual(genResult.provider, 'gemini');
+    assert.strictEqual(genResult.clips[0].title, 'Gemini Clip Title');
+    assert.strictEqual(genResult.clips[0].start_ms, 5500);
+    assert.strictEqual(genResult.clips[0].end_ms, 30000);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('7. ByokAdapters — Anthropic Claude Mocked Connection & Generation', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      assert.strictEqual(url, 'https://api.anthropic.com/v1/messages');
+      assert.strictEqual(opts.headers['x-api-key'], 'claude-test-key');
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            content: [
+              {
+                text: JSON.stringify({
+                  clips: [
+                    {
+                      id: 1,
+                      start_sec: 22.0,
+                      end_sec: 50.0,
+                      title: 'Claude Insights',
+                      rationale: 'Thought-provoking concept',
+                      tags: ['insight'],
+                      score: 0.97
+                    }
+                  ]
+                })
+              }
+            ]
+          };
+        }
+      };
+    };
+
+    const genResult = await ByokAdapters.generateClips('claude', 'claude-test-key', 'claude-3-5-sonnet-20241022', 'Claude transcript text');
+    assert.strictEqual(genResult.success, true);
+    assert.strictEqual(genResult.provider, 'claude');
+    assert.strictEqual(genResult.clips[0].title, 'Claude Insights');
+    assert.strictEqual(genResult.clips[0].start_ms, 22000);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('8. ByokAdapters — Missing API key & HTTP error handling', async () => {
+  await assert.rejects(
+    () => ByokAdapters.generateClips('openai', '', 'gpt-4o', 'transcript'),
+    /API key is required/
+  );
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 401,
+      async json() {
+        return { error: { message: 'Incorrect API key provided' } };
+      }
+    });
+
+    await assert.rejects(
+      () => ByokAdapters.testConnection('openai', 'sk-bad-key', 'gpt-4o'),
+      /Incorrect API key provided/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -5,6 +5,7 @@
  * - Device Activation
  * - Background License Validation
  * - Device Deactivation
+ * - Clipxton AI Managed Cloud Status & Generation
  */
 
 class OnlineLicenseClient {
@@ -12,19 +13,20 @@ class OnlineLicenseClient {
     this.timeoutMs = timeoutMs;
   }
 
-  async _request(serverUrl, endpoint, method = 'POST', body = null) {
+  async _request(serverUrl, endpoint, method = 'POST', body = null, customTimeout = null) {
     const cleanBase = (serverUrl || '').replace(/\/+$/, '');
     const fullUrl = `${cleanBase}${endpoint}`;
 
+    const timeout = customTimeout || this.timeoutMs;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
 
     try {
       const res = await fetch(fullUrl, {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'Clipxton-Desktop-Client/1.0.5'
+          'User-Agent': 'Clipxton-Desktop-Client/1.3.4'
         },
         body: body ? JSON.stringify(body) : null,
         signal: controller.signal
@@ -45,7 +47,7 @@ class OnlineLicenseClient {
       clearTimeout(timeoutId);
       const isTimeout = err.name === 'AbortError';
       const msg = isTimeout 
-        ? 'Connection timed out while reaching licensing server.'
+        ? 'Connection timed out while reaching server.'
         : `Network connectivity error: ${err.message}`;
 
       return {
@@ -61,7 +63,7 @@ class OnlineLicenseClient {
   /**
    * Activates a license key on the current device.
    */
-  async activate(serverUrl, licenseKey, deviceIdentity, appVersion = '1.0.5') {
+  async activate(serverUrl, licenseKey, deviceIdentity, appVersion = '1.3.4') {
     return this._request(serverUrl, '/api/v1/activate', 'POST', {
       license_key: licenseKey,
       device_id: deviceIdentity.deviceId,
@@ -74,7 +76,7 @@ class OnlineLicenseClient {
   /**
    * Validates an existing device activation against the server.
    */
-  async validate(serverUrl, licenseKey, deviceId, appVersion = '1.0.5') {
+  async validate(serverUrl, licenseKey, deviceId, appVersion = '1.3.4') {
     return this._request(serverUrl, '/api/v1/validate', 'POST', {
       license_key: licenseKey,
       device_id: deviceId,
@@ -97,6 +99,28 @@ class OnlineLicenseClient {
    */
   async checkHealth(serverUrl) {
     return this._request(serverUrl, '/api/v1/health', 'GET');
+  }
+
+  /**
+   * Checks status of managed Clipxton AI on the server
+   */
+  async getAiStatus(serverUrl) {
+    return this._request(serverUrl, '/api/v1/ai/status', 'GET', null, 8000);
+  }
+
+  /**
+   * Generates clips using managed Clipxton AI (Cloudflare Worker -> Gemini)
+   */
+  async generateAiClips(serverUrl, licenseKey, deviceId, payload) {
+    return this._request(serverUrl, '/api/v1/ai/clips', 'POST', {
+      license_key: licenseKey,
+      device_id: deviceId,
+      prompt_text: payload.prompt_text,
+      transcript_text: payload.transcript_text,
+      media_duration_ms: payload.media_duration_ms || 0,
+      genre: payload.genre || 'general',
+      clip_count: payload.clip_count || 5
+    }, 65000); // 65-second timeout for LLM generation
   }
 }
 

@@ -7191,3 +7191,38 @@ input:checked + .slider:before {
 [data-theme="white_cream"] .update-progress-track {
   background: #e2e8f0;
 }
+
+
+/* AI Generation Architecture & BYOK Styling */
+.ai-mode-card {
+  background: var(--bg-card, rgba(255, 255, 255, 0.03));
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.ai-mode-card:hover {
+  border-color: var(--accent-color, #a855f7);
+  transform: translateY(-1px);
+}
+
+.ai-mode-card.active {
+  border-color: var(--accent-color, #a855f7) !important;
+  background: rgba(168, 85, 247, 0.08) !important;
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.15);
+}
+
+[data-theme="white_cream"] .ai-mode-card {
+  background: #ffffff;
+  border-color: #e5e0d8;
+}
+
+[data-theme="white_cream"] .ai-mode-card.active {
+  border-color: #7c3aed !important;
+  background: rgba(124, 58, 237, 0.06) !important;
+}
+
+[data-theme="white_cream"] .ai-config-panel {
+  background: #f8f6f0 !important;
+  border-color: #e5e0d8 !important;
+}
