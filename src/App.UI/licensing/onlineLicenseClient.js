@@ -26,7 +26,7 @@ class OnlineLicenseClient {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'Clipxton-Desktop-Client/1.3.4'
+          'User-Agent': 'Clipxton-Desktop-Client/1.3.5'
         },
         body: body ? JSON.stringify(body) : null,
         signal: controller.signal
@@ -63,7 +63,7 @@ class OnlineLicenseClient {
   /**
    * Activates a license key on the current device.
    */
-  async activate(serverUrl, licenseKey, deviceIdentity, appVersion = '1.3.4') {
+  async activate(serverUrl, licenseKey, deviceIdentity, appVersion = '1.3.5') {
     return this._request(serverUrl, '/api/v1/activate', 'POST', {
       license_key: licenseKey,
       device_id: deviceIdentity.deviceId,
@@ -76,7 +76,7 @@ class OnlineLicenseClient {
   /**
    * Validates an existing device activation against the server.
    */
-  async validate(serverUrl, licenseKey, deviceId, appVersion = '1.3.4') {
+  async validate(serverUrl, licenseKey, deviceId, appVersion = '1.3.5') {
     return this._request(serverUrl, '/api/v1/validate', 'POST', {
       license_key: licenseKey,
       device_id: deviceId,
