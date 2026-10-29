@@ -87,7 +87,7 @@ try {
         Write-Host '  Running unpacked directory build (electron-builder --dir)...' -ForegroundColor Gray
         & npm run pack
     } else {
-        Write-Host '  Building Standard Windows Setup Installer & Blockmap (electron-builder --win nsis)...' -ForegroundColor Gray
+        Write-Host '  Building Standalone Portable Application (electron-builder --win portable)...' -ForegroundColor Gray
         & npm run dist
     }
     if ($LASTEXITCODE -ne 0) {
@@ -112,16 +112,13 @@ if ($PackOnly) {
         $artifacts += Get-Item $unpackedExe
     }
 } else {
-    $setupExe = Join-Path $distDir "Clipxton-Setup-$appVersion.exe"
-    if (Test-Path $setupExe) { $artifacts += Get-Item $setupExe }
-    $blockmap = Join-Path $distDir "Clipxton-Setup-$appVersion.exe.blockmap"
-    if (Test-Path $blockmap) {
-        Write-Host "  Found differential blockmap: $blockmap" -ForegroundColor Gray
-    }
+    $portableExe = Join-Path $distDir "Clipxton-$appVersion-Portable.exe"
+    if (Test-Path $portableExe) { $artifacts += Get-Item $portableExe }
 
     $latestYml = Join-Path $distDir 'latest.yml'
+    & node tools/generate_latest_yml.js
     if (Test-Path $latestYml) {
-        Write-Host "  Found electron-updater metadata: $latestYml" -ForegroundColor Gray
+        Write-Host "  Generated portable updater metadata: $latestYml" -ForegroundColor Gray
     }
 }
 

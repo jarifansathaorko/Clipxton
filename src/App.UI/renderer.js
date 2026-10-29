@@ -2234,7 +2234,7 @@ async function loadVideoFile(filePath) {
     state.videoLoaded = true;
     updateGeneratorNavVisibility();
     state.currentProject = {
-      version: '1.3.1',
+      version: '1.3.2',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -5880,7 +5880,7 @@ async function handleDeactivateDevice() {
 }
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '1.3.1';
+let currentAppVersion = '1.3.2';
 
 let updateBannerDismissedVersion = null;
 

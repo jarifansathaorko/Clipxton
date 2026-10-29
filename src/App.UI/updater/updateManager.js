@@ -287,15 +287,8 @@ class UpdateManager {
       const sizeMatch = yamlText.match(/size:\s*([0-9]+)/m);
       const dateMatch = yamlText.match(/^releaseDate:\s*['"]?([^'"\r\n]+)/m);
 
-      const isPortable = this.isPortableBuild();
-      let artifactFilename;
-      if (isPortable) {
-        const portableMatch = yamlText.match(/url:\s*(Clipxton-[^\r\n]+Portable\.exe)/i);
-        artifactFilename = portableMatch ? portableMatch[1].trim() : `Clipxton-${remoteVersion}-Portable.exe`;
-      } else {
-        const setupMatch = yamlText.match(/url:\s*(Clipxton-Setup-[^\r\n]+\.exe)/i) || (pathMatch ? pathMatch[1].trim() : null);
-        artifactFilename = setupMatch ? (typeof setupMatch === 'string' ? setupMatch : setupMatch[1].trim()) : `Clipxton-Setup-${remoteVersion}.exe`;
-      }
+      const portableMatch = yamlText.match(/url:\s*(Clipxton-[^\r\n]+Portable\.exe)/i) || yamlText.match(/path:\s*(Clipxton-[^\r\n]+Portable\.exe)/i);
+      const artifactFilename = portableMatch ? portableMatch[1].trim() : (pathMatch ? pathMatch[1].trim() : `Clipxton-${remoteVersion}-Portable.exe`);
 
       const artifactSha512 = shaMatch ? shaMatch[1].trim() : null;
       const artifactSize = sizeMatch ? parseInt(sizeMatch[1].trim(), 10) : 0;
@@ -424,10 +417,7 @@ class UpdateManager {
           fs.mkdirSync(tempDir, { recursive: true });
         }
 
-        const isPortable = this.isPortableBuild();
-        const defaultFilename = isPortable
-          ? `Clipxton-${this.state.availableVersion}-Portable.exe`
-          : `Clipxton-Setup-${this.state.availableVersion}.exe`;
+        const defaultFilename = `Clipxton-${this.state.availableVersion}-Portable.exe`;
         const fileName = this.state.artifactFilename || defaultFilename;
         const targetPath = path.join(tempDir, fileName);
         this.state.downloadedFilePath = targetPath;
@@ -852,18 +842,26 @@ WshShell.Run cmd, 0, False
       return { success: true };
     }
 
-    // 3. Installed build downloaded via direct installer fallback
+    // 3. Direct downloaded fallback (if running outside NSIS portable wrapper)
     if (this.state.downloadedFilePath && fs.existsSync(this.state.downloadedFilePath)) {
-      const installerPath = this.state.downloadedFilePath;
-      this.log('info', `Spawning downloaded installer: ${installerPath}`);
+      const payloadPath = this.state.downloadedFilePath;
+      this.log('info', `Launching downloaded update payload: ${payloadPath}`);
       try {
-        const proc = spawn(installerPath, ['/S'], {
-          detached: true,
-          stdio: 'ignore'
-        });
-        proc.unref();
+        if (payloadPath.toLowerCase().includes('setup')) {
+          const proc = spawn(payloadPath, ['/S'], {
+            detached: true,
+            stdio: 'ignore'
+          });
+          proc.unref();
+        } else {
+          const proc = spawn(payloadPath, [], {
+            detached: true,
+            stdio: 'ignore'
+          });
+          proc.unref();
+        }
       } catch (_) {
-        spawn('cmd.exe', ['/c', 'start', '', installerPath], { detached: true, stdio: 'ignore' }).unref();
+        spawn('cmd.exe', ['/c', 'start', '', payloadPath], { detached: true, stdio: 'ignore' }).unref();
       }
       setTimeout(() => {
         try {

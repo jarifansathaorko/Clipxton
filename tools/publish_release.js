@@ -231,8 +231,7 @@ async function main() {
     console.log(`Dist directory: ${DIST_DIR}`);
 
     const possibleFiles = [
-        `Clipxton-Setup-${version}.exe`,
-        `Clipxton-Setup-${version}.exe.blockmap`,
+        `Clipxton-${version}-Portable.exe`,
         'latest.yml',
         'SHA256SUMS.txt'
     ];
@@ -260,15 +259,14 @@ async function main() {
 - **On-Screen Title Hook & Text Burn-in**: Movable, editable, and 2D resizable title box with responsive font scaling and video burn-in.
 - **Custom Caption Styling**: Professional presets (MrBeast, Neon Pulse, Clean Corporate, Minimal) with word highlights and emojis.
 - **Hybrid Online/Offline Licensing**: Ed25519 cryptographic signatures and Cloudflare Workers/D1 activation backend.
-- **Automatic Updates**: Seamless in-app updates with SHA-512 verification for installed NSIS editions.
-- **Portable Edition**: Self-contained single-executable for USB drives and zero-install environments.
+- **Automatic OTA Updates**: Seamless in-app portable updates with SHA-512 cryptographic verification and live progress dialog.
+- **Standalone Portable Edition**: Self-contained single-executable for zero-install instant execution on any Windows machine.
 
 ### Release Artifacts & Checksums
-Refer to \`SHA256SUMS.txt\` for SHA-256 verification hashes of all installer and executable binaries.
+Refer to `SHA256SUMS.txt` for SHA-256 verification hashes of all released executable binaries.
 
-### Installation Instructions
-- **Installed Version**: Download and run \`Clipxton-${version}-Setup.exe\`.
-- **Portable Version**: Download and run \`Clipxton-${version}-Portable.exe\` directly.
+### Usage Instructions
+- Download and launch `Clipxton-${version}-Portable.exe` directly. No installation required.
 `;
 
     // 1. Publish to public distribution repository
