@@ -119,7 +119,8 @@ class OnlineLicenseClient {
       transcript_text: payload.transcript_text,
       media_duration_ms: payload.media_duration_ms || 0,
       genre: payload.genre || 'general',
-      clip_count: payload.clip_count || 5
+      clip_count: payload.clip_count || 5,
+      custom_style: payload.custom_style || payload.find_moment || ''
     }, 65000); // 65-second timeout for LLM generation
   }
 }

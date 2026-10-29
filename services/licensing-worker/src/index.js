@@ -744,7 +744,8 @@ export default {
           transcript_text,
           media_duration_ms = 0,
           genre = 'general',
-          clip_count = 5
+          clip_count = 5,
+          custom_style = ''
         } = body;
 
         if (!license_key || !device_id) {
@@ -834,7 +835,11 @@ export default {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
 
         const targetClips = Math.min(Math.max(1, parseInt(clip_count) || 5), 10);
-        const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify the top ${targetClips} most engaging, high-retention clips.\n\nCRITICAL RULES:\n1. Every clip start_sec and end_sec MUST be expressed in decimal seconds (e.g. 14.5, 42.0).\n2. Return between 1 and ${targetClips} clips.\n3. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": 14.5,\n      "end_sec": 42.0,\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
+        let focusBlock = '';
+        if (custom_style && typeof custom_style === 'string' && custom_style.trim()) {
+          focusBlock = `\nCUSTOM CLIPS REQUIREMENT / EDITORIAL FOCUS:\n- Specifically find and prioritize moments matching: "${custom_style.trim()}".\n- Prioritize highlights, topics, or moments aligning with this request.\n`;
+        }
+        const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify the top ${targetClips} most engaging, high-retention clips.\n${focusBlock}\nCRITICAL RULES:\n1. Every clip start_sec and end_sec MUST be expressed in decimal seconds (e.g. 14.5, 42.0).\n2. Return between 1 and ${targetClips} clips.\n3. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": 14.5,\n      "end_sec": 42.0,\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
 
         const geminiPayload = {
           contents: [

@@ -13,31 +13,72 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 
-// Standard model catalogs per provider
-const DEFAULT_PROVIDER_MODELS = {
+// User requested curated model catalogs matching UI screenshots
+const MODEL_CATALOG = {
+  gemini: [
+    { id: 'gemini-3.8-flash', label: '3.8 Flash', desc: 'All-around help' },
+    { id: 'gemini-3.5-flash-lite', label: '3.5 Flash-Lite', desc: 'Fastest answers' },
+    { id: 'gemini-3.1-pro-preview', label: '3.1 Pro', desc: 'Advanced reasoning' },
+    { id: 'gemini-4-argon', label: '4 Argon', desc: 'Complex tasks' }
+  ],
   openai: [
-    'gpt-4o',
-    'gpt-4o-mini',
-    'gpt-4-turbo',
-    'o1-mini'
+    { id: 'gpt-6-luna', label: '6 Luna', desc: 'Default recommended' },
+    { id: 'gpt-5.6-terra', label: '5.6 Terra', desc: 'High efficiency' },
+    { id: 'gpt-5.6-luna', label: '5.6 Luna', desc: 'Fast response' }
   ],
   claude: [
+    { id: 'claude-sonnet-5.5', label: 'Sonnet 5.5', desc: 'Most efficient for simpler tasks' },
+    { id: 'claude-haiku-5.5', label: 'Haiku 5.5', desc: 'Fastest for quick answers' },
+    { id: 'claude-sonnet-5', label: 'Sonnet 5', desc: 'Advanced reasoning' },
+    { id: 'claude-sonnet-4.6', label: 'Sonnet 4.6', desc: 'Balanced performance' }
+  ]
+};
+
+// Standard model catalogs per provider - user-requested models prioritized first
+const DEFAULT_PROVIDER_MODELS = {
+  openai: [
+    'gpt-6-luna',
+    'gpt-5.6-terra',
+    'gpt-5.6-luna',
+    'gpt-4o',
+    'gpt-4o-mini',
+    'o1-mini',
+    'gpt-4-turbo'
+  ],
+  claude: [
+    'claude-sonnet-5.5',
+    'claude-haiku-5.5',
+    'claude-sonnet-5',
+    'claude-sonnet-4.6',
     'claude-3-5-sonnet-20241022',
     'claude-3-5-haiku-20241022',
     'claude-3-opus-20240229'
   ],
   gemini: [
-    'gemini-1.5-flash',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-pro-preview',
+    'gemini-4-argon',
     'gemini-1.5-pro',
-    'gemini-2.0-flash'
+    'gemini-1.5-flash'
   ]
 };
 
 const DEFAULT_MODELS = {
-  openai: 'gpt-4o',
-  claude: 'claude-3-5-sonnet-20241022',
-  gemini: 'gemini-1.5-flash'
+  openai: 'gpt-6-luna',
+  claude: 'claude-sonnet-5.5',
+  gemini: 'gemini-3.8-flash'
 };
+
+function sanitizeProviderModels(provider, modelList) {
+  const standard = DEFAULT_PROVIDER_MODELS[provider] || [];
+  if (!Array.isArray(modelList) || modelList.length === 0) return standard;
+
+  const allowed = new Set(standard);
+  const present = new Set(modelList.filter(m => allowed.has(m)));
+  const filtered = standard.filter(m => present.has(m));
+  return filtered.length > 0 ? filtered : standard;
+}
 
 class SecureKeyStore {
   constructor(customStoragePath = null, electronModule = null) {
@@ -152,6 +193,13 @@ class SecureKeyStore {
             ...(parsed.providers || {})
           }
         };
+        // Auto-heal: sanitize any invalid legacy models persisted in user data
+        for (const [p, conf] of Object.entries(this._cache.providers)) {
+          conf.customModels = sanitizeProviderModels(p, conf.customModels);
+          if (!DEFAULT_PROVIDER_MODELS[p]?.includes(conf.selectedModel)) {
+            conf.selectedModel = DEFAULT_MODELS[p] || conf.customModels[0] || '';
+          }
+        }
         return this._cache;
       } catch (e) {
         console.warn('Failed to parse ai credentials file, recreating default:', e.message);
@@ -202,7 +250,7 @@ class SecureKeyStore {
     return data.activeProvider;
   }
 
-  saveKey(provider, rawApiKey, selectedModel = null) {
+  saveKey(provider, rawApiKey, selectedModel = null, keyName = null) {
     const valid = ['openai', 'claude', 'gemini'];
     if (!valid.includes(provider)) {
       throw new Error(`Unsupported provider: ${provider}`);
@@ -212,12 +260,29 @@ class SecureKeyStore {
       throw new Error('API key cannot be empty.');
     }
 
+    const defaultNames = {
+      gemini: 'Google Gemini Key',
+      openai: 'OpenAI ChatGPT Key',
+      claude: 'Anthropic Claude Key'
+    };
+
     const data = this._load();
     if (!data.providers[provider]) {
-      data.providers[provider] = { encryptedKey: '', selectedModel: DEFAULT_MODELS[provider], customModels: [] };
+      data.providers[provider] = {
+        keyName: keyName ? String(keyName).trim() : defaultNames[provider],
+        encryptedKey: '',
+        selectedModel: DEFAULT_MODELS[provider],
+        customModels: []
+      };
     }
 
     data.providers[provider].encryptedKey = this._encrypt(cleanKey);
+    if (keyName && String(keyName).trim()) {
+      data.providers[provider].keyName = String(keyName).trim();
+    } else if (!data.providers[provider].keyName) {
+      data.providers[provider].keyName = defaultNames[provider];
+    }
+
     if (selectedModel) {
       data.providers[provider].selectedModel = selectedModel;
     } else if (!data.providers[provider].selectedModel) {
@@ -229,9 +294,36 @@ class SecureKeyStore {
       success: true,
       provider,
       hasKey: true,
+      keyName: data.providers[provider].keyName,
       maskedKey: this._maskKey(cleanKey),
       selectedModel: data.providers[provider].selectedModel
     };
+  }
+
+  setKeyName(provider, name) {
+    const valid = ['openai', 'claude', 'gemini'];
+    if (!valid.includes(provider)) {
+      throw new Error(`Unsupported provider: ${provider}`);
+    }
+    const defaultNames = {
+      gemini: 'Google Gemini Key',
+      openai: 'OpenAI ChatGPT Key',
+      claude: 'Anthropic Claude Key'
+    };
+    const cleanName = String(name || '').trim();
+    const data = this._load();
+    if (!data.providers[provider]) {
+      data.providers[provider] = {
+        keyName: cleanName || defaultNames[provider],
+        encryptedKey: '',
+        selectedModel: DEFAULT_MODELS[provider],
+        customModels: []
+      };
+    } else {
+      data.providers[provider].keyName = cleanName || defaultNames[provider];
+    }
+    this._save();
+    return data.providers[provider].keyName;
   }
 
   getKey(provider) {
@@ -256,11 +348,13 @@ class SecureKeyStore {
   }
 
   setSelectedModel(provider, model) {
+    const valid = DEFAULT_PROVIDER_MODELS[provider] || [];
+    const chosen = valid.includes(model) ? model : (DEFAULT_MODELS[provider] || valid[0] || '');
     const data = this._load();
     if (!data.providers[provider]) {
-      data.providers[provider] = { encryptedKey: '', selectedModel: model, customModels: [] };
+      data.providers[provider] = { encryptedKey: '', selectedModel: chosen, customModels: [] };
     } else {
-      data.providers[provider].selectedModel = model;
+      data.providers[provider].selectedModel = chosen;
     }
     this._save();
     return data.providers[provider].selectedModel;
@@ -268,11 +362,15 @@ class SecureKeyStore {
 
   setDiscoveredModels(provider, modelList) {
     if (!Array.isArray(modelList)) return;
+    const cleanList = sanitizeProviderModels(provider, modelList);
     const data = this._load();
     if (!data.providers[provider]) {
       data.providers[provider] = { encryptedKey: '', selectedModel: DEFAULT_MODELS[provider], customModels: [] };
     }
-    data.providers[provider].customModels = Array.from(new Set(modelList));
+    data.providers[provider].customModels = cleanList;
+    if (!cleanList.includes(data.providers[provider].selectedModel) || !DEFAULT_PROVIDER_MODELS[provider]?.includes(data.providers[provider].selectedModel)) {
+      data.providers[provider].selectedModel = DEFAULT_MODELS[provider] || cleanList[0];
+    }
     this._save();
   }
 
@@ -281,24 +379,33 @@ class SecureKeyStore {
    */
   getPublicConfig() {
     const data = this._load();
+    const defaultNames = {
+      gemini: 'Google Gemini Key',
+      openai: 'OpenAI ChatGPT Key',
+      claude: 'Anthropic Claude Key'
+    };
     const result = {
       activeMode: data.activeMode || 'byok',
-      activeProvider: data.activeProvider || 'openai',
+      activeProvider: data.activeProvider || 'gemini',
+      modelCatalog: MODEL_CATALOG,
       providers: {}
     };
 
     for (const [p, conf] of Object.entries(data.providers || {})) {
       const rawKey = this.getKey(p);
       const hasKey = Boolean(rawKey && rawKey.length > 5);
-      const standardModels = DEFAULT_PROVIDER_MODELS[p] || [];
-      const customModels = Array.isArray(conf.customModels) ? conf.customModels : [];
-      const allModels = Array.from(new Set([...standardModels, ...customModels]));
+      const cleanModels = sanitizeProviderModels(p, conf.customModels);
+      let selModel = conf.selectedModel;
+      if (!selModel || !cleanModels.includes(selModel) || !DEFAULT_PROVIDER_MODELS[p]?.includes(selModel)) {
+        selModel = DEFAULT_MODELS[p] || cleanModels[0] || '';
+      }
 
       result.providers[p] = {
         hasKey,
+        keyName: conf.keyName || defaultNames[p] || p.toUpperCase(),
         maskedKey: hasKey ? this._maskKey(rawKey) : '',
-        selectedModel: conf.selectedModel || DEFAULT_MODELS[p] || '',
-        availableModels: allModels
+        selectedModel: selModel,
+        availableModels: cleanModels
       };
     }
 
@@ -309,5 +416,6 @@ class SecureKeyStore {
 module.exports = {
   SecureKeyStore,
   DEFAULT_PROVIDER_MODELS,
-  DEFAULT_MODELS
+  DEFAULT_MODELS,
+  MODEL_CATALOG
 };

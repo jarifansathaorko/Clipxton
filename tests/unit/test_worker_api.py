@@ -286,3 +286,21 @@ def test_api_check_folder_for_models(server_port, tmp_path):
         "whisper_models_dir": "",
         "utilities_dir": ""
     })
+
+def test_api_downloader_endpoints(server_port):
+    status_data, status_code = http_get(server_port, "/api/downloader/status")
+    assert status_code == 200
+    assert "status" in status_data
+    assert "progress" in status_data
+
+    # Cancel when idle
+    cancel_data, cancel_code = http_post(server_port, "/api/downloader/cancel", {})
+    assert cancel_code == 200
+    assert cancel_data["success"] is False
+
+    # Empty URL validation
+    try:
+        http_post(server_port, "/api/downloader/info", {"url": ""})
+        assert False, "Should have raised HTTPError 400"
+    except HTTPError as e:
+        assert e.code == 400

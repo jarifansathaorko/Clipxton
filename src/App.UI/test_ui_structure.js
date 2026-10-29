@@ -293,11 +293,16 @@ const promptModalElements = [
   'btn-clip-setup-proceed',
   'deck-clip-count',
   'deck-min-dur',
-  'deck-max-dur'
+  'deck-max-dur',
+  'deck-clip-moment-input'
 ];
 promptModalElements.forEach(id => {
   assert(html.includes(`id="${id}"`), `Missing prompt modal / deck criteria element: ${id}`);
 });
+assert(html.includes('Find clip moment'), 'index.html must display "Find clip moment" label in generator deck');
+assert(html.includes('For example: When Sam talks about GPT-5.'), 'index.html must have exact placeholder "For example: When Sam talks about GPT-5."');
+assert(css.includes('.clip-moment-row'), 'styles.css must style .clip-moment-row');
+assert(css.includes('.clip-moment-input'), 'styles.css must style .clip-moment-input');
 assert(css.includes('.clip-setup-modal-backdrop'), 'styles.css must style .clip-setup-modal-backdrop');
 assert(css.includes('.clip-setup-modal-card'), 'styles.css must style .clip-setup-modal-card');
 assert(css.includes('.setup-chip'), 'styles.css must style .setup-chip');
@@ -352,5 +357,41 @@ assert(js.includes('function setupProjectContextMenu'), 'renderer.js must implem
 assert(js.includes('function showProjectContextMenu'), 'renderer.js must implement showProjectContextMenu');
 assert(js.includes('function hideProjectContextMenu'), 'renderer.js must implement hideProjectContextMenu');
 console.log('✓ Project right-click context menu and delete modal contracts verified');
+
+// 15. Verify Media URL Downloader Contracts
+const mediaDownloaderElements = [
+  'media-url-downloader',
+  'input-media-url',
+  'btn-clear-media-url',
+  'select-media-res',
+  'btn-download-media-url',
+  'media-download-progress-card',
+  'btn-cancel-media-download',
+  'download-video-title',
+  'download-progress-bar-fill'
+];
+mediaDownloaderElements.forEach(id => {
+  assert(html.includes(`id="${id}"`), `Missing media downloader element: ${id}`);
+});
+assert(css.includes('.media-url-downloader-container'), 'styles.css must style .media-url-downloader-container');
+assert(css.includes('.media-url-input-card'), 'styles.css must style .media-url-input-card');
+assert(css.includes('.media-download-progress-card'), 'styles.css must style .media-download-progress-card');
+assert(js.includes('function setupMediaUrlDownloader'), 'renderer.js must implement setupMediaUrlDownloader');
+assert(js.includes('function handleStartMediaUrlDownload'), 'renderer.js must implement handleStartMediaUrlDownload');
+console.log('✓ Media URL Downloader components, progress cards, and handler contracts verified');
+
+// 16. Verify Dedicated Added API Keys & Key Naming Contracts
+const byokManagementElements = [
+  'api-key-name-input',
+  'added-keys-container',
+  'added-keys-count-badge'
+];
+byokManagementElements.forEach(id => {
+  assert(html.includes(`id="${id}"`), `Missing BYOK key management element: ${id}`);
+});
+assert(html.includes('Added API Keys & Connections'), 'index.html must display Added API Keys & Connections section');
+assert(js.includes('renderAddedKeysList'), 'renderer.js must implement renderAddedKeysList');
+assert(js.includes('renameAiKey'), 'renderer.js / preload.js must support renameAiKey');
+console.log('✓ Dedicated Added API Keys section, custom naming, and live status contracts verified');
 
 console.log('All UI structure assertions passed successfully!');

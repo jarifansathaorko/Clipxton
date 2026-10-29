@@ -86,6 +86,7 @@ from tool_manager import (
     download_openvino_whisper_model,
     check_folder_for_models
 )
+from media_downloader import downloader_manager
 
 # Asynchronously prewarm hardware encoder probe so /health endpoint responds instantaneously
 def _prewarm_hw_accel():
@@ -274,6 +275,9 @@ class WorkerHandler(BaseHTTPRequestHandler):
         elif path == "/api/tools/download-openvino-model/status":
             st = get_download_status("openvino")
             self._send_json(st)
+
+        elif path == "/api/downloader/status":
+            self._send_json(downloader_manager.get_status())
 
         else:
             self._send_error("Endpoint not found", 404, "ERR_NOT_FOUND")
@@ -629,6 +633,31 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 thread = threading.Thread(target=run_setup_job, daemon=True)
                 thread.start()
                 self._send_json({"status": "started", "success": True})
+
+            elif path == "/api/downloader/info":
+                url = body.get("url")
+                if not url or not isinstance(url, str) or not url.strip():
+                    return self._send_error("A valid URL is required.", 400, "ERR_INP_MISSING")
+                try:
+                    info = downloader_manager.fetch_info(url.strip())
+                    self._send_json(info)
+                except Exception as ex:
+                    self._send_error(str(ex), 400, "ERR_DOWNLOADER_INFO")
+
+            elif path == "/api/downloader/download":
+                url = body.get("url")
+                if not url or not isinstance(url, str) or not url.strip():
+                    return self._send_error("A valid URL is required.", 400, "ERR_INP_MISSING")
+                resolution = body.get("resolution", "best")
+                custom_dir = body.get("custom_dir")
+                result = downloader_manager.start_download(url.strip(), resolution=resolution, custom_dir=custom_dir)
+                if not result.get("success"):
+                    return self._send_error(result.get("error", "Failed to start download"), 400, "ERR_DOWNLOAD_BUSY")
+                self._send_json(result)
+
+            elif path == "/api/downloader/cancel":
+                result = downloader_manager.cancel_download()
+                self._send_json(result)
 
             else:
                 self._send_error("Endpoint not found", 404, "ERR_NOT_FOUND")

@@ -26,7 +26,7 @@ function detectProviderFromKey(rawKey) {
   const key = rawKey.trim();
   if (key.startsWith('sk-ant-')) return 'claude';
   if (key.startsWith('sk-')) return 'openai';
-  if (key.startsWith('AIzaSy')) return 'gemini';
+  if (key.startsWith('AIzaSy') || key.startsWith('AIza') || key.startsWith('AQ.')) return 'gemini';
   return null;
 }
 
@@ -107,11 +107,15 @@ function normalizeClips(parsed, mediaDurationSec = 0) {
   return result;
 }
 
-function buildClipPrompt(promptText, clipCount = 5) {
+function buildClipPrompt(promptText, clipCount = 5, customStyle = '') {
   const target = Math.min(Math.max(1, parseInt(clipCount) || 5), 10);
+  let focusBlock = '';
+  if (customStyle && typeof customStyle === 'string' && customStyle.trim()) {
+    focusBlock = `\nCUSTOM CLIPS REQUIREMENT / EDITORIAL MOMENT FOCUS:\n- The user specifically requested to find clips about: "${customStyle.trim()}".\n- Prioritize video moments, segments, and discussions focusing on this topic.\n`;
+  }
   return `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.
 Analyze the following transcript and identify the top ${target} most engaging, high-retention video clips.
-
+${focusBlock}
 CRITICAL RULES:
 1. Every clip start_sec and end_sec MUST be expressed in DECIMAL SECONDS (e.g. 14.5, 42.0). DO NOT use MM:SS timecodes.
 2. Return between 1 and ${target} clips.
@@ -152,33 +156,13 @@ class ByokAdapters {
         });
         if (!res.ok) return DEFAULT_PROVIDER_MODELS.openai;
         const data = await res.json();
-        const models = (data.data || [])
-          .map(m => m.id)
-          .filter(id => id.startsWith('gpt-') || id.startsWith('o1-') || id.startsWith('o3-'))
-          .filter(id => !id.includes('instruct') && !id.includes('realtime') && !id.includes('audio'));
-        
-        // Ensure standard priority models come first
-        const sorted = Array.from(new Set([...DEFAULT_PROVIDER_MODELS.openai, ...models]));
-        return sorted.length > 0 ? sorted : DEFAULT_PROVIDER_MODELS.openai;
+        const availableIds = new Set((data.data || []).map(m => m.id));
+        const curated = DEFAULT_PROVIDER_MODELS.openai;
+        const available = curated.filter(m => availableIds.has(m));
+        return available.length > 0 ? available : curated;
       }
 
       if (provider === 'claude') {
-        // Try fetching Anthropic model list if supported, or return catalog
-        try {
-          const res = await fetch('https://api.anthropic.com/v1/models', {
-            headers: {
-              'x-api-key': apiKey,
-              'anthropic-version': '2023-06-01'
-            }
-          });
-          if (res.ok) {
-            const data = await res.json();
-            const fetched = (data.data || []).map(m => m.id);
-            if (fetched.length > 0) {
-              return Array.from(new Set([...DEFAULT_PROVIDER_MODELS.claude, ...fetched]));
-            }
-          }
-        } catch (_) {}
         return DEFAULT_PROVIDER_MODELS.claude;
       }
 
@@ -186,13 +170,10 @@ class ByokAdapters {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
         if (!res.ok) return DEFAULT_PROVIDER_MODELS.gemini;
         const data = await res.json();
-        const models = (data.models || [])
-          .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-          .map(m => m.name.replace(/^models\//, ''))
-          .filter(name => name.includes('gemini'));
-        
-        const sorted = Array.from(new Set([...DEFAULT_PROVIDER_MODELS.gemini, ...models]));
-        return sorted.length > 0 ? sorted : DEFAULT_PROVIDER_MODELS.gemini;
+        const availableNames = new Set((data.models || []).map(m => m.name.replace(/^models\//, '')));
+        const curated = DEFAULT_PROVIDER_MODELS.gemini;
+        const available = curated.filter(m => availableNames.has(m));
+        return available.length > 0 ? available : curated;
       }
     } catch (err) {
       console.warn(`[BYOK] Failed to dynamically list models for ${provider}:`, err.message);
@@ -297,7 +278,8 @@ class ByokAdapters {
     const targetModel = model || DEFAULT_MODELS[provider];
     const clipCount = options.clip_count || 5;
     const mediaDurationMs = options.media_duration_ms || 0;
-    const prompt = buildClipPrompt(promptText, clipCount);
+    const customStyle = options.custom_style || options.find_moment || '';
+    const prompt = buildClipPrompt(promptText, clipCount, customStyle);
     const startTime = Date.now();
 
     let rawCompletion = '';
