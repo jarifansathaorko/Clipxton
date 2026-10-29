@@ -394,4 +394,9 @@ assert(js.includes('renderAddedKeysList'), 'renderer.js must implement renderAdd
 assert(js.includes('renameAiKey'), 'renderer.js / preload.js must support renameAiKey');
 console.log('✓ Dedicated Added API Keys section, custom naming, and live status contracts verified');
 
+// 17. Verify Electron Builder Bundle Configuration includes AI modules
+const pkgJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+assert(Array.isArray(pkgJson.build?.files) && pkgJson.build.files.includes('ai/**/*'), 'package.json build.files must include "ai/**/*"');
+console.log('✓ Electron builder package files include AI modules verified');
+
 console.log('All UI structure assertions passed successfully!');

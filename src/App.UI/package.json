@@ -51,6 +51,7 @@
       "renderer.js",
       "styles.css",
       "index.html",
+      "ai/**/*",
       "assets/**/*",
       "licensing/**/*",
       "updater/**/*",
