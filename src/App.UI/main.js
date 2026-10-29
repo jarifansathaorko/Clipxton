@@ -609,6 +609,12 @@ ipcMain.handle('worker:listCustomTemplates', () => executeWorkerRequest('/api/cu
 ipcMain.handle('worker:saveCustomTemplate', (_, tpl) => executeWorkerRequest('/api/custom-templates/save', 'POST', tpl));
 ipcMain.handle('worker:deleteCustomTemplate', (_, tplId) => executeWorkerRequest('/api/custom-templates/delete', 'POST', { template_id: tplId }));
 
+// Media Downloader Handlers
+ipcMain.handle('mediaDownloader:fetchInfo', (_, url) => executeWorkerRequest('/api/downloader/info', 'POST', { url }));
+ipcMain.handle('mediaDownloader:startDownload', (_, opts) => executeWorkerRequest('/api/downloader/download', 'POST', opts));
+ipcMain.handle('mediaDownloader:getStatus', () => executeWorkerRequest('/api/downloader/status'));
+ipcMain.handle('mediaDownloader:cancel', () => executeWorkerRequest('/api/downloader/cancel', 'POST'));
+
 // Offline Licensing Handlers
 ipcMain.handle('license:getStatus', () => {
   return licensingService.getStatus();
@@ -693,8 +699,12 @@ ipcMain.handle('ai:setActiveProvider', (_, provider) => {
   return aiKeyStore.setActiveProvider(provider);
 });
 
-ipcMain.handle('ai:saveByokKey', (_, { provider, apiKey, selectedModel }) => {
-  return aiKeyStore.saveKey(provider, apiKey, selectedModel);
+ipcMain.handle('ai:saveByokKey', (_, { provider, apiKey, selectedModel, keyName }) => {
+  return aiKeyStore.saveKey(provider, apiKey, selectedModel, keyName);
+});
+
+ipcMain.handle('ai:renameKey', (_, { provider, name }) => {
+  return aiKeyStore.setKeyName(provider, name);
 });
 
 ipcMain.handle('ai:removeByokKey', (_, { provider }) => {
@@ -736,6 +746,8 @@ ipcMain.handle('ai:generate', async (_, opts) => {
     };
   }
 
+  const customStyle = opts.custom_style || opts.find_moment || '';
+
   // 2. Clipxton AI Managed Mode
   if (activeMode === 'clipxton_ai') {
     const isEntitled = licensingService.isFeatureEnabled('cloud_ai');
@@ -765,7 +777,8 @@ ipcMain.handle('ai:generate', async (_, opts) => {
         transcript_text: promptText,
         media_duration_ms: mediaDurationMs,
         clip_count: clipCount,
-        genre: opts.genre || 'general'
+        genre: opts.genre || 'general',
+        custom_style: customStyle
       });
 
       if (!res.ok || !res.data || !res.data.success) {
@@ -810,7 +823,9 @@ ipcMain.handle('ai:generate', async (_, opts) => {
   try {
     const res = await ByokAdapters.generateClips(activeProvider, apiKey, model, promptText, {
       clip_count: clipCount,
-      media_duration_ms: mediaDurationMs
+      media_duration_ms: mediaDurationMs,
+      custom_style: customStyle,
+      find_moment: customStyle
     });
 
     return {

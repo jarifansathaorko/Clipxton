@@ -231,6 +231,95 @@
             <div class="home-grid-layout">
               <!-- Left: Video Dropzone Card -->
               <div class="home-dropzone-panel" id="media-dropzone">
+                <!-- Media URL Downloader Component -->
+                <div class="media-url-downloader-container" id="media-url-downloader">
+                  <div class="media-url-header">
+                    <span class="media-url-title">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                      </svg>
+                      Import Video from Link
+                    </span>
+                    <span class="media-url-badge">YouTube • Shorts • TikTok • X • Direct URL</span>
+                  </div>
+
+                  <div class="media-url-input-card">
+                    <div class="media-url-input-wrapper">
+                      <svg class="url-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="2" y1="12" x2="22" y2="12"></line>
+                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                      </svg>
+                      <input type="text" id="input-media-url" class="media-url-input" placeholder="Paste video link here (YouTube, TikTok, Twitter/X, URL...)" autocomplete="off" spellcheck="false" />
+                      <button type="button" class="btn-clear-url" id="btn-clear-media-url" title="Clear input" style="display: none;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <line x1="18" y1="6" x2="6" y2="18"></line>
+                          <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                      </button>
+                    </div>
+
+                    <div class="media-url-actions">
+                      <select id="select-media-res" class="media-url-select" title="Target Video Quality">
+                        <option value="best">Best Quality</option>
+                        <option value="1080p">1080p HD</option>
+                        <option value="720p">720p HD</option>
+                        <option value="480p">480p</option>
+                      </select>
+                      <button type="button" class="btn btn-primary" id="btn-download-media-url">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                          <polyline points="7 10 12 15 17 10"></polyline>
+                          <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span>Download</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Live Download Progress & Preview Card -->
+                  <div class="media-download-progress-card" id="media-download-progress-card" style="display: none;">
+                    <div class="download-progress-top">
+                      <div class="download-video-info">
+                        <div class="download-thumb-box" id="download-thumb-box">
+                          <svg id="download-thumb-placeholder" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                          </svg>
+                          <img id="download-thumb-img" src="" alt="Thumbnail" style="display: none;" />
+                        </div>
+                        <div class="download-text-meta">
+                          <div class="download-video-title" id="download-video-title">Fetching media info...</div>
+                          <div class="download-status-sub" id="download-status-sub">
+                            <span id="download-eta">Starting...</span> • <span id="download-speed">0 MB/s</span> • <span id="download-size">0 MB</span>
+                          </div>
+                        </div>
+                      </div>
+                      <button type="button" class="btn btn-sm btn-ghost btn-cancel-download" id="btn-cancel-media-download" title="Cancel download">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <line x1="18" y1="6" x2="6" y2="18"></line>
+                          <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                    <div class="download-progress-bar-track">
+                      <div class="download-progress-bar-fill" id="download-progress-bar-fill" style="width: 0%;"></div>
+                    </div>
+                    <div class="download-progress-footer">
+                      <span id="download-progress-label">Preparing download...</span>
+                      <span id="download-progress-pct" class="download-pct-val">0%</span>
+                    </div>
+                  </div>
+
+                  <!-- Divider: Or Drag & Drop -->
+                  <div class="dropzone-or-divider">
+                    <span class="divider-line"></span>
+                    <span class="divider-text">OR CHOOSE LOCAL FILE</span>
+                    <span class="divider-line"></span>
+                  </div>
+                </div>
+
                 <div class="dropzone-inner-content">
                   <div class="cloud-upload-icon-box">
                     <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -557,6 +646,17 @@
                       <input type="number" id="deck-max-dur" min="10" max="600" value="60" placeholder="e.g. 60">
                       <span class="dur-unit-badge">sec</span>
                     </div>
+                  </div>
+                </div>
+
+                <!-- Find Clip Moment (Optional Custom Requirement) -->
+                <div class="clip-moment-row" id="clip-moment-row">
+                  <div class="clip-moment-label-wrap">
+                    <label for="deck-clip-moment-input" class="clip-moment-label">Find clip moment</label>
+                    <span class="clip-moment-optional">Optional</span>
+                  </div>
+                  <div class="clip-moment-input-wrap">
+                    <input type="text" id="deck-clip-moment-input" class="clip-moment-input" placeholder="For example: When Sam talks about GPT-5.">
                   </div>
                 </div>
 
@@ -1595,10 +1695,10 @@
                 </div>
 
                 <!-- Panel 2: BYOK Configuration -->
-                <div class="ai-config-panel" id="ai-panel-byok" style="display: block; padding: 16px; border-radius: 8px; background: var(--bg-card-subtle, rgba(255,255,255,0.02)); border: 1px solid var(--border-color); margin-bottom: 16px;">
+                <div class="ai-config-panel" id="ai-panel-byok" style="display: block; padding: 22px 20px; border-radius: 10px; background: var(--bg-card-subtle, rgba(255,255,255,0.02)); border: 1px solid var(--border-color); margin-bottom: 20px;">
                   
                   <!-- Advisory Warning -->
-                  <div class="zero-cost-banner" style="margin-bottom: 16px;">
+                  <div class="zero-cost-banner" style="margin-bottom: 20px;">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
@@ -1607,50 +1707,71 @@
                     <span><strong>Developer API Key Notice:</strong> Requires an API key from OpenAI Platform, Anthropic Console, or Google AI Studio. A personal web chat subscription (e.g. ChatGPT Plus) is not an API key. Your keys stay on your machine and are encrypted with Windows DPAPI.</span>
                   </div>
 
-                  <!-- Provider Selector Dropdown -->
-                  <div class="setting-item" style="margin-bottom: 14px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                      <label style="margin: 0;">Provider:</label>
-                      <span id="provider-auto-detect-tag" style="font-size: 11px; color: #a855f7; font-weight: 500;">⚡ Auto-detected when pasting key</span>
-                    </div>
-                    <select id="api-provider-select" class="select-custom" style="width: 100%;">
-                      <option value="openai">OpenAI (GPT-4o, GPT-4o-mini)</option>
-                      <option value="gemini">Google Gemini (Gemini 1.5 Flash, Pro)</option>
-                      <option value="claude">Anthropic Claude (Claude 3.5 Sonnet, Haiku)</option>
-                    </select>
+                  <!-- API Key Nickname / Name (Optional) -->
+                  <div class="setting-item" style="margin-bottom: 16px;">
+                    <label style="margin: 0 0 6px 0; font-weight: 600; font-size: 12px; display: block; color: var(--text-muted);">API Key Name / Nickname (to recognize better):</label>
+                    <input type="text" id="api-key-name-input" class="select-custom" style="width: 100%; padding: 10px 14px;" placeholder="e.g. My Personal Google Studio, Work Claude, Main GPT...">
                   </div>
 
                   <!-- API Key Input & Action Buttons -->
-                  <div class="setting-item" style="margin-bottom: 14px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                      <label style="margin: 0;">API Key:</label>
-                      <span id="byok-key-status-badge" style="font-size: 11px; color: var(--text-dim);">No key configured</span>
+                  <div class="setting-item" style="margin-bottom: 22px;">
+                    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+                      <div style="display: flex; align-items: center; gap: 10px;">
+                        <label style="margin: 0; font-weight: 600;">API Key:</label>
+                        <span id="provider-auto-detect-tag" style="font-size: 11px; color: #a855f7; font-weight: 500; background: rgba(168,85,247,0.1); border: 1px solid rgba(168,85,247,0.25); padding: 2px 8px; border-radius: 9999px;">⚡ Auto-detected when pasting key</span>
+                      </div>
+                      <span id="byok-key-status-badge" style="font-size: 11.5px; color: var(--text-dim); white-space: nowrap;">No key configured</span>
                     </div>
-                    <div style="display: flex; gap: 8px;">
-                      <input type="password" id="api-key-input" class="select-custom" style="flex: 1;" placeholder="Paste ANY API key (OpenAI, Gemini, or Claude)...">
-                      <button type="button" class="btn btn-sm btn-outline" id="btn-toggle-key-visibility" title="Show / Hide Key">👁</button>
-                      <button type="button" class="btn btn-sm btn-primary" id="btn-save-api-key">Save Key</button>
-                      <button type="button" class="btn btn-sm btn-outline" id="btn-remove-api-key" style="display: none; color: #ef4444; border-color: rgba(239,68,68,0.4);" title="Clear saved key">✕</button>
+                    <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 8px;">
+                      <input type="password" id="api-key-input" class="select-custom" style="flex: 1; padding: 10px 14px;" placeholder="Paste ANY API key (OpenAI, Gemini, or Claude)...">
+                      <button type="button" class="btn btn-sm btn-outline" id="btn-toggle-key-visibility" style="padding: 8px 12px;" title="Show / Hide Key">👁</button>
+                      <button type="button" class="btn btn-sm btn-primary" id="btn-save-api-key" style="padding: 8px 18px;">Save Key</button>
+                      <button type="button" class="btn btn-sm btn-outline" id="btn-remove-api-key" style="display: none; padding: 8px 12px; color: #ef4444; border-color: rgba(239,68,68,0.4);" title="Clear saved key">✕</button>
                     </div>
-                    <span class="setting-help-text">Credentials are encrypted locally with Electron safeStorage (Windows DPAPI) and never sent to Clipxton servers.</span>
+                    <span class="setting-help-text" style="margin-top: 8px; line-height: 1.5;">Credentials are encrypted locally with Electron safeStorage (Windows DPAPI) and never sent to Clipxton servers.</span>
                   </div>
 
                   <!-- Dynamic Model Selection & Refresh -->
-                  <div class="setting-item" style="margin-bottom: 16px;">
-                    <label>Model:</label>
-                    <div style="display: flex; gap: 8px;">
-                      <select id="byok-model-select" class="select-custom" style="flex: 1;">
-                        <option value="gpt-4o">gpt-4o (Default)</option>
-                      </select>
-                      <button type="button" class="btn btn-sm btn-outline" id="btn-refresh-models" title="Fetch latest models from provider">⟳ Refresh</button>
+                  <div class="setting-item" style="margin-bottom: 22px;">
+                    <div style="margin-bottom: 8px;">
+                      <label style="margin: 0; font-weight: 600;">Model:</label>
                     </div>
-                    <span class="setting-help-text">Select which model version processes your clip analysis.</span>
+                    <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 8px;">
+                      <select id="byok-model-select" class="select-custom" style="flex: 1; padding: 10px 14px;">
+                        <option value="gemini-3.8-flash">3.8 Flash • All-around help</option>
+                        <option value="gemini-3.5-flash-lite">3.5 Flash-Lite • Fastest answers</option>
+                        <option value="gemini-3.1-pro-preview">3.1 Pro • Advanced reasoning</option>
+                        <option value="gemini-4-argon">4 Argon • Complex tasks</option>
+                      </select>
+                      <button type="button" class="btn btn-sm btn-outline" id="btn-refresh-models" style="padding: 8px 16px;" title="Fetch latest models from provider">⟳ Refresh</button>
+                    </div>
+                    <span class="setting-help-text" style="margin-top: 8px; line-height: 1.5;">Select which model version processes your clip analysis.</span>
                   </div>
 
                   <!-- Connection Test Row -->
-                  <div style="display: flex; gap: 10px; align-items: center; padding-top: 6px;">
-                    <button type="button" class="btn btn-sm btn-outline" id="btn-test-byok-connection">Test Connection</button>
+                  <div style="display: flex; gap: 12px; align-items: center; padding-top: 6px; margin-bottom: 22px;">
+                    <button type="button" class="btn btn-sm btn-outline" id="btn-test-byok-connection" style="padding: 8px 18px;">Test Connection</button>
                     <span id="byok-test-result" style="font-size: 12px; color: var(--text-dim);"></span>
+                  </div>
+
+                  <!-- Dedicated Section: Added API Keys & Managed Connections -->
+                  <div class="added-keys-section" style="padding-top: 20px; border-top: 1px solid var(--border-color);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+                      <div>
+                        <h4 style="margin: 0; font-size: 13.5px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px;">
+                          <span>🔑</span>
+                          <span>Added API Keys & Connections</span>
+                        </h4>
+                        <div style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">
+                          Check your added keys, customize names to recognize them better, and verify live connectivity.
+                        </div>
+                      </div>
+                      <span id="added-keys-count-badge" style="font-size: 11px; background: rgba(255,255,255,0.06); padding: 3px 10px; border-radius: 9999px; border: 1px solid var(--border-color); color: var(--text-muted);">0 Keys Configured</span>
+                    </div>
+
+                    <div id="added-keys-container" style="display: flex; flex-direction: column; gap: 10px;">
+                      <!-- Populated dynamically via JS -->
+                    </div>
                   </div>
 
                 </div>

@@ -60,6 +60,12 @@ contextBridge.exposeInMainWorld('api', {
   listCustomTemplates: () => ipcRenderer.invoke('worker:listCustomTemplates'),
   saveCustomTemplate: (tpl) => ipcRenderer.invoke('worker:saveCustomTemplate', tpl),
   deleteCustomTemplate: (tplId) => ipcRenderer.invoke('worker:deleteCustomTemplate', tplId),
+
+  // Media Downloader APIs
+  fetchMediaInfo: (url) => ipcRenderer.invoke('mediaDownloader:fetchInfo', url),
+  downloadMediaFromUrl: (options) => ipcRenderer.invoke('mediaDownloader:startDownload', options),
+  getMediaDownloadStatus: () => ipcRenderer.invoke('mediaDownloader:getStatus'),
+  cancelMediaDownload: () => ipcRenderer.invoke('mediaDownloader:cancel'),
   // Offline Licensing APIs
   getLicenseStatus: () => ipcRenderer.invoke('license:getStatus'),
   importLicense: (content) => ipcRenderer.invoke('license:import', content),
@@ -79,7 +85,8 @@ contextBridge.exposeInMainWorld('api', {
   getAiConfig: () => ipcRenderer.invoke('ai:getConfig'),
   setAiMode: (mode) => ipcRenderer.invoke('ai:setActiveMode', mode),
   setAiProvider: (provider) => ipcRenderer.invoke('ai:setActiveProvider', provider),
-  saveByokKey: (provider, apiKey, selectedModel) => ipcRenderer.invoke('ai:saveByokKey', { provider, apiKey, selectedModel }),
+  saveByokKey: (provider, apiKey, selectedModel, keyName) => ipcRenderer.invoke('ai:saveByokKey', { provider, apiKey, selectedModel, keyName }),
+  renameAiKey: (provider, name) => ipcRenderer.invoke('ai:renameKey', { provider, name }),
   removeByokKey: (provider) => ipcRenderer.invoke('ai:removeByokKey', { provider }),
   setAiModel: (provider, model) => ipcRenderer.invoke('ai:setSelectedModel', { provider, model }),
   refreshAiModels: (provider) => ipcRenderer.invoke('ai:refreshModels', { provider }),

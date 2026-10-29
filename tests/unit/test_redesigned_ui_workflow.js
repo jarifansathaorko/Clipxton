@@ -28,6 +28,8 @@ test('2. Generator Deck: Clip Length, Format, and Aspect Ratio Controls', () => 
   assert(html.includes('id="deck-clip-count"'), 'Missing clip count input');
   assert(html.includes('id="deck-min-dur"'), 'Missing deck-min-dur for contract checks');
   assert(html.includes('id="deck-max-dur"'), 'Missing deck-max-dur for contract checks');
+  assert(html.includes('id="deck-clip-moment-input"'), 'Missing deck-clip-moment-input for custom requirement');
+  assert(html.includes('For example: When Sam talks about GPT-5.'), 'Missing Find clip moment placeholder');
   assert(js.includes('deckState.selectedAspectRatio = e.target.value'), 'renderer.js must bind aspect ratio select');
 });
 

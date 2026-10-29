@@ -581,7 +581,7 @@ function getSettingsFormData() {
     aspect_ratio: state.defaultAspectRatio || (state.currentProject?.settings?.aspect_ratio || '9:16'),
     whisper_model: whisperModelEl ? whisperModelEl.value : 'base',
     default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
-    api_provider: apiProviderEl ? apiProviderEl.value : 'openai',
+    api_provider: apiProviderEl ? apiProviderEl.value : ((cachedAiConfig && cachedAiConfig.activeProvider) || 'openai'),
     api_key: apiKeyEl ? apiKeyEl.value.trim() : '',
     subtitle_preset: subtitlePresetEl ? subtitlePresetEl.value : 'tiktok_pop',
     subtitle_size: subtitleSizeEl ? subtitleSizeEl.value : '28',
@@ -724,7 +724,7 @@ async function saveAllPreferences() {
     whisper_model: whisperModelEl ? whisperModelEl.value : 'base',
     default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
 
-    api_provider: apiProviderEl ? apiProviderEl.value : 'openai',
+    api_provider: apiProviderEl ? apiProviderEl.value : ((cachedAiConfig && cachedAiConfig.activeProvider) || 'openai'),
     api_key: apiKeyEl ? apiKeyEl.value.trim() : '',
 
     ffmpeg_dir: cleanFf,
@@ -1010,8 +1010,11 @@ async function initAiProvidersUi() {
   const modePill = document.getElementById('active-ai-mode-pill');
   const providerSelect = document.getElementById('api-provider-select');
   const apiKeyInput = document.getElementById('api-key-input');
+  const apiKeyNameInput = document.getElementById('api-key-name-input');
   const keyStatusBadge = document.getElementById('byok-key-status-badge');
   const modelSelect = document.getElementById('byok-model-select');
+  const addedKeysContainer = document.getElementById('added-keys-container');
+  const addedKeysCountBadge = document.getElementById('added-keys-count-badge');
   const btnToggleKey = document.getElementById('btn-toggle-key-visibility');
   const btnSaveKey = document.getElementById('btn-save-api-key');
   const btnRemoveKey = document.getElementById('btn-remove-api-key');
@@ -1022,6 +1025,26 @@ async function initAiProvidersUi() {
   const cloudAiBadge = document.getElementById('cloud-ai-badge');
   const cloudAiEntitlement = document.getElementById('cloud-ai-entitlement-text');
   const cloudAiTestFeedback = document.getElementById('cloud-ai-test-feedback');
+
+  const MODEL_CATALOG_META = {
+    gemini: [
+      { id: 'gemini-3.8-flash', label: '3.8 Flash', desc: 'All-around help' },
+      { id: 'gemini-3.5-flash-lite', label: '3.5 Flash-Lite', desc: 'Fastest answers' },
+      { id: 'gemini-3.1-pro-preview', label: '3.1 Pro', desc: 'Advanced reasoning' },
+      { id: 'gemini-4-argon', label: '4 Argon', desc: 'Complex tasks' }
+    ],
+    openai: [
+      { id: 'gpt-6-luna', label: '6 Luna', desc: 'Default recommended' },
+      { id: 'gpt-5.6-terra', label: '5.6 Terra', desc: 'High efficiency' },
+      { id: 'gpt-5.6-luna', label: '5.6 Luna', desc: 'Fast response' }
+    ],
+    claude: [
+      { id: 'claude-sonnet-5.5', label: 'Sonnet 5.5', desc: 'Most efficient for simpler tasks' },
+      { id: 'claude-haiku-5.5', label: 'Haiku 5.5', desc: 'Fastest for quick answers' },
+      { id: 'claude-sonnet-5', label: 'Sonnet 5', desc: 'Advanced reasoning' },
+      { id: 'claude-sonnet-4.6', label: 'Sonnet 4.6', desc: 'Balanced performance' }
+    ]
+  };
 
   function renderMode(mode) {
     modeCards.forEach(card => {
@@ -1054,45 +1077,6 @@ async function initAiProvidersUi() {
     }
   }
 
-  function renderProvider(provider) {
-    const pConf = cachedAiConfig.providers?.[provider] || { hasKey: false, maskedKey: '', selectedModel: '', availableModels: [] };
-
-    if (keyStatusBadge) {
-      if (pConf.hasKey) {
-        keyStatusBadge.textContent = `Encrypted Key Stored (${pConf.maskedKey})`;
-        keyStatusBadge.style.color = '#4ade80';
-      } else {
-        keyStatusBadge.textContent = 'No key saved';
-        keyStatusBadge.style.color = 'var(--text-dim)';
-      }
-    }
-
-    if (apiKeyInput) {
-      apiKeyInput.value = '';
-      apiKeyInput.placeholder = pConf.hasKey ? `Key saved: ${pConf.maskedKey}` : `Enter ${provider.toUpperCase()} API key...`;
-    }
-
-    if (btnRemoveKey) {
-      btnRemoveKey.style.display = pConf.hasKey ? 'inline-block' : 'none';
-    }
-
-    if (modelSelect) {
-      modelSelect.innerHTML = '';
-      const models = pConf.availableModels || [];
-      models.forEach(m => {
-        const opt = document.createElement('option');
-        opt.value = m;
-        opt.textContent = m;
-        if (m === pConf.selectedModel) opt.selected = true;
-        modelSelect.appendChild(opt);
-      });
-    }
-
-    if (byokTestResult) {
-      byokTestResult.textContent = '';
-    }
-  }
-
   // Render initial state
   renderMode(cachedAiConfig.activeMode || 'byok');
 
@@ -1112,10 +1096,14 @@ async function initAiProvidersUi() {
     }
   }
 
-  const activeProv = cachedAiConfig.activeProvider || 'openai';
-  if (providerSelect) {
-    providerSelect.value = activeProv;
-    renderProvider(activeProv);
+  const activeProvInitial = cachedAiConfig.activeProvider || 'openai';
+  let activeProv = activeProvInitial;
+  // If active provider doesn't have a key but another does, prefer the one with a key
+  if (cachedAiConfig.providers) {
+    if (!cachedAiConfig.providers[activeProv]?.hasKey) {
+      const configuredProv = Object.keys(cachedAiConfig.providers).find(p => cachedAiConfig.providers[p]?.hasKey);
+      if (configuredProv) activeProv = configuredProv;
+    }
   }
 
   // -----------------------------------------------------------
@@ -1126,7 +1114,7 @@ async function initAiProvidersUi() {
     const key = rawKey.trim();
     if (key.startsWith('sk-ant-')) return 'claude';
     if (key.startsWith('sk-')) return 'openai';
-    if (key.startsWith('AIzaSy')) return 'gemini';
+    if (key.startsWith('AIzaSy') || key.startsWith('AIza') || key.startsWith('AQ.')) return 'gemini';
     return null;
   }
 
@@ -1138,27 +1126,267 @@ async function initAiProvidersUi() {
 
   const providerAutoTag = document.getElementById('provider-auto-detect-tag');
 
+  function renderProvider(provider) {
+    const pConf = cachedAiConfig.providers?.[provider] || { hasKey: false, keyName: '', maskedKey: '', selectedModel: '', availableModels: [] };
+
+    if (keyStatusBadge) {
+      if (pConf.hasKey) {
+        keyStatusBadge.textContent = `Encrypted Key Stored (${pConf.maskedKey})`;
+        keyStatusBadge.style.color = '#4ade80';
+      } else {
+        keyStatusBadge.textContent = 'No key configured';
+        keyStatusBadge.style.color = 'var(--text-dim)';
+      }
+    }
+
+    if (providerAutoTag) {
+      if (pConf.hasKey) {
+        providerAutoTag.innerHTML = `<span style="color: #4ade80; font-weight: 600;">✨ Provider: ${provNames[provider] || provider.toUpperCase()}</span>`;
+      } else {
+        providerAutoTag.textContent = '⚡ Auto-detected when pasting key';
+        providerAutoTag.style.color = '#a855f7';
+      }
+    }
+
+    if (apiKeyNameInput) {
+      apiKeyNameInput.value = '';
+      apiKeyNameInput.placeholder = pConf.hasKey ? (pConf.keyName || `${provNames[provider]} Key`) : `e.g. My Personal ${provNames[provider]} Key...`;
+    }
+
+    if (apiKeyInput) {
+      apiKeyInput.value = '';
+      apiKeyInput.placeholder = pConf.hasKey ? `Key saved: ${pConf.maskedKey}` : 'Paste ANY API key (OpenAI, Gemini, or Claude)...';
+    }
+
+    if (btnRemoveKey) {
+      btnRemoveKey.style.display = pConf.hasKey ? 'inline-block' : 'none';
+      if (pConf.hasKey) {
+        btnRemoveKey.title = `Clear saved key for ${provNames[provider] || provider.toUpperCase()}`;
+      }
+    }
+
+    if (modelSelect) {
+      modelSelect.innerHTML = '';
+      const catalog = MODEL_CATALOG_META[provider] || [];
+      let matched = false;
+      catalog.forEach(item => {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = `${item.label} • ${item.desc}`;
+        if (item.id === pConf.selectedModel) {
+          opt.selected = true;
+          matched = true;
+        }
+        modelSelect.appendChild(opt);
+      });
+      if (!matched && catalog.length > 0) {
+        modelSelect.value = catalog[0].id;
+        pConf.selectedModel = catalog[0].id;
+        window.api.setAiModel(provider, catalog[0].id).catch(() => {});
+      }
+    }
+
+    if (byokTestResult) {
+      byokTestResult.textContent = '';
+    }
+  }
+
+  // -----------------------------------------------------------
+  // Dedicated Section: Added API Keys & Managed Connections
+  // -----------------------------------------------------------
+  function renderAddedKeysList() {
+    if (!addedKeysContainer) return;
+    addedKeysContainer.innerHTML = '';
+
+    const providers = cachedAiConfig.providers || {};
+    const configuredList = Object.entries(providers).filter(([_, c]) => !!c.hasKey);
+
+    if (addedKeysCountBadge) {
+      addedKeysCountBadge.textContent = `${configuredList.length} ${configuredList.length === 1 ? 'Key' : 'Keys'} Configured`;
+      addedKeysCountBadge.style.color = configuredList.length > 0 ? '#4ade80' : 'var(--text-muted)';
+      addedKeysCountBadge.style.borderColor = configuredList.length > 0 ? 'rgba(74, 222, 128, 0.3)' : 'var(--border-color)';
+    }
+
+    if (configuredList.length === 0) {
+      addedKeysContainer.innerHTML = `
+        <div style="text-align: center; padding: 22px 16px; color: var(--text-dim); background: rgba(255,255,255,0.015); border-radius: 8px; border: 1px dashed var(--border-color); font-size: 12px; line-height: 1.5;">
+          <span>🔒 No API keys added yet. Paste your API key in the field above and click <strong>Save Key</strong> to register and name your connection.</span>
+        </div>
+      `;
+      return;
+    }
+
+    configuredList.forEach(([p, conf]) => {
+      const isCurrentActive = (activeProv === p);
+      const card = document.createElement('div');
+      card.className = 'added-key-card';
+      card.style.cssText = `
+        background: ${isCurrentActive ? 'rgba(168, 85, 247, 0.08)' : 'rgba(255, 255, 255, 0.025)'};
+        border: 1px solid ${isCurrentActive ? 'rgba(168, 85, 247, 0.35)' : 'var(--border-color)'};
+        border-radius: 9px;
+        padding: 12px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        transition: all 0.2s ease;
+      `;
+
+      const pThemes = {
+        gemini: { icon: '✨', badgeBg: 'rgba(168, 85, 247, 0.15)', badgeColor: '#c084fc', border: 'rgba(168, 85, 247, 0.35)' },
+        openai: { icon: '🟢', badgeBg: 'rgba(34, 197, 94, 0.15)', badgeColor: '#4ade80', border: 'rgba(34, 197, 94, 0.35)' },
+        claude: { icon: '🟠', badgeBg: 'rgba(249, 115, 22, 0.15)', badgeColor: '#fb923c', border: 'rgba(249, 115, 22, 0.35)' }
+      };
+      const theme = pThemes[p] || { icon: '🔑', badgeBg: 'rgba(255,255,255,0.1)', badgeColor: '#fff', border: 'var(--border-color)' };
+      const keyName = conf.keyName || `${provNames[p] || p.toUpperCase()} Key`;
+
+      // Find model label
+      const modelMeta = (MODEL_CATALOG_META[p] || []).find(m => m.id === conf.selectedModel);
+      const displayModel = modelMeta ? modelMeta.label : (conf.selectedModel || 'Default');
+
+      card.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 12px; flex: 1; min-width: 250px;">
+          <div style="font-size: 20px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; background: ${theme.badgeBg}; border: 1px solid ${theme.border}; border-radius: 8px; flex-shrink: 0;">
+            ${theme.icon}
+          </div>
+          <div style="flex: 1;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span class="key-name-text" style="font-weight: 700; font-size: 13.5px; color: #fff;">${keyName}</span>
+              <button type="button" class="btn-rename-key" data-provider="${p}" title="Rename key to recognize better" style="background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); cursor: pointer; color: var(--text-dim); padding: 2px 6px; font-size: 11px; border-radius: 4px;">✏️ Rename</button>
+              ${isCurrentActive ? '<span style="font-size: 10px; font-weight: 700; background: rgba(168, 85, 247, 0.25); color: #e9d5ff; padding: 2px 8px; border-radius: 9999px; border: 1px solid rgba(168, 85, 247, 0.4);">★ In Use</span>' : ''}
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 11px; color: var(--text-dim); flex-wrap: wrap;">
+              <span style="color: ${theme.badgeColor}; font-weight: 600;">${provNames[p] || p.toUpperCase()}</span>
+              <span>•</span>
+              <code style="background: rgba(255,255,255,0.06); padding: 1px 6px; border-radius: 4px; color: #cbd5e1; font-family: monospace;">${conf.maskedKey || '••••'}</code>
+              <span>•</span>
+              <span style="color: #4ade80;">🔒 DPAPI Encrypted</span>
+              <span>•</span>
+              <span style="color: var(--text-muted);">Model: <strong style="color: #fff;">${displayModel}</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="inline-test-status" data-provider="${p}" style="font-size: 11.5px; color: var(--text-dim);"></span>
+          <button type="button" class="btn btn-sm btn-outline btn-test-connection-card" data-provider="${p}" style="padding: 6px 14px; font-size: 11px; font-weight: 600;">
+            ⚡ Test
+          </button>
+          ${!isCurrentActive ? `<button type="button" class="btn btn-sm btn-outline btn-activate-key-card" data-provider="${p}" style="padding: 6px 12px; font-size: 11px;" title="Switch active provider">Switch</button>` : ''}
+          <button type="button" class="btn btn-sm btn-outline btn-delete-key-card" data-provider="${p}" style="padding: 6px 10px; font-size: 11px; color: #ef4444; border-color: rgba(239,68,68,0.35);" title="Delete key">
+            ✕
+          </button>
+        </div>
+      `;
+
+      addedKeysContainer.appendChild(card);
+    });
+
+    // Wire rename buttons
+    addedKeysContainer.querySelectorAll('.btn-rename-key').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        const prov = e.currentTarget.getAttribute('data-provider');
+        const currentName = providers[prov]?.keyName || provNames[prov];
+        const newName = prompt(`Enter a custom name for your ${provNames[prov] || prov} API key:`, currentName);
+        if (newName !== null && newName.trim()) {
+          try {
+            await window.api.renameAiKey(prov, newName.trim());
+            cachedAiConfig = await window.api.getAiConfig();
+            renderProvider(activeProv);
+            renderAddedKeysList();
+            showToast(`Key renamed to: "${newName.trim()}"`, 'success');
+          } catch (err) {
+            showToast(`Failed to rename key: ${err.message}`, 'error');
+          }
+        }
+      });
+    });
+
+    // Wire test connection buttons on cards
+    addedKeysContainer.querySelectorAll('.btn-test-connection-card').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        const prov = e.currentTarget.getAttribute('data-provider');
+        const statusSpan = addedKeysContainer.querySelector(`.inline-test-status[data-provider="${prov}"]`);
+        try {
+          btn.disabled = true;
+          if (statusSpan) {
+            statusSpan.textContent = 'Testing...';
+            statusSpan.style.color = 'var(--text-dim)';
+          }
+          const pConf = providers[prov];
+          const res = await window.api.testAiConnection(prov, null, pConf?.selectedModel);
+          if (statusSpan) {
+            statusSpan.innerHTML = `<span style="color: #4ade80; font-weight: 600;">✓ ${res.latencyMs}ms (${res.model})</span>`;
+          }
+          showToast(`✓ ${provNames[prov] || prov} connected (${res.latencyMs}ms)!`, 'success');
+        } catch (err) {
+          if (statusSpan) {
+            statusSpan.innerHTML = `<span style="color: #ef4444;" title="${err.message}">✕ Error</span>`;
+          }
+          showToast(`Test failed: ${err.message}`, 'error', 5000);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    // Wire activate / switch buttons
+    addedKeysContainer.querySelectorAll('.btn-activate-key-card').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        const prov = e.currentTarget.getAttribute('data-provider');
+        try {
+          activeProv = prov;
+          await window.api.setAiProvider(prov);
+          cachedAiConfig.activeProvider = prov;
+          renderProvider(prov);
+          renderAddedKeysList();
+          showToast(`Switched active AI provider to ${provNames[prov]}`, 'info');
+        } catch (err) {
+          showToast(`Failed to switch provider: ${err.message}`, 'error');
+        }
+      });
+    });
+
+    // Wire delete buttons
+    addedKeysContainer.querySelectorAll('.btn-delete-key-card').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        const prov = e.currentTarget.getAttribute('data-provider');
+        if (confirm(`Are you sure you want to remove your saved key for ${provNames[prov] || prov.toUpperCase()}?`)) {
+          try {
+            await window.api.removeByokKey(prov);
+            cachedAiConfig = await window.api.getAiConfig();
+            renderProvider(activeProv);
+            renderAddedKeysList();
+            showToast(`Removed saved key for ${provNames[prov] || prov.toUpperCase()}.`, 'info');
+          } catch (err) {
+            showToast(`Failed to remove key: ${err.message}`, 'error');
+          }
+        }
+      });
+    });
+  }
+
+  // Render initial active provider and added keys
+  renderProvider(activeProv);
+  renderAddedKeysList();
+
   async function handleKeyInputChange() {
     if (!apiKeyInput) return;
     const val = apiKeyInput.value.trim();
     const detected = detectProviderFromKey(val);
 
     if (detected) {
+      activeProv = detected;
       if (providerAutoTag) {
         providerAutoTag.innerHTML = `<span style="color: #4ade80; font-weight: 600;">✨ Auto-detected: ${provNames[detected]}</span>`;
       }
-      if (providerSelect && providerSelect.value !== detected) {
-        providerSelect.value = detected;
-        await window.api.setAiProvider(detected);
-        cachedAiConfig.activeProvider = detected;
-        renderProvider(detected);
-        apiKeyInput.value = val;
-      }
-    } else {
-      if (providerAutoTag) {
-        providerAutoTag.textContent = '⚡ Auto-detected when pasting key';
-        providerAutoTag.style.color = '#a855f7';
-      }
+      await window.api.setAiProvider(detected);
+      cachedAiConfig.activeProvider = detected;
+      renderProvider(detected);
+      apiKeyInput.value = val;
+    } else if (!val) {
+      renderProvider(activeProv);
     }
   }
 
@@ -1182,25 +1410,11 @@ async function initAiProvidersUi() {
     });
   });
 
-  // Provider change listener
-  if (providerSelect) {
-    providerSelect.addEventListener('change', async (e) => {
-      const prov = e.target.value;
-      try {
-        await window.api.setAiProvider(prov);
-        cachedAiConfig.activeProvider = prov;
-        renderProvider(prov);
-      } catch (err) {
-        showToast(`Failed to switch provider: ${err.message}`, 'error');
-      }
-    });
-  }
-
   // Model change listener
   if (modelSelect) {
     modelSelect.addEventListener('change', async (e) => {
       const model = e.target.value;
-      const prov = providerSelect ? providerSelect.value : 'openai';
+      const prov = activeProv || cachedAiConfig.activeProvider || 'openai';
       try {
         await window.api.setAiModel(prov, model);
         if (cachedAiConfig.providers[prov]) {
@@ -1222,8 +1436,9 @@ async function initAiProvidersUi() {
   if (btnSaveKey && apiKeyInput) {
     btnSaveKey.addEventListener('click', async () => {
       const key = apiKeyInput.value.trim();
+      const customName = apiKeyNameInput ? apiKeyNameInput.value.trim() : '';
       const detected = detectProviderFromKey(key);
-      const prov = detected || (providerSelect ? providerSelect.value : 'openai');
+      const prov = detected || activeProv || cachedAiConfig.activeProvider || 'gemini';
       const model = modelSelect ? modelSelect.value : null;
 
       if (!key) {
@@ -1235,13 +1450,14 @@ async function initAiProvidersUi() {
         btnSaveKey.disabled = true;
         btnSaveKey.textContent = 'Encrypting...';
 
-        // Auto-switch provider if key matched
-        if (detected && providerSelect) {
-          providerSelect.value = detected;
-          await window.api.setAiProvider(detected);
-        }
+        activeProv = prov;
+        await window.api.setAiProvider(prov);
 
-        await window.api.saveByokKey(prov, key, model);
+        await window.api.saveByokKey(prov, key, model, customName);
+
+        if (apiKeyNameInput) {
+          apiKeyNameInput.value = '';
+        }
 
         // Automatically fetch and discover available models under this specific key
         if (btnRefreshModels) {
@@ -1254,9 +1470,10 @@ async function initAiProvidersUi() {
 
         cachedAiConfig = await window.api.getAiConfig();
         renderProvider(prov);
+        renderAddedKeysList();
 
         const provDisplayName = provNames[prov] || prov.toUpperCase();
-        showToast(`✨ ${provDisplayName} key encrypted & models loaded successfully!`, 'success');
+        showToast(`✨ ${customName ? `"${customName}"` : provDisplayName} key encrypted & saved successfully!`, 'success');
 
         // Automatically verify connection
         if (btnTestByok) {
@@ -1274,12 +1491,13 @@ async function initAiProvidersUi() {
   // Remove key
   if (btnRemoveKey) {
     btnRemoveKey.addEventListener('click', async () => {
-      const prov = providerSelect ? providerSelect.value : 'openai';
+      const prov = activeProv || cachedAiConfig.activeProvider || 'openai';
       try {
         await window.api.removeByokKey(prov);
         cachedAiConfig = await window.api.getAiConfig();
         renderProvider(prov);
-        showToast(`Removed saved key for ${prov.toUpperCase()}.`, 'info');
+        renderAddedKeysList();
+        showToast(`Removed saved key for ${provNames[prov] || prov.toUpperCase()}.`, 'info');
       } catch (err) {
         showToast(`Failed to remove key: ${err.message}`, 'error');
       }
@@ -1289,14 +1507,15 @@ async function initAiProvidersUi() {
   // Refresh models
   if (btnRefreshModels) {
     btnRefreshModels.addEventListener('click', async () => {
-      const prov = providerSelect ? providerSelect.value : 'openai';
+      const prov = activeProv || cachedAiConfig.activeProvider || 'openai';
       try {
         btnRefreshModels.disabled = true;
         btnRefreshModels.textContent = 'Fetching...';
         const models = await window.api.refreshAiModels(prov);
         cachedAiConfig = await window.api.getAiConfig();
         renderProvider(prov);
-        showToast(`Fetched ${models.length} active models for ${prov.toUpperCase()}!`, 'success');
+        renderAddedKeysList();
+        showToast(`Fetched ${models.length} active models for ${provNames[prov] || prov.toUpperCase()}!`, 'success');
       } catch (err) {
         showToast(`Failed to refresh models: ${err.message}`, 'error');
       } finally {
@@ -1309,7 +1528,7 @@ async function initAiProvidersUi() {
   // Test BYOK connection
   if (btnTestByok) {
     btnTestByok.addEventListener('click', async () => {
-      const prov = providerSelect ? providerSelect.value : 'openai';
+      const prov = activeProv || cachedAiConfig.activeProvider || 'openai';
       const keyInputVal = apiKeyInput ? apiKeyInput.value.trim() : '';
       const model = modelSelect ? modelSelect.value : null;
 
@@ -1325,7 +1544,7 @@ async function initAiProvidersUi() {
           byokTestResult.textContent = `✓ Connected! Latency: ${res.latencyMs}ms (${res.model})`;
           byokTestResult.style.color = '#4ade80';
         }
-        showToast(`Successfully connected to ${prov.toUpperCase()} (${res.latencyMs}ms)!`, 'success');
+        showToast(`Successfully connected to ${provNames[prov] || prov.toUpperCase()} (${res.latencyMs}ms)!`, 'success');
       } catch (err) {
         if (byokTestResult) {
           byokTestResult.textContent = `✕ ${err.message}`;
@@ -1626,10 +1845,14 @@ function setupEventListeners() {
   }
 
   mediaDropzone.addEventListener('click', (e) => {
-    if (!e.target.closest('#btn-browse-video')) {
-      handleSelectVideo();
+    if (e.target.closest('#btn-browse-video') || e.target.closest('#media-url-downloader')) {
+      return;
     }
+    handleSelectVideo();
   });
+
+  // Media URL Downloader initialization
+  setupMediaUrlDownloader();
 
   mediaDropzone.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -1877,6 +2100,7 @@ function setupEventListeners() {
 
   // Live listener for Custom Style Focus, Genre selector, and Deck Criteria
   const customGenreInputEl = document.getElementById('custom-genre-input');
+  const clipMomentInputEl = document.getElementById('deck-clip-moment-input');
   const genreSelectEl = document.getElementById('genre-select');
   const deckClipCountEl = document.getElementById('deck-clip-count');
   const deckMinDurEl = document.getElementById('deck-min-dur');
@@ -1885,8 +2109,12 @@ function setupEventListeners() {
   let promptLiveUpdateTimer = null;
   const handleDeckCriteriaChange = function() { return handleLiveCriteriaUpdate(); };
   function handleLiveCriteriaUpdate() {
+    const momentVal = (clipMomentInputEl ? clipMomentInputEl.value : (customGenreInputEl ? customGenreInputEl.value : '')).trim();
+    if (customGenreInputEl && clipMomentInputEl && customGenreInputEl.value !== clipMomentInputEl.value) {
+      customGenreInputEl.value = clipMomentInputEl.value;
+    }
     if (state.currentProject && state.currentProject.settings) {
-      if (customGenreInputEl) state.currentProject.settings.custom_style = customGenreInputEl.value.trim();
+      state.currentProject.settings.custom_style = momentVal;
       if (genreSelectEl) state.currentProject.settings.genre = genreSelectEl.value;
       if (deckClipCountEl) state.currentProject.settings.clip_count = parseInt(deckClipCountEl.value, 10) || 1;
       if (deckMinDurEl) state.currentProject.settings.min_duration_sec = parseInt(deckMinDurEl.value, 10) || 15;
@@ -1900,6 +2128,8 @@ function setupEventListeners() {
 
   customGenreInputEl?.addEventListener('input', handleLiveCriteriaUpdate);
   customGenreInputEl?.addEventListener('change', handleLiveCriteriaUpdate);
+  clipMomentInputEl?.addEventListener('input', handleLiveCriteriaUpdate);
+  clipMomentInputEl?.addEventListener('change', handleLiveCriteriaUpdate);
   genreSelectEl?.addEventListener('change', handleLiveCriteriaUpdate);
   deckClipCountEl?.addEventListener('input', handleLiveCriteriaUpdate);
   deckMinDurEl?.addEventListener('input', handleLiveCriteriaUpdate);
@@ -2376,6 +2606,243 @@ function resetToNewProject() {
   switchView('view-home');
   updateBottomBar({ title: 'Ready', detail: 'Choose a video file to create a project' });
   showToast('Ready for new project. Choose a video to begin.', 'info');
+}
+
+// ==================== MEDIA URL DOWNLOADER ====================
+let mediaDownloadPollInterval = null;
+
+function setupMediaUrlDownloader() {
+  const inputUrl = document.getElementById('input-media-url');
+  const btnClear = document.getElementById('btn-clear-media-url');
+  const selectRes = document.getElementById('select-media-res');
+  const btnDownload = document.getElementById('btn-download-media-url');
+  const progressCard = document.getElementById('media-download-progress-card');
+  const btnCancel = document.getElementById('btn-cancel-media-download');
+
+  if (!inputUrl || !btnDownload) return;
+
+  // Toggle clear button on input
+  inputUrl.addEventListener('input', () => {
+    const val = inputUrl.value.trim();
+    if (btnClear) {
+      btnClear.style.display = val ? 'flex' : 'none';
+    }
+  });
+
+  // Clear button click
+  if (btnClear) {
+    btnClear.addEventListener('click', (e) => {
+      e.stopPropagation();
+      inputUrl.value = '';
+      btnClear.style.display = 'none';
+      inputUrl.focus();
+    });
+  }
+
+  // Enter key in input triggers download
+  inputUrl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      handleStartMediaUrlDownload();
+    }
+  });
+
+  // Download button click
+  btnDownload.addEventListener('click', (e) => {
+    e.stopPropagation();
+    handleStartMediaUrlDownload();
+  });
+
+  // Cancel download click
+  if (btnCancel) {
+    btnCancel.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        if (window.api && typeof window.api.cancelMediaDownload === 'function') {
+          showToast('Cancelling download...', 'info');
+          await window.api.cancelMediaDownload();
+        }
+      } catch (err) {
+        log('error', `Cancel download error: ${err.message}`);
+      }
+    });
+  }
+}
+
+async function handleStartMediaUrlDownload() {
+  const inputUrl = document.getElementById('input-media-url');
+  const btnClear = document.getElementById('btn-clear-media-url');
+  const selectRes = document.getElementById('select-media-res');
+  const btnDownload = document.getElementById('btn-download-media-url');
+  const progressCard = document.getElementById('media-download-progress-card');
+  const titleEl = document.getElementById('download-video-title');
+  const statusSubEl = document.getElementById('download-status-sub');
+  const fillEl = document.getElementById('download-progress-bar-fill');
+  const labelEl = document.getElementById('download-progress-label');
+  const pctEl = document.getElementById('download-progress-pct');
+  const thumbImg = document.getElementById('download-thumb-img');
+  const thumbPl = document.getElementById('download-thumb-placeholder');
+
+  let rawUrl = (inputUrl?.value || '').trim();
+  if (!rawUrl) {
+    showToast('Please enter or paste a video link.', 'warning');
+    inputUrl?.focus();
+    return;
+  }
+
+  // Prepend https:// if user pasted domain without protocol
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(rawUrl)) {
+      rawUrl = 'https://' + rawUrl;
+      inputUrl.value = rawUrl;
+    } else {
+      showToast('Please enter a valid video URL (e.g. YouTube, TikTok, Vimeo, etc.).', 'warning');
+      inputUrl?.focus();
+      return;
+    }
+  }
+
+  const resolution = selectRes?.value || 'best';
+
+  // Set UI to downloading state
+  if (btnDownload) {
+    btnDownload.disabled = true;
+    btnDownload.classList.add('loading');
+  }
+  if (inputUrl) inputUrl.disabled = true;
+  if (selectRes) selectRes.disabled = true;
+
+  if (progressCard) progressCard.style.display = 'flex';
+  if (titleEl) titleEl.textContent = 'Connecting & fetching media details...';
+  if (statusSubEl) statusSubEl.innerHTML = '<span id="download-eta">Starting...</span> • <span id="download-speed">-- MB/s</span>';
+  if (fillEl) fillEl.style.width = '10%';
+  if (labelEl) labelEl.textContent = 'Preparing download pipeline...';
+  if (pctEl) pctEl.textContent = '10%';
+  if (thumbImg) {
+    thumbImg.style.display = 'none';
+    thumbImg.src = '';
+  }
+  if (thumbPl) thumbPl.style.display = 'block';
+
+  updateBottomBar({ title: 'Downloading Video', detail: rawUrl, status: 'busy' });
+  showToast('Starting media download...', 'info');
+
+  if (mediaDownloadPollInterval) {
+    clearInterval(mediaDownloadPollInterval);
+    mediaDownloadPollInterval = null;
+  }
+
+  const resetDownloaderUI = () => {
+    if (mediaDownloadPollInterval) {
+      clearInterval(mediaDownloadPollInterval);
+      mediaDownloadPollInterval = null;
+    }
+    if (btnDownload) {
+      btnDownload.disabled = false;
+      btnDownload.classList.remove('loading');
+    }
+    if (inputUrl) inputUrl.disabled = false;
+    if (selectRes) selectRes.disabled = false;
+    updateBottomBar({ title: 'Ready', detail: 'Import a video to get started' });
+  };
+
+  try {
+    const startRes = await window.api.downloadMediaFromUrl({
+      url: rawUrl,
+      resolution: resolution
+    });
+
+    if (!startRes || !startRes.success) {
+      throw new Error(startRes?.error || 'Failed to start download job.');
+    }
+
+    // Begin polling status
+    mediaDownloadPollInterval = setInterval(async () => {
+      try {
+        const st = await window.api.getMediaDownloadStatus();
+        if (!st) return;
+
+        // Update title and thumbnail
+        if (st.title && titleEl) {
+          titleEl.textContent = st.title;
+          titleEl.title = st.title;
+        }
+        if (st.thumbnail && thumbImg && thumbImg.src !== st.thumbnail) {
+          thumbImg.src = st.thumbnail;
+          thumbImg.onload = () => {
+            thumbImg.style.display = 'block';
+            if (thumbPl) thumbPl.style.display = 'none';
+          };
+        }
+
+        // Update progress bar & percentage
+        const progress = Math.max(10, Math.min(100, st.progress || 0));
+        if (fillEl) fillEl.style.width = `${progress}%`;
+        if (pctEl) pctEl.textContent = st.percent_str || `${progress.toFixed(0)}%`;
+
+        // Update footer label & speed/eta
+        if (st.status === 'downloading') {
+          if (labelEl) labelEl.textContent = `Downloading video... ${st.downloaded_str || ''}`;
+          if (statusSubEl) {
+            statusSubEl.innerHTML = `<span>ETA: ${st.eta_str || '--:--'}</span> • <span>${st.speed_str || '0 B/s'}</span> • <span>${st.downloaded_str || ''}</span>`;
+          }
+        } else if (st.status === 'processing') {
+          if (labelEl) labelEl.textContent = 'Processing and remuxing into standard MP4...';
+          if (statusSubEl) {
+            statusSubEl.innerHTML = `<span>Finalizing MP4 container...</span>`;
+          }
+        } else if (st.status === 'completed') {
+          clearInterval(mediaDownloadPollInterval);
+          mediaDownloadPollInterval = null;
+
+          if (fillEl) fillEl.style.width = '100%';
+          if (pctEl) pctEl.textContent = '100%';
+          if (labelEl) labelEl.textContent = 'Download completed successfully!';
+          showToast(`Downloaded: "${st.title || 'Video'}"`, 'success');
+
+          // Reset input fields
+          if (inputUrl) {
+            inputUrl.value = '';
+            inputUrl.disabled = false;
+          }
+          if (btnClear) btnClear.style.display = 'none';
+          if (btnDownload) {
+            btnDownload.disabled = false;
+            btnDownload.classList.remove('loading');
+          }
+          if (selectRes) selectRes.disabled = false;
+
+          // Fade out progress card after 1.5s
+          setTimeout(() => {
+            if (progressCard) progressCard.style.display = 'none';
+          }, 1500);
+
+          // Load video into Clipxton pipeline!
+          if (st.file_path) {
+            await loadVideoFile(st.file_path);
+          }
+        } else if (st.status === 'error') {
+          resetDownloaderUI();
+          if (progressCard) progressCard.style.display = 'none';
+          showToast(`Download failed: ${st.error || 'Unknown error'}`, 'error', 6000);
+          log('error', `Media download failed: ${st.error}`);
+        } else if (st.status === 'cancelled') {
+          resetDownloaderUI();
+          if (progressCard) progressCard.style.display = 'none';
+          showToast('Media download was cancelled.', 'info');
+        }
+      } catch (pollErr) {
+        console.warn('Media download poll error:', pollErr);
+      }
+    }, 600);
+
+  } catch (err) {
+    resetDownloaderUI();
+    if (progressCard) progressCard.style.display = 'none';
+    showToast(`Error initiating download: ${err.message}`, 'error');
+    log('error', `handleStartMediaUrlDownload error: ${err.message}`);
+  }
 }
 
 // ==================== MEDIA SELECTION & LOADING ====================
@@ -5044,6 +5511,14 @@ async function loadProjectById(id) {
       if (settingsSrt) settingsSrt.checked = isSrt;
 
       applySubtitlePresetStyle();
+
+      if (state.currentProject.settings.custom_style !== undefined) {
+        const momentVal = state.currentProject.settings.custom_style || '';
+        const momentEl = document.getElementById('deck-clip-moment-input');
+        const customGenreEl = document.getElementById('custom-genre-input');
+        if (momentEl) momentEl.value = momentVal;
+        if (customGenreEl) customGenreEl.value = momentVal;
+      }
     }
 
     updateBottomBar({ title: 'Project Loaded', detail: state.currentProject.name, status: 'online' });
@@ -8701,7 +9176,7 @@ function setupTemplateModal() {
 
 // ==================== AI GENERATION PIPELINE & LOADING SCREEN ====================
 
-function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targetCount) {
+function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targetCount, customFocus = '') {
   const segments = (transcriptData && transcriptData.segments) ? transcriptData.segments : [];
   if (!segments || segments.length === 0) return [];
 
@@ -8718,7 +9193,7 @@ function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targ
       end_ms: totalDurMs,
       duration_sec: Math.round(totalDurMs / 1000),
       title: 'Key Video Highlight',
-      rationale: 'Entire speech sequence with optimal context retention.',
+      rationale: (customFocus && customFocus.trim()) ? `Highlights key moment around "${customFocus.trim()}".` : 'Entire speech sequence with optimal context retention.',
       score: 0.95,
       status: 'accepted',
       crop_mode: (deckState.selectedAspectRatio === '16:9' ? 'fit' : 'crop')
@@ -8727,6 +9202,9 @@ function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targ
 
   // Pre-tokenize once O(N) to eliminate string re-allocation in the nested loop
   const keywords = ['secret', 'never', 'how', 'why', 'truth', 'crazy', 'money', 'stop', 'best', 'always'];
+  const focusWords = (customFocus && typeof customFocus === 'string')
+    ? customFocus.toLowerCase().split(/\W+/).filter(w => w.length > 2 && !['when', 'talks', 'about', 'with', 'that', 'this', 'from', 'into', 'some'].includes(w))
+    : [];
   const n = segments.length;
   const wordCounts = new Int32Array(n);
   const bonusScores = new Int32Array(n);
@@ -8740,6 +9218,9 @@ function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targ
     let b = 0;
     for (let ki = 0; ki < keywords.length; ki++) {
       if (lower.includes(keywords[ki])) b += 2;
+    }
+    for (let fi = 0; fi < focusWords.length; fi++) {
+      if (lower.includes(focusWords[fi])) b += 15;
     }
     if (txt.includes('?')) b += 3;
     if (txt.includes('!')) b += 2;
@@ -8828,6 +9309,11 @@ function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targ
     let hookTitle = words.length > 7 ? words.slice(0, 7).join(' ') + '...' : firstSent;
     if (!hookTitle) hookTitle = `Engaging Moment #${idx + 1}`;
 
+    const hasFocusMatch = focusWords.length > 0 && focusWords.some(fw => fullText.toLowerCase().includes(fw));
+    const clipRationale = hasFocusMatch
+      ? `Matches custom moment requirement ("${customFocus.trim()}") with high audience engagement.`
+      : `High speaker engagement (${c.density.toFixed(1)} words/sec) with strong opening hook.`;
+
     return {
       id: `clip_${idx + 1}`,
       original_start_ms: c.start_ms,
@@ -8836,7 +9322,7 @@ function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targ
       end_ms: c.end_ms,
       duration_sec: c.duration_sec,
       title: hookTitle,
-      rationale: `High speaker engagement (${c.density.toFixed(1)} words/sec) with strong opening hook.`,
+      rationale: clipRationale,
       score: c.score,
       status: 'accepted',
       export_status: 'idle',
@@ -8994,6 +9480,9 @@ async function handleGenerateAiClipsAction() {
       updateLoadingProgress(65, 2);
 
       const transcriptText = (state.currentTranscript.segments || []).map(s => `[${formatTime(s.start_ms / 1000)} -> ${formatTime(s.end_ms / 1000)}] ${s.text}`).join('\n');
+      const customMoment = document.getElementById('deck-clip-moment-input')?.value?.trim() || 
+                           document.getElementById('custom-genre-input')?.value?.trim() || 
+                           state.currentProject?.settings?.custom_style || '';
 
       try {
         const aiRes = await window.api.generateAiClips({
@@ -9003,7 +9492,9 @@ async function handleGenerateAiClipsAction() {
           min_duration_sec: minDur,
           max_duration_sec: maxDur,
           clip_count: clipCount,
-          genre: deckState.selectedGenre || 'general'
+          genre: deckState.selectedGenre || 'general',
+          custom_style: customMoment,
+          find_moment: customMoment
         });
 
         if (aiRes && aiRes.success && Array.isArray(aiRes.clips) && aiRes.clips.length > 0) {
@@ -9023,7 +9514,10 @@ async function handleGenerateAiClipsAction() {
     // Seamless zero-cost fallback if automated generation produced no clips
     if (!clips || clips.length === 0) {
       log('info', 'Generating candidate viral clips from speech segments...');
-      clips = generateLocalTranscriptClips(state.currentTranscript, minDur, maxDur, clipCount);
+      const customMoment = document.getElementById('deck-clip-moment-input')?.value?.trim() || 
+                           document.getElementById('custom-genre-input')?.value?.trim() || 
+                           state.currentProject?.settings?.custom_style || '';
+      clips = generateLocalTranscriptClips(state.currentTranscript, minDur, maxDur, clipCount, customMoment);
     }
 
     updateLoadingProgress(80, 3);

@@ -30,6 +30,8 @@ hiddenimports = [
     "video_processor",
     "project_manager",
     "tool_manager",
+    "media_downloader",
+    "yt_dlp",
     "pydantic",
     "pydantic_core",
     "requests",
@@ -46,7 +48,7 @@ hiddenimports = [
 ]
 
 # Collect dynamic data, binaries, and hidden imports for heavyweight AI packages
-for pkg in ["faster_whisper", "ctranslate2", "openvino", "openvino_genai", "openvino_tokenizers", "onnxruntime", "tokenizers"]:
+for pkg in ["faster_whisper", "ctranslate2", "openvino", "openvino_genai", "openvino_tokenizers", "onnxruntime", "tokenizers", "yt_dlp"]:
     try:
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
         datas.extend(pkg_datas)

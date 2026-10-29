@@ -333,3 +333,14 @@ test('9. ByokAdapters — Automatic provider detection from API key signature', 
   assert.strictEqual(detectProviderFromKey(''), null);
   assert.strictEqual(detectProviderFromKey(null), null);
 });
+
+test('10. ByokAdapters — buildClipPrompt includes custom moment requirement when provided', () => {
+  const basePrompt = buildClipPrompt('Transcript text', 5);
+  assert(basePrompt.includes('identify the top 5 most engaging'), 'Must request top 5 clips');
+  assert(!basePrompt.includes('CUSTOM CLIPS REQUIREMENT'), 'Should not include requirement block when empty');
+
+  const customMomentPrompt = buildClipPrompt('Transcript text', 3, 'When Sam talks about GPT-5');
+  assert(customMomentPrompt.includes('identify the top 3 most engaging'), 'Must request top 3 clips');
+  assert(customMomentPrompt.includes('CUSTOM CLIPS REQUIREMENT / EDITORIAL MOMENT FOCUS:'), 'Must include custom moment requirement header');
+  assert(customMomentPrompt.includes('When Sam talks about GPT-5'), 'Must include the custom moment query text');
+});
