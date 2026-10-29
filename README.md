@@ -247,4 +247,4 @@ cd ..\..
 - **SQLite:** Public Domain.
 
 ---
-*© 2026 Clipxton. All rights reserved.*
+*Clipxton is developed and maintained by **Hexton Systems** — Building software solutions for businesses. © 2026 Hexton Systems. All rights reserved.*

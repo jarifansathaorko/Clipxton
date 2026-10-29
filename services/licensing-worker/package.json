@@ -16,7 +16,7 @@
     "ed25519",
     "electron"
   ],
-  "author": "Clipxton Engineering",
+  "author": "Hexton Systems",
   "license": "UNLICENSED",
   "devDependencies": {
     "wrangler": "^3.80.0"
