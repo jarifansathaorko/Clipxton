@@ -1402,6 +1402,11 @@
                       <span>📱 9:16</span>
                     </div>
 
+                    <!-- Real-Time Hook Indicator Badge during Hook Preview Phase -->
+                    <div class="preview-hook-badge" id="preview-hook-badge" style="display: none;">
+                      <span>🎣 Hook Intro</span>
+                    </div>
+
                     <!-- Real-Time On-Screen Title / Hook Overlay (Draggable, Resizable & Editable) -->
                     <div class="onscreen-text-overlay-box" id="onscreen-text-overlay" style="left: 50%; top: 18%; transform: translate(-50%, -50%);" title="Click and drag anywhere to reposition title. Drag bottom-right corner to resize. Double-click or click pencil to edit text.">
                       <div class="onscreen-text-drag-badge" id="onscreen-text-drag-badge">
@@ -1520,6 +1525,7 @@
                 <div class="timeline-track-container" id="timeline-track">
                   <div class="timeline-progress-bar" id="timeline-progress"></div>
                   <div class="timeline-clip-highlight" id="timeline-clip-range"></div>
+                  <div class="timeline-hook-highlight" id="timeline-hook-range" style="display: none;" title="Hook moment"></div>
                   <div class="timeline-playhead" id="timeline-playhead"></div>
                 </div>
 
@@ -1586,14 +1592,15 @@
                     </button>
                   </div>
                   <div class="deck-apply-all-row" id="deck-apply-all-row">
-                    <div class="deck-apply-all-left">
-                      <span class="deck-apply-all-title">Apply to all clips</span>
-                      <span class="deck-apply-all-subtitle">Syncs styling, size & position globally</span>
-                    </div>
-                    <label class="deck-switch" title="When turned ON, edits to subtitles, on-screen text appearance, or logo will apply to all clips. When turned OFF, edits apply to the active clip only.">
-                      <input type="checkbox" id="toggle-apply-all-clips">
-                      <span class="deck-slider round"></span>
-                    </label>
+                    <button type="button" class="btn-deck-tool btn-deck-toggle" id="btn-toggle-apply-all" title="Toggle apply styling, size & position to all clips">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                      <span>Apply to all</span>
+                    </button>
+                    <button type="button" class="btn-deck-tool btn-deck-toggle active" id="btn-toggle-export-srt" title="Toggle exporting .srt subtitle file alongside the video">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                      <span>Export SRT</span>
+                    </button>
+                    <input type="checkbox" id="toggle-apply-all-clips" style="display: none;" tabindex="-1" aria-hidden="true">
                   </div>
                 </div>
 

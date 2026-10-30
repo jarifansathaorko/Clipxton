@@ -225,22 +225,29 @@ function buildClientEditPlan(arg1, arg2 = {}, arg3 = null, arg4 = null) {
   };
 }
 
-function mapSourceTimeToOutput(arg1, arg2) {
+function mapSourceTimeToOutput(arg1, arg2, arg3) {
   let plan = arg1;
   let sourceMs = arg2;
+  let preferredRole = arg3;
   if (typeof arg1 === 'number' && typeof arg2 === 'object') {
     sourceMs = arg1;
     plan = arg2;
+    preferredRole = arg3;
   }
   if (!plan || !Array.isArray(plan.segments)) return sourceMs;
-  const results = [];
+  const matches = [];
   for (const seg of plan.segments) {
     if (seg.sourceStartMs <= sourceMs && sourceMs <= seg.sourceEndMs) {
       const offset = sourceMs - seg.sourceStartMs;
-      results.push(seg.outputStartMs + offset);
+      matches.push({ role: seg.role, outMs: seg.outputStartMs + offset });
     }
   }
-  return results.length === 1 ? results[0] : (results.length > 1 ? results[0] : sourceMs);
+  if (matches.length === 0) return sourceMs;
+  if (preferredRole) {
+    const roleMatch = matches.find(m => preferredRole === 'hook' ? m.role === 'hook' : m.role !== 'hook');
+    if (roleMatch) return roleMatch.outMs;
+  }
+  return matches[0].outMs;
 }
 
 function mapOutputTimeToSource(arg1, arg2) {

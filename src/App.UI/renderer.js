@@ -188,7 +188,9 @@ let state = {
   selectedClips: new Set(),
   projectsList: [],
   preferredWhisperModel: '',
-  applyToAllClips: false
+  applyToAllClips: false,
+  exportSrt: true,
+  clipPlaybackPhase: 'context'
 };
 
 let subtitleDragState = {
@@ -1973,12 +1975,16 @@ function setupEventListeners() {
   if (btnStepBack) {
     btnStepBack.addEventListener('click', () => {
       videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - 1.0);
+      if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
+      handleVideoTimeUpdate();
     });
   }
   const btnStepFwd = document.getElementById('btn-step-fwd');
   if (btnStepFwd) {
     btnStepFwd.addEventListener('click', () => {
       videoPlayer.currentTime = Math.min(videoPlayer.duration || 0, videoPlayer.currentTime + 1.0);
+      if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
+      handleVideoTimeUpdate();
     });
   }
 
@@ -2006,11 +2012,15 @@ function setupEventListeners() {
       e.preventDefault();
       const step = e.shiftKey ? 5.0 : 1.0;
       videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - step);
+      if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
+      handleVideoTimeUpdate();
     } else if (e.code === 'ArrowRight') {
       e.preventDefault();
       const step = e.shiftKey ? 5.0 : 1.0;
       const maxT = Number.isFinite(videoPlayer.duration) ? videoPlayer.duration : 7200;
       videoPlayer.currentTime = Math.min(maxT, videoPlayer.currentTime + step);
+      if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
+      handleVideoTimeUpdate();
     } else if (e.code === 'KeyI') {
       e.preventDefault();
       setClipInPoint();
@@ -2087,6 +2097,7 @@ function setupEventListeners() {
     const clickX = e.clientX - rect.left;
     const pct = Math.max(0, Math.min(1, clickX / rect.width));
     videoPlayer.currentTime = pct * totalDuration;
+    if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
     handleVideoTimeUpdate();
   }
 
@@ -3956,6 +3967,9 @@ function renderClipsDeck() {
       <div class="clip-meta-row">
         <span class="clip-meta-pill">⏱ ${formatShortTime(clip.start_ms)} - ${formatShortTime(clip.end_ms)}</span>
         <span class="clip-meta-pill">Duration: ${durSec.toFixed(1)}s</span>
+        ${(clip.hook_start_ms !== undefined && clip.hook_end_ms !== undefined && clip.hook_end_ms > clip.hook_start_ms) ? `
+          <span class="clip-meta-pill" style="color: #c084fc; border-color: rgba(192, 132, 252, 0.35); background: rgba(192, 132, 252, 0.08);">🎣 Hook: ${formatShortTime(clip.hook_start_ms)} - ${formatShortTime(clip.hook_end_ms)}</span>
+        ` : ''}
       </div>
 
       <div class="clip-rationale-text">
@@ -4084,10 +4098,86 @@ function updateExportCounts() {
   }
 }
 
+function getClipHookInfo(clip) {
+  if (!clip) return null;
+  // If edit_plan has a valid hook segment
+  if (clip.edit_plan && clip.edit_plan.hookEnabled && Array.isArray(clip.edit_plan.segments)) {
+    const hookSeg = clip.edit_plan.segments.find(s => s.role === 'hook');
+    if (hookSeg && hookSeg.sourceEndMs > hookSeg.sourceStartMs) {
+      return {
+        hookStartMs: hookSeg.sourceStartMs,
+        hookEndMs: hookSeg.sourceEndMs,
+        contextStartMs: clip.start_ms,
+        contextEndMs: clip.end_ms
+      };
+    }
+  }
+  // Check hook_start_ms and hook_end_ms directly
+  if (clip.hook_start_ms !== undefined && clip.hook_start_ms !== null &&
+      clip.hook_end_ms !== undefined && clip.hook_end_ms !== null &&
+      clip.hook_end_ms > clip.hook_start_ms) {
+    return {
+      hookStartMs: clip.hook_start_ms,
+      hookEndMs: clip.hook_end_ms,
+      contextStartMs: clip.start_ms,
+      contextEndMs: clip.end_ms
+    };
+  }
+  return null;
+}
+
+function updateHookPreviewBadge() {
+  const badge = document.getElementById('preview-hook-badge');
+  const activeClip = getActiveClip();
+  const hookInfo = getClipHookInfo(activeClip);
+  if (!badge) return;
+  if (hookInfo && state.clipPlaybackPhase === 'hook') {
+    badge.style.display = 'block';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+function syncPlaybackPhaseAfterSeek() {
+  const activeClip = getActiveClip();
+  const hookInfo = getClipHookInfo(activeClip);
+  if (hookInfo) {
+    const seekMs = videoPlayer.currentTime * 1000;
+    if (seekMs >= hookInfo.hookStartMs - 50 && seekMs <= hookInfo.hookEndMs) {
+      state.clipPlaybackPhase = 'hook';
+    } else {
+      state.clipPlaybackPhase = 'context';
+    }
+    updateHookPreviewBadge();
+  }
+}
+
 function selectClip(clipId) {
   state.activeClipId = clipId;
   const clip = getActiveClip();
   if (!clip) return;
+
+  // Auto-generate client edit_plan if clip has hook or silences but no plan yet
+  if (!clip.edit_plan && typeof buildClientEditPlan === 'function') {
+    const hasHook = (clip.hook_start_ms !== undefined && clip.hook_start_ms !== null && clip.hook_end_ms > clip.hook_start_ms);
+    const hasSilences = (clip.detected_silences && clip.detected_silences.length > 0);
+    if (hasHook || hasSilences) {
+      clip.edit_plan = buildClientEditPlan({
+        clipStartMs: clip.start_ms,
+        clipEndMs: clip.end_ms,
+        hookStartMs: clip.hook_start_ms,
+        hookEndMs: clip.hook_end_ms,
+        replayHookInContext: state.currentProject?.settings?.replay_hook_in_context ?? true,
+        silences: clip.detected_silences || [],
+        censorIntervals: clip.censored_intervals || []
+      });
+      if (typeof remapTranscriptWords === 'function' && state.currentTranscript?.segments) {
+        const allWords = state.currentTranscript.segments.flatMap(s => s.words || []);
+        const clipWords = allWords.filter(w => w.end_ms > clip.start_ms && w.start_ms < clip.end_ms);
+        clip.remapped_words = remapTranscriptWords(clipWords, clip.edit_plan);
+      }
+    }
+  }
 
   document.querySelectorAll('.clip-card').forEach(c => {
     c.classList.toggle('active', c.dataset.clipId === clipId);
@@ -4099,6 +4189,10 @@ function selectClip(clipId) {
   }
 
   const targetSec = (clip.start_ms || 0) / 1000.0;
+  const hookInfo = getClipHookInfo(clip);
+  const playheadSec = hookInfo ? (hookInfo.hookStartMs / 1000.0) : targetSec;
+  state.clipPlaybackPhase = hookInfo ? 'hook' : 'context';
+
   try {
     const hasEditing = Boolean(
       clip.preview_video_path ||
@@ -4110,6 +4204,7 @@ function selectClip(clipId) {
         videoPlayer.src = previewUrl;
         videoPlayer.load();
       }
+      state.clipPlaybackPhase = 'proxy';
       videoPlayer.currentTime = 0;
     } else if (state.currentProject && state.currentProject.source_media) {
       const srcUrl = toLocalVideoUrl(state.currentProject.source_media.file_path);
@@ -4117,12 +4212,13 @@ function selectClip(clipId) {
         videoPlayer.src = srcUrl;
         videoPlayer.load();
       }
-      videoPlayer.currentTime = targetSec;
+      videoPlayer.currentTime = playheadSec;
     }
   } catch (err) {
     console.warn('Could not set videoPlayer.currentTime:', err);
   }
 
+  updateHookPreviewBadge();
   syncTimelineSlidersWithActiveClip();
 
   if (clip.crop_x_percent !== undefined) {
@@ -4187,6 +4283,20 @@ function syncTimelineSlidersWithActiveClip() {
   const widthPct = ((clip.end_ms - clip.start_ms) / totalDurMs) * 100;
   timelineClipRange.style.left = `${leftPct}%`;
   timelineClipRange.style.width = `${widthPct}%`;
+
+  const hookInfo = getClipHookInfo(clip);
+  const timelineHookRange = document.getElementById('timeline-hook-range');
+  if (timelineHookRange) {
+    if (hookInfo && totalDurMs > 0) {
+      const hookLeftPct = (hookInfo.hookStartMs / totalDurMs) * 100;
+      const hookWidthPct = Math.max(0.5, ((hookInfo.hookEndMs - hookInfo.hookStartMs) / totalDurMs) * 100);
+      timelineHookRange.style.display = 'block';
+      timelineHookRange.style.left = `${hookLeftPct}%`;
+      timelineHookRange.style.width = `${hookWidthPct}%`;
+    } else {
+      timelineHookRange.style.display = 'none';
+    }
+  }
 }
 
 function setClipInPoint() {
@@ -4239,7 +4349,17 @@ function handleVideoTimeUpdate() {
   const totalMs = (Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0)
     ? videoPlayer.duration * 1000
     : (state.currentProject ? state.currentProject.source_media.duration_ms : 0);
-  timecodeDisplay.textContent = `${formatMs(curMs)} / ${formatMs(totalMs)}`;
+
+  const activeClip = getActiveClip();
+  const hookInfo = getClipHookInfo(activeClip);
+
+  if (hookInfo && state.clipPlaybackPhase === 'hook') {
+    timecodeDisplay.innerHTML = `<span style="color:#c084fc; font-weight:700; margin-right:4px;">[Hook]</span>${formatMs(curMs)} / ${formatMs(totalMs)}`;
+  } else {
+    timecodeDisplay.textContent = `${formatMs(curMs)} / ${formatMs(totalMs)}`;
+  }
+
+  updateHookPreviewBadge();
 
   if (totalMs > 0) {
     const pct = (curMs / totalMs) * 100;
@@ -4247,12 +4367,34 @@ function handleVideoTimeUpdate() {
     timelineProgress.style.width = `${pct}%`;
   }
 
-  const activeClip = getActiveClip();
   if (activeClip && state.isPlaying && !videoPlayer.seeking) {
     const isPlayingProxy = activeClip.preview_video_path && videoPlayer.src && videoPlayer.src.includes(encodeURI(activeClip.preview_video_path).replace(/%5C/g, '/'));
     if (isPlayingProxy) {
       if (totalMs > 0 && curMs >= totalMs - 150) {
         videoPlayer.currentTime = 0;
+      }
+    } else if (hookInfo) {
+      if (state.clipPlaybackPhase === 'hook') {
+        if (curMs >= hookInfo.hookEndMs - 60) {
+          // Hook finished! Seamlessly switch to context!
+          state.clipPlaybackPhase = 'context';
+          videoPlayer.currentTime = hookInfo.contextStartMs / 1000.0;
+          updateHookPreviewBadge();
+          return;
+        } else if (curMs < hookInfo.hookStartMs - 500) {
+          videoPlayer.currentTime = hookInfo.hookStartMs / 1000.0;
+        }
+      } else {
+        // In context phase
+        if (curMs >= hookInfo.contextEndMs - 60) {
+          // Reached end of context: Loop back to preview Hook intro!
+          state.clipPlaybackPhase = 'hook';
+          videoPlayer.currentTime = hookInfo.hookStartMs / 1000.0;
+          updateHookPreviewBadge();
+          return;
+        } else if (curMs < hookInfo.contextStartMs - 500) {
+          videoPlayer.currentTime = hookInfo.contextStartMs / 1000.0;
+        }
       }
     } else {
       if (curMs >= activeClip.end_ms) {
@@ -4408,7 +4550,7 @@ function renderActiveSubtitles(curMs) {
     let queryMs = curMs;
     const isPlayingProxy = activeClip.preview_video_path && videoPlayer.src && videoPlayer.src.includes(encodeURI(activeClip.preview_video_path).replace(/%5C/g, '/'));
     if (!isPlayingProxy && typeof mapSourceTimeToOutput === 'function' && activeClip.edit_plan) {
-      const mapped = mapSourceTimeToOutput(Math.round(curMs), activeClip.edit_plan);
+      const mapped = mapSourceTimeToOutput(Math.round(curMs), activeClip.edit_plan, state.clipPlaybackPhase);
       queryMs = mapped !== null ? mapped : curMs;
     }
 
@@ -4450,9 +4592,14 @@ function renderActiveSubtitles(curMs) {
     }
   }
 
-  // Strict export-matching subtitle lookup: only segments overlapping active clip boundaries
+  // Strict export-matching subtitle lookup: only segments overlapping active clip boundaries or active hook
+  const activeHook = getClipHookInfo(activeClip);
+  const isWithinClipOrHook = activeClip ? (
+    (curMs >= activeClip.start_ms && curMs <= activeClip.end_ms) ||
+    (activeHook && curMs >= activeHook.hookStartMs && curMs <= activeHook.hookEndMs)
+  ) : true;
   let seg = findSegmentAtTime(curMs);
-  if (!seg || (activeClip && (curMs < activeClip.start_ms || curMs > activeClip.end_ms))) {
+  if (!seg || !isWithinClipOrHook) {
     _subCacheSegId = null;
     _subCacheChunkIdx = -1;
     _subCacheActiveWordIndex = -1;
@@ -4917,14 +5064,31 @@ async function togglePlayPause() {
   if (videoPlayer.paused) {
     if (activeClip) {
       const curMs = videoPlayer.currentTime * 1000;
-      // If playhead is before active clip start or at/past clip end, seek to clip start first
-      if (curMs < activeClip.start_ms - 150 || curMs >= activeClip.end_ms - 50) {
-        try {
-          videoPlayer.currentTime = activeClip.start_ms / 1000.0;
-        } catch (err) {
-          console.warn('[VideoPlayer] Seek to start failed:', err);
+      const hookInfo = getClipHookInfo(activeClip);
+      if (hookInfo) {
+        if (state.clipPlaybackPhase === 'hook') {
+          if (curMs < hookInfo.hookStartMs - 150 || curMs >= hookInfo.hookEndMs - 50) {
+            videoPlayer.currentTime = hookInfo.hookStartMs / 1000.0;
+          }
+        } else {
+          if (curMs < hookInfo.contextStartMs - 150 || curMs >= hookInfo.contextEndMs - 50) {
+            // Reached end of context -> restart preview from hook!
+            state.clipPlaybackPhase = 'hook';
+            videoPlayer.currentTime = hookInfo.hookStartMs / 1000.0;
+          }
         }
+        updateHookPreviewBadge();
         handleVideoTimeUpdate();
+      } else {
+        // If playhead is before active clip start or at/past clip end, seek to clip start first
+        if (curMs < activeClip.start_ms - 150 || curMs >= activeClip.end_ms - 50) {
+          try {
+            videoPlayer.currentTime = activeClip.start_ms / 1000.0;
+          } catch (err) {
+            console.warn('[VideoPlayer] Seek to start failed:', err);
+          }
+          handleVideoTimeUpdate();
+        }
       }
     }
 
@@ -4991,7 +5155,9 @@ function getEffectiveExportSettings() {
 
   const deckSrt = document.getElementById('check-export-srt');
   const settingsSrt = document.getElementById('settings-check-export-srt');
-  const isExportSrt = deckSrt ? deckSrt.checked : (settingsSrt ? settingsSrt.checked : (s.subtitle_style?.export_srt ?? true));
+  const isExportSrt = (state.exportSrt !== undefined)
+    ? !!state.exportSrt
+    : (deckSrt ? deckSrt.checked : (settingsSrt ? settingsSrt.checked : (s.subtitle_style?.export_srt ?? true)));
 
   const advPreset = document.getElementById('adv-sub-preset')?.value;
   const deckPreset = document.getElementById('preset-select')?.value;
@@ -5836,11 +6002,20 @@ async function loadProjectById(id) {
       if (deckBurnIn) deckBurnIn.checked = isBurnIn;
       if (settingsBurnIn) settingsBurnIn.checked = isBurnIn;
 
-      const isSrt = Boolean(subStyle.export_srt);
+      const isSrt = subStyle.export_srt !== undefined ? Boolean(subStyle.export_srt) : true;
+      state.exportSrt = isSrt;
       const deckSrt = document.getElementById('check-export-srt');
       const settingsSrt = document.getElementById('settings-check-export-srt');
       if (deckSrt) deckSrt.checked = isSrt;
       if (settingsSrt) settingsSrt.checked = isSrt;
+      const btnExportSrt = document.getElementById('btn-toggle-export-srt');
+      if (btnExportSrt) btnExportSrt.classList.toggle('active', isSrt);
+
+      state.applyToAllClips = !!state.currentProject.settings.apply_to_all_clips;
+      const toggleApplyAll = document.getElementById('toggle-apply-all-clips');
+      if (toggleApplyAll) toggleApplyAll.checked = state.applyToAllClips;
+      const btnApplyAll = document.getElementById('btn-toggle-apply-all');
+      if (btnApplyAll) btnApplyAll.classList.toggle('active', state.applyToAllClips);
 
       applySubtitlePresetStyle();
 
@@ -9062,10 +9237,18 @@ function syncSidebarFromActiveClip() {
   const subBurnIn = document.getElementById('adv-sub-burn-in');
   if (subBurnIn) subBurnIn.checked = (clip?.subtitle_burn_in !== undefined) ? clip.subtitle_burn_in : (subStyle.burn_in !== false);
 
-  // Sync Apply-to-all toggle button
+  // Sync Apply-to-all toggle button & Export SRT button
   const toggleApplyAll = document.getElementById('toggle-apply-all-clips');
   if (toggleApplyAll) {
     toggleApplyAll.checked = !!state.applyToAllClips;
+  }
+  const btnApplyAll = document.getElementById('btn-toggle-apply-all');
+  if (btnApplyAll) {
+    btnApplyAll.classList.toggle('active', !!state.applyToAllClips);
+  }
+  const btnExportSrt = document.getElementById('btn-toggle-export-srt');
+  if (btnExportSrt) {
+    btnExportSrt.classList.toggle('active', (state.exportSrt !== undefined) ? !!state.exportSrt : true);
   }
 
   // 2. ON-SCREEN TEXT TAB SYNC
@@ -9629,25 +9812,84 @@ function setupAdvancedSidebar() {
     });
   }
 
-  // ==================== APPLY TO ALL CLIPS TOGGLE ====================
+  // ==================== APPLY TO ALL & EXPORT SRT BUTTON TOGGLES ====================
+  function updateApplyAllButtonUI() {
+    const btn = document.getElementById('btn-toggle-apply-all');
+    const chk = document.getElementById('toggle-apply-all-clips');
+    const isApplied = !!state.applyToAllClips;
+    if (chk) chk.checked = isApplied;
+    if (btn) {
+      btn.classList.toggle('active', isApplied);
+      btn.setAttribute('aria-pressed', isApplied ? 'true' : 'false');
+    }
+  }
+
+  function handleApplyAllToggle(val) {
+    state.applyToAllClips = (val !== undefined) ? !!val : !state.applyToAllClips;
+    if (state.currentProject) {
+      if (!state.currentProject.settings) state.currentProject.settings = {};
+      state.currentProject.settings.apply_to_all_clips = state.applyToAllClips;
+    }
+    updateApplyAllButtonUI();
+    if (state.applyToAllClips) {
+      syncActiveClipStylesToAllClips();
+      showToast('✓ Applied styling to all clips', 'success', 2000);
+    } else {
+      showToast('Independent clip editing enabled', 'info', 2000);
+    }
+    debouncedSaveProject();
+  }
+
+  function updateExportSrtButtonUI() {
+    const btn = document.getElementById('btn-toggle-export-srt');
+    const chk = document.getElementById('check-export-srt');
+    const settingsChk = document.getElementById('settings-check-export-srt');
+    const isSrt = (state.exportSrt !== undefined) ? !!state.exportSrt : true;
+    if (chk) chk.checked = isSrt;
+    if (settingsChk) settingsChk.checked = isSrt;
+    if (btn) {
+      btn.classList.toggle('active', isSrt);
+      btn.setAttribute('aria-pressed', isSrt ? 'true' : 'false');
+    }
+  }
+
+  function handleExportSrtToggle(val) {
+    const current = (state.exportSrt !== undefined) ? !!state.exportSrt : true;
+    state.exportSrt = (val !== undefined) ? !!val : !current;
+    if (state.currentProject) {
+      if (!state.currentProject.settings) state.currentProject.settings = {};
+      if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
+      state.currentProject.settings.subtitle_style.export_srt = state.exportSrt;
+    }
+    updateExportSrtButtonUI();
+    if (state.exportSrt) {
+      showToast('✓ Export SRT subtitles enabled', 'success', 2000);
+    } else {
+      showToast('SRT subtitles export disabled', 'info', 2000);
+    }
+    debouncedSaveProject();
+  }
+
+  const btnApplyAll = document.getElementById('btn-toggle-apply-all');
+  if (btnApplyAll) {
+    btnApplyAll.addEventListener('click', () => handleApplyAllToggle());
+  }
   const toggleApplyAll = document.getElementById('toggle-apply-all-clips');
   if (toggleApplyAll) {
-    toggleApplyAll.checked = !!state.applyToAllClips;
-    toggleApplyAll.addEventListener('change', (e) => {
-      state.applyToAllClips = e.target.checked;
-      if (state.currentProject) {
-        if (!state.currentProject.settings) state.currentProject.settings = {};
-        state.currentProject.settings.apply_to_all_clips = state.applyToAllClips;
-      }
-      if (state.applyToAllClips) {
-        syncActiveClipStylesToAllClips();
-        showToast('✓ Applied styling to all clips', 'success', 2000);
-      } else {
-        showToast('Independent clip editing enabled', 'info', 2000);
-      }
-      debouncedSaveProject();
-    });
+    toggleApplyAll.addEventListener('change', (e) => handleApplyAllToggle(e.target.checked));
   }
+
+  const btnExportSrt = document.getElementById('btn-toggle-export-srt');
+  if (btnExportSrt) {
+    btnExportSrt.addEventListener('click', () => handleExportSrtToggle());
+  }
+  const checkExportSrt = document.getElementById('check-export-srt');
+  if (checkExportSrt) {
+    checkExportSrt.addEventListener('change', (e) => handleExportSrtToggle(e.target.checked));
+  }
+
+  updateApplyAllButtonUI();
+  updateExportSrtButtonUI();
 }
 
 
