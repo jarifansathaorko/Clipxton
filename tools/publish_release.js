@@ -255,8 +255,12 @@ async function main() {
     const releaseName = `Clipxton v${version} — AI-Assisted Editing Engine Release`;
     const releaseBody = `## Clipxton v${version} — AI-Assisted Editing Engine Release
 
-### What's New in Clipxton V2:
-- **AI-Assisted Editing Engine**: Introduces three independent, composable editing capabilities directly integrated into the clip-generation and preview workflow.
+### What's New in v${version}:
+- **Hook-to-Context Live Preview**: The in-app video player now plays the hook intro moment first, seamlessly transitions to the context sequence, and displays a live \`🎣 Hook Intro\` badge and timeline range.
+- **Compact UI Controls**: Streamlined the 'Apply to all clips' control into a clean, compact deck tool button alongside Subtitles, On-screen text, and Logo.
+- **Export SRT Toggle**: Added dedicated on/off toggle button for exporting separate SRT subtitle files along with rendered MP4 clips.
+
+### AI-Assisted Editing Engine (Clipxton V2):
 - **Feature A — Remove Silences**:
   - Silero VAD local speech analysis combined with RMS audio energy detection to preserve non-speech audio (music, laughter, sound effects).
   - Whisper word-boundary protection guarantees spoken words and trailing plosives are never cut off.
