@@ -212,3 +212,64 @@ test('6. Timeline Engine — Transcript Word Remapping with Censor Style', () =>
   assert.strictEqual(censoredInstances[1].start_ms, 4100);
   assert.strictEqual(censoredInstances[1].end_ms, 4800);
 });
+
+test('7. Hook-to-Context Preview Player Contracts', () => {
+  // 1. Helper function presence & contracts
+  assert(js.includes('function getClipHookInfo('), 'renderer.js must implement getClipHookInfo');
+  assert(js.includes('function updateHookPreviewBadge('), 'renderer.js must implement updateHookPreviewBadge');
+  assert(js.includes('function syncPlaybackPhaseAfterSeek('), 'renderer.js must implement syncPlaybackPhaseAfterSeek');
+
+  // 2. Initial playback seek contracts: starts at hook moment when hook is present
+  assert(js.includes("playheadSec = hookInfo ? (hookInfo.hookStartMs / 1000.0) : targetSec"), 'selectClip must set playhead to hook start');
+  assert(js.includes("state.clipPlaybackPhase = hookInfo ? 'hook' : 'context'"), 'selectClip must set initial playback phase to hook');
+
+  // 3. Playback transition & looping contracts
+  assert(js.includes("state.clipPlaybackPhase === 'hook'"), 'handleVideoTimeUpdate must check for hook phase');
+  assert(js.includes("curMs >= hookInfo.hookEndMs - 60"), 'handleVideoTimeUpdate must detect hook completion');
+  assert(js.includes("videoPlayer.currentTime = hookInfo.contextStartMs / 1000.0"), 'handleVideoTimeUpdate must seek to context start after hook');
+  assert(js.includes("curMs >= hookInfo.contextEndMs - 60"), 'handleVideoTimeUpdate must detect context completion');
+  assert(js.includes("videoPlayer.currentTime = hookInfo.hookStartMs / 1000.0"), 'handleVideoTimeUpdate must loop back to hook start');
+
+  // 4. Role-based output time mapping contract
+  const { buildClientEditPlan, mapSourceTimeToOutput } = timelineEngine;
+  const plan = buildClientEditPlan({
+    clipStartMs: 10000,
+    clipEndMs: 30000,
+    hookStartMs: 20000,
+    hookEndMs: 23000,
+    replayHookInContext: true,
+    silences: []
+  });
+  // Word at 21000ms during 'hook' phase maps to output in hook segment (1000ms)
+  const hookOut = mapSourceTimeToOutput(21000, plan, 'hook');
+  assert.strictEqual(hookOut, 1000);
+  // Word at 21000ms during 'context' phase maps to output in context segment (3000 hook + 11000 = 14000ms)
+  const ctxOut = mapSourceTimeToOutput(21000, plan, 'context');
+  assert.strictEqual(ctxOut, 14000);
+
+  // 5. Visual indicators in HTML & CSS
+  assert(html.includes('id="preview-hook-badge"'), 'index.html must include preview-hook-badge in video viewport');
+  assert(html.includes('id="timeline-hook-range"'), 'index.html must include timeline-hook-range in timeline track');
+  assert(css.includes('.preview-hook-badge'), 'styles.css must style .preview-hook-badge');
+  assert(css.includes('.timeline-hook-highlight'), 'styles.css must style .timeline-hook-highlight');
+});
+
+test('8. Compact "Apply to all" and "Export SRT" Toggle Buttons Contracts', () => {
+  // 1. HTML button elements & class contracts
+  assert(html.includes('id="btn-toggle-apply-all"'), 'index.html must include btn-toggle-apply-all');
+  assert(html.includes('id="btn-toggle-export-srt"'), 'index.html must include btn-toggle-export-srt');
+  assert(html.includes('btn-deck-tool btn-deck-toggle'), 'Both buttons must use btn-deck-tool btn-deck-toggle class');
+
+  // 2. CSS styles
+  assert(css.includes('.btn-deck-tool.btn-deck-toggle'), 'styles.css must style .btn-deck-tool.btn-deck-toggle');
+  assert(css.includes('.btn-deck-tool.btn-deck-toggle.active'), 'styles.css must style active state of toggle button');
+
+  // 3. JavaScript button controllers & state sync
+  assert(js.includes('function updateApplyAllButtonUI()'), 'renderer.js must implement updateApplyAllButtonUI');
+  assert(js.includes('function handleApplyAllToggle('), 'renderer.js must implement handleApplyAllToggle');
+  assert(js.includes('function updateExportSrtButtonUI()'), 'renderer.js must implement updateExportSrtButtonUI');
+  assert(js.includes('function handleExportSrtToggle('), 'renderer.js must implement handleExportSrtToggle');
+
+  // 4. Export settings integration
+  assert(js.includes('state.exportSrt !== undefined'), 'getEffectiveExportSettings must respect state.exportSrt');
+});
