@@ -1,13 +1,13 @@
 {
   "name": "clipxton",
   "productName": "Clipxton",
-  "version": "1.3.6",
+  "version": "2.0.0",
   "description": "AI-Powered Video Clipper & Subtitler Desktop Application",
   "main": "main.js",
   "scripts": {
     "postinstall": "node scripts/optimize_portable_nsis.js",
     "start": "electron .",
-    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node test_ui_structure.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js && node ../../tests/unit/test_ai_backend.js && node ../../tests/unit/test_settings_and_storage.js && node ../../tests/unit/test_redesigned_ui_workflow.js && node ../../tests/unit/test_all_features_and_optimizations.js",
+    "test": "node -c main.js && node -c preload.js && node -c renderer.js && node -c timelineEngine.js && node test_ui_structure.js && node ../../tests/unit/test_online_licensing.js && node ../../tests/unit/test_updater.js && node ../../tests/unit/test_ai_backend.js && node ../../tests/unit/test_settings_and_storage.js && node ../../tests/unit/test_redesigned_ui_workflow.js && node ../../tests/unit/test_all_features_and_optimizations.js && node ../../tests/unit/test_v2_editing_engine_frontend.js",
     "test:ai": "node ../../tests/unit/test_ai_backend.js",
     "test:licensing": "node ../../tests/unit/test_licensing.js",
     "test:online": "node ../../tests/unit/test_online_licensing.js",
@@ -49,6 +49,7 @@
       "main.js",
       "preload.js",
       "renderer.js",
+      "timelineEngine.js",
       "styles.css",
       "index.html",
       "ai/**/*",

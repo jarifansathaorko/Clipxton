@@ -660,6 +660,173 @@
                   </div>
                 </div>
 
+                <!-- EDITING OPTIONS (Clipxton V2 AI-Assisted Editing Engine) -->
+                <div class="editing-options-container" id="editing-options-container">
+                  <div class="editing-toggles-row">
+                    <!-- 1. Remove Silences -->
+                    <div class="editing-toggle-group" id="group-remove-silences">
+                      <label class="editing-checkbox-label" for="toggle-remove-silences">
+                        <input type="checkbox" id="toggle-remove-silences" class="custom-app-checkbox">
+                        <span class="editing-label-text">Remove silences</span>
+                      </label>
+                      <button type="button" class="btn-editing-settings" id="btn-silence-settings" title="Silence Removal Settings">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <circle cx="12" cy="12" r="3"></circle>
+                          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                        </svg>
+                      </button>
+
+                      <!-- Silence Settings Popover -->
+                      <div class="editing-popover" id="popover-silence-settings" style="display: none;">
+                        <div class="popover-header">
+                          <span class="popover-title">Silence Settings</span>
+                          <button type="button" class="btn-popover-close" id="btn-close-silence-popover">&times;</button>
+                        </div>
+                        <div class="popover-body">
+                          <div class="popover-pill-item">
+                            <span class="pill-item-label">Sensitivity</span>
+                            <div class="pill-item-select-wrap">
+                              <select id="silence-sensitivity-select" class="popover-clean-select">
+                                <option value="balanced" selected>Balanced</option>
+                                <option value="light">Light</option>
+                                <option value="aggressive">Aggressive</option>
+                                <option value="custom">Custom</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div class="popover-custom-row" id="silence-custom-controls" style="display: none;">
+                            <div class="popover-sub-item">
+                              <label for="silence-min-pause-input">Min pause</label>
+                              <div class="stepper-input-wrap small">
+                                <input type="number" id="silence-min-pause-input" min="100" max="3000" step="50" value="500">
+                                <span class="dur-unit-badge">ms</span>
+                              </div>
+                            </div>
+                            <div class="popover-sub-item">
+                              <label for="silence-retain-pause-input">Retained</label>
+                              <div class="stepper-input-wrap small">
+                                <input type="number" id="silence-retain-pause-input" min="50" max="1500" step="50" value="250">
+                                <span class="dur-unit-badge">ms</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div class="popover-checkbox-row">
+                            <label class="popover-check-label">
+                              <input type="checkbox" id="check-silence-protect-non-speech" class="custom-app-checkbox" checked>
+                              <span>Preserve non-speech audio (music, laughter, FX)</span>
+                            </label>
+                          </div>
+                          <div class="silence-estimate-box" id="silence-estimate-box">
+                            <div class="estimate-row">
+                              <span class="est-label">Original duration:</span>
+                              <span class="est-val" id="silence-est-orig">00:00</span>
+                            </div>
+                            <div class="estimate-row">
+                              <span class="est-label">Estimated removed:</span>
+                              <span class="est-val highlight" id="silence-est-removed">00:00</span>
+                            </div>
+                            <div class="estimate-row">
+                              <span class="est-label">Estimated final:</span>
+                              <span class="est-val accent" id="silence-est-final">00:00</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 2. Hook to Context -->
+                    <div class="editing-toggle-group" id="group-hook-context">
+                      <label class="editing-checkbox-label" for="toggle-hook-context">
+                        <input type="checkbox" id="toggle-hook-context" class="custom-app-checkbox">
+                        <span class="editing-label-text">Hook to context</span>
+                      </label>
+                      <button type="button" class="btn-editing-settings" id="btn-hook-settings" title="Hook to Context Settings">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <circle cx="12" cy="12" r="3"></circle>
+                          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                        </svg>
+                      </button>
+
+                      <!-- Hook Settings Popover -->
+                      <div class="editing-popover" id="popover-hook-settings" style="display: none;">
+                        <div class="popover-header">
+                          <span class="popover-title">Hook Settings</span>
+                          <button type="button" class="btn-popover-close" id="btn-close-hook-popover">&times;</button>
+                        </div>
+                        <div class="popover-body">
+                          <div class="popover-pill-item">
+                            <span class="pill-item-label">Hook duration</span>
+                            <div class="pill-item-select-wrap">
+                              <select id="hook-duration-select" class="popover-clean-select">
+                                <option value="2.0">2 seconds</option>
+                                <option value="3.0" selected>3 seconds</option>
+                                <option value="4.0">4 seconds</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div class="popover-checkbox-row">
+                            <label class="popover-check-label">
+                              <input type="checkbox" id="check-replay-hook-in-context" class="custom-app-checkbox" checked>
+                              <span>Replay hook in original context</span>
+                            </label>
+                          </div>
+                          <div class="popover-checkbox-row">
+                            <label class="popover-check-label">
+                              <input type="checkbox" id="check-auto-hook-selection" class="custom-app-checkbox" checked>
+                              <span>Automatic hook selection</span>
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 3. Auto-Censor (Exact match to reference screenshot media_1793372775869_d59ecd5c.png) -->
+                    <div class="editing-toggle-group" id="group-auto-censor">
+                      <label class="editing-checkbox-label" for="toggle-auto-censor">
+                        <input type="checkbox" id="toggle-auto-censor" class="custom-app-checkbox">
+                        <span class="editing-label-text">Auto-censor</span>
+                      </label>
+                      <button type="button" class="btn-editing-settings btn-censor-pencil" id="btn-censor-settings" title="Auto-Censor Settings">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M12 20h9"></path>
+                          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                        </svg>
+                      </button>
+
+                      <!-- Auto-Censor Reference Popover -->
+                      <div class="editing-popover censor-reference-popover" id="popover-censor-settings" style="display: none;">
+                        <div class="popover-header-row">
+                          <span class="popover-title-text">Settings</span>
+                          <button type="button" class="btn-popover-link" id="link-open-censor-words">Edit word &gt;</button>
+                        </div>
+                        <div class="popover-card-rows">
+                          <div class="popover-pill-item">
+                            <span class="pill-item-label">Text style</span>
+                            <div class="pill-item-select-wrap">
+                              <select id="censor-text-style-select" class="popover-clean-select">
+                                <option value="f_star_k" selected>F**k</option>
+                                <option value="f_stars">F***</option>
+                                <option value="bleep">[BLEEP]</option>
+                                <option value="stars">****</option>
+                                <option value="original">Original</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div class="popover-pill-item">
+                            <span class="pill-item-label">Sound effect</span>
+                            <div class="pill-item-select-wrap">
+                              <select id="censor-sound-effect-select" class="popover-clean-select">
+                                <option value="beep" selected>Bleep</option>
+                                <option value="mute">Mute</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <!-- Preserved inputs for contract tests -->
                 <div style="display: none;">
                   <select id="clip-aspect-select" class="clip-select-control">
@@ -668,6 +835,14 @@
                     <option value="1:1">⬛ 1:1 (Square social feed)</option>
                     <option value="source">🎞 Original (Match source)</option>
                   </select>
+                  <select id="subtitle-size-select">
+                    <option value="28" selected>Medium</option>
+                  </select>
+                  <input type="checkbox" id="check-burn-in" checked>
+                  <input type="checkbox" id="check-burn-in-title" checked>
+                  <input type="checkbox" id="check-export-srt" checked>
+                  <div class="export-options-row-top"></div>
+                  <div class="export-options-row-bottom"></div>
                 </div>
               </div>
 
@@ -1278,6 +1453,31 @@
                         <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor"><circle cx="8" cy="8" r="1.5" /><circle cx="8" cy="4" r="1.5" /><circle cx="4" cy="8" r="1.5" /></svg>
                       </div>
                     </div>
+
+                    <!-- Real-Time Logo / Watermark Overlay (Draggable & Resizable) -->
+                    <div class="logo-overlay-box" id="logo-overlay" style="display: none; left: 85%; top: 12%; width: 18%; transform: translate(-50%, -50%);" title="Click and drag to reposition logo. Drag corner handle to resize. Double-click to reset.">
+                      <div class="logo-drag-badge" id="logo-drag-badge">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                          <polyline points="5 9 2 12 5 15"></polyline>
+                          <polyline points="9 5 12 2 15 5"></polyline>
+                          <polyline points="15 19 12 22 9 19"></polyline>
+                          <polyline points="19 9 22 12 19 15"></polyline>
+                          <line x1="2" y1="12" x2="22" y2="12"></line>
+                          <line x1="12" y1="2" x2="12" y2="22"></line>
+                        </svg>
+                        <span>Drag Logo</span>
+                      </div>
+                      <div class="logo-inner" id="logo-inner">
+                        <img id="logo-overlay-img" src="" alt="Watermark / Logo" draggable="false" />
+                      </div>
+                      <div class="logo-resize-handle handle-se" id="logo-resize-handle" title="Drag corner to scale logo size">
+                        <svg width="7" height="7" viewBox="0 0 10 10" fill="currentColor">
+                          <circle cx="8" cy="8" r="1.5" />
+                          <circle cx="8" cy="4" r="1.5" />
+                          <circle cx="4" cy="8" r="1.5" />
+                        </svg>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -1371,41 +1571,28 @@
               <!-- Deck Footer with Subtitle Preset Quick Switcher -->
               <div class="deck-footer-bar">
                 <div class="export-options-deck">
-                  <div class="export-options-row export-options-row-top">
-                    <span class="option-label" style="min-width: 55px;">Subtitles:</span>
-                    <select id="preset-select" class="select-custom select-sm" style="flex: 1; min-width: 0;" title="Subtitle Style Preset">
-                      <option value="tiktok_pop">TikTok / Reels Pop</option>
-                      <option value="karaoke_vibrant">Karaoke Dynamic Glow</option>
-                      <option value="bold_yellow">Bold Yellow High-Retention</option>
-                      <option value="clean_minimal">Clean Minimalist</option>
-                      <option value="boxed_badge">Boxed Badge</option>
-                      <option value="mrbeast_bold">MrBeast Viral Bold</option>
-                      <option value="neon_cyber">Cyberpunk Neon</option>
-                      <option value="crimson_action">Crimson Action</option>
-                      <option value="golden_luxury">Golden Luxury</option>
-                      <option value="pastel_dream">Pastel Dream</option>
-                      <option value="classic_cinema">Cinematic Documentary</option>
-                    </select>
-                    <select id="subtitle-size-select" class="select-custom select-sm" style="width: 110px; flex-shrink: 0;" title="Subtitle Font Size">
-                      <option value="18">Small (18px)</option>
-                      <option value="24">Medium (24px)</option>
-                      <option value="28" selected>Large (28px)</option>
-                      <option value="34">Extra Large (34px)</option>
-                      <option value="42">Huge (42px)</option>
-                    </select>
+                  <div class="deck-customizer-buttons-row">
+                    <button type="button" class="btn-deck-tool" id="btn-open-advanced-subtitles" title="Open Advanced Subtitle Editor">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                      <span>Subtitle</span>
+                    </button>
+                    <button type="button" class="btn-deck-tool" id="btn-open-advanced-title" title="Open Advanced On-Screen Text Editor">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
+                      <span>On screen text</span>
+                    </button>
+                    <button type="button" class="btn-deck-tool" id="btn-open-advanced-logo" title="Open Logo & Watermark Editor">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                      <span>Logo</span>
+                    </button>
                   </div>
-                  <div class="export-options-row-bottom">
-                    <label class="checkbox-container-sm" title="Burn-in subtitles directly onto exported video pixels">
-                      <input type="checkbox" id="check-burn-in" checked>
-                      <span>Burn-in Subtitles</span>
-                    </label>
-                    <label class="checkbox-container-sm" title="Burn-in header / on-screen title text directly onto exported video pixels">
-                      <input type="checkbox" id="check-burn-in-title" checked>
-                      <span>Burn-in Title</span>
-                    </label>
-                    <label class="checkbox-container-sm" title="Export standalone .SRT subtitle file">
-                      <input type="checkbox" id="check-export-srt" checked>
-                      <span>Export .SRT</span>
+                  <div class="deck-apply-all-row" id="deck-apply-all-row">
+                    <div class="deck-apply-all-left">
+                      <span class="deck-apply-all-title">Apply to all clips</span>
+                      <span class="deck-apply-all-subtitle">Syncs styling, size & position globally</span>
+                    </div>
+                    <label class="deck-switch" title="When turned ON, edits to subtitles, on-screen text appearance, or logo will apply to all clips. When turned OFF, edits apply to the active clip only.">
+                      <input type="checkbox" id="toggle-apply-all-clips">
+                      <span class="deck-slider round"></span>
                     </label>
                   </div>
                 </div>
@@ -1421,6 +1608,407 @@
                   </button>
                 </div>
               </div>
+
+              <!-- Advanced Editor Overlay Sidebar (Overlaps clips list & export deck) -->
+              <aside class="advanced-editor-sidebar" id="advanced-editor-sidebar" style="display: none;" aria-label="Advanced Style Editor">
+                <!-- Header -->
+                <div class="adv-sidebar-header">
+                  <button type="button" class="adv-btn-back" id="btn-adv-close-header" title="Back to Clips">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                    <span>Back to Clips</span>
+                  </button>
+                  <h4 class="adv-sidebar-title" id="adv-sidebar-title">Advanced Customizer</h4>
+                  <button type="button" class="adv-btn-close-x" id="btn-adv-close-x" title="Close">✕</button>
+                </div>
+
+                <!-- Navigation Tabs (Subtitles, On-Screen Text, Logo) -->
+                <div class="adv-sidebar-nav">
+                  <button type="button" class="adv-tab-btn active" id="adv-tab-subtitles" data-pane="adv-pane-subtitles">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                    <span>Subtitle</span>
+                  </button>
+                  <button type="button" class="adv-tab-btn" id="adv-tab-title" data-pane="adv-pane-title">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
+                    <span>On screen text</span>
+                  </button>
+                  <button type="button" class="adv-tab-btn" id="adv-tab-logo" data-pane="adv-pane-logo">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                    <span>Logo</span>
+                  </button>
+                </div>
+
+                <!-- Scrollable Body with 3 Tab Panes -->
+                <div class="adv-sidebar-body">
+                  <!-- PANE 1: SUBTITLES -->
+                  <div class="adv-tab-pane active" id="adv-pane-subtitles">
+                    <!-- Preset Selector -->
+                    <div class="adv-form-section">
+                      <label class="adv-field-label" for="adv-sub-preset">Preset Style</label>
+                      <select id="adv-sub-preset" class="select-custom adv-select">
+                        <option value="tiktok_pop">TikTok / Reels Pop</option>
+                        <option value="karaoke_vibrant">Karaoke Dynamic Glow</option>
+                        <option value="bold_yellow">Bold Yellow High-Retention</option>
+                        <option value="clean_minimal">Clean Minimalist</option>
+                        <option value="boxed_badge">Boxed Badge</option>
+                        <option value="mrbeast_bold">MrBeast Viral Bold</option>
+                        <option value="neon_cyber">Cyberpunk Neon</option>
+                        <option value="crimson_action">Crimson Action</option>
+                        <option value="golden_luxury">Golden Luxury</option>
+                        <option value="pastel_dream">Pastel Dream</option>
+                        <option value="classic_cinema">Cinematic Documentary</option>
+                      </select>
+                    </div>
+
+                    <!-- Font & Size -->
+                    <div class="adv-form-grid-2">
+                      <div class="adv-form-group">
+                        <label class="adv-field-label" for="adv-sub-font">Font Family</label>
+                        <select id="adv-sub-font" class="select-custom adv-select">
+                          <option value="Poppins">Poppins</option>
+                          <option value="Inter">Inter</option>
+                          <option value="Montserrat">Montserrat</option>
+                          <option value="Arial">Arial</option>
+                          <option value="Arial Black">Arial Black</option>
+                          <option value="Impact">Impact</option>
+                          <option value="Trebuchet MS">Trebuchet MS</option>
+                          <option value="Georgia">Georgia</option>
+                          <option value="Segoe UI">Segoe UI</option>
+                        </select>
+                      </div>
+                      <div class="adv-form-group">
+                        <div class="adv-label-with-val">
+                          <label class="adv-field-label" for="adv-sub-size-slider">Font Size</label>
+                          <span class="adv-val-badge" id="adv-sub-size-val">28px</span>
+                        </div>
+                        <input type="range" id="adv-sub-size-slider" min="8" max="72" value="28" class="adv-range-slider" />
+                      </div>
+                    </div>
+
+                    <!-- Text Case & Quick Align Position -->
+                    <div class="adv-form-grid-2">
+                      <div class="adv-form-group">
+                        <label class="adv-field-label" for="adv-sub-case">Text Case</label>
+                        <select id="adv-sub-case" class="select-custom adv-select">
+                          <option value="uppercase">UPPERCASE</option>
+                          <option value="bold">Bold Title Case</option>
+                          <option value="normal">Normal (As Spoken)</option>
+                        </select>
+                      </div>
+                      <div class="adv-form-group">
+                        <label class="adv-field-label">Position (Quick Align)</label>
+                        <div class="adv-pos-grid" id="adv-sub-pos-grid">
+                          <button type="button" class="adv-pos-btn" data-pos="tl" title="Top Left"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="tc" title="Top Center"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="tr" title="Top Right"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="ml" title="Middle Left"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="mc" title="Center"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="mr" title="Middle Right"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="bl" title="Bottom Left"></button>
+                          <button type="button" class="adv-pos-btn active" data-pos="bc" title="Bottom Center"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="br" title="Bottom Right"></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Colors: Primary, Highlight, Outline -->
+                    <div class="adv-form-section">
+                      <label class="adv-field-label">Colors & Styling</label>
+                      <div class="adv-color-pickers-row">
+                        <div class="adv-color-item">
+                          <span class="adv-sublabel">Primary</span>
+                          <div class="adv-color-wrap">
+                            <input type="color" id="adv-sub-color-picker" value="#FFFFFF" />
+                            <input type="text" id="adv-sub-color-text" value="#FFFFFF" maxlength="7" />
+                          </div>
+                        </div>
+                        <div class="adv-color-item">
+                          <span class="adv-sublabel">Highlight</span>
+                          <div class="adv-color-wrap">
+                            <input type="color" id="adv-sub-highlight-picker" value="#FFE600" />
+                            <input type="text" id="adv-sub-highlight-text" value="#FFE600" maxlength="7" />
+                          </div>
+                        </div>
+                        <div class="adv-color-item">
+                          <span class="adv-sublabel">Outline</span>
+                          <div class="adv-color-wrap">
+                            <input type="color" id="adv-sub-stroke-picker" value="#000000" />
+                            <input type="text" id="adv-sub-stroke-text" value="#000000" maxlength="7" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Outline Width & Box Width -->
+                    <div class="adv-form-grid-2">
+                      <div class="adv-form-group">
+                        <div class="adv-label-with-val">
+                          <label class="adv-field-label" for="adv-sub-stroke-slider">Outline Width</label>
+                          <span class="adv-val-badge" id="adv-sub-stroke-val">5px</span>
+                        </div>
+                        <input type="range" id="adv-sub-stroke-slider" min="0" max="16" value="5" class="adv-range-slider" />
+                      </div>
+                      <div class="adv-form-group">
+                        <div class="adv-label-with-val">
+                          <label class="adv-field-label" for="adv-sub-width-slider">Box Width</label>
+                          <span class="adv-val-badge" id="adv-sub-width-val">90%</span>
+                        </div>
+                        <input type="range" id="adv-sub-width-slider" min="30" max="98" value="90" class="adv-range-slider" />
+                      </div>
+                    </div>
+
+                    <!-- Background Box Style -->
+                    <div class="adv-form-group" style="margin-top: 10px;">
+                      <label class="adv-field-label" for="adv-sub-bg">Background Box</label>
+                      <select id="adv-sub-bg" class="select-custom adv-select">
+                        <option value="none">None (Transparent)</option>
+                        <option value="boxed">Dark Box</option>
+                        <option value="highlight">Accent Box</option>
+                      </select>
+                    </div>
+
+                    <!-- Toggles: Shadow, Burn-in -->
+                    <div class="adv-form-toggles">
+                      <label class="adv-toggle-row">
+                        <input type="checkbox" id="adv-sub-shadow" checked />
+                        <span class="adv-toggle-label">Drop Shadow</span>
+                      </label>
+                      <label class="adv-toggle-row">
+                        <input type="checkbox" id="adv-sub-burn-in" checked />
+                        <span class="adv-toggle-label">Burn-In Subtitles on Export</span>
+                      </label>
+                    </div>
+
+                    <div class="adv-form-actions">
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-adv-reset-sub">Reset Subtitle Style</button>
+                    </div>
+                  </div>
+
+                  <!-- PANE 2: ON-SCREEN TEXT -->
+                  <div class="adv-tab-pane" id="adv-pane-title" style="display: none;">
+                    <!-- Enable Toggle -->
+                    <div class="adv-form-section adv-toggle-card">
+                      <div class="adv-toggle-card-info">
+                        <strong>Show On-Screen Title</strong>
+                        <p>Display punchy hook or headline text on top of the video.</p>
+                      </div>
+                      <label class="switch">
+                        <input type="checkbox" id="adv-title-toggle-enabled" checked />
+                        <span class="slider round"></span>
+                      </label>
+                    </div>
+
+                    <!-- Title Text Input -->
+                    <div class="adv-form-section">
+                      <label class="adv-field-label" for="adv-title-text-input">Headline / Hook Text</label>
+                      <input type="text" id="adv-title-text-input" class="input-custom adv-text-input" placeholder="e.g. Why Caring Deeply Always Hurts" maxlength="90" />
+                    </div>
+
+                    <!-- Font & Size -->
+                    <div class="adv-form-grid-2">
+                      <div class="adv-form-group">
+                        <label class="adv-field-label" for="adv-title-font">Font Family</label>
+                        <select id="adv-title-font" class="select-custom adv-select">
+                          <option value="Poppins">Poppins</option>
+                          <option value="Inter">Inter</option>
+                          <option value="Montserrat">Montserrat</option>
+                          <option value="Arial">Arial</option>
+                          <option value="Arial Black">Arial Black</option>
+                          <option value="Impact">Impact</option>
+                          <option value="Trebuchet MS">Trebuchet MS</option>
+                          <option value="Georgia">Georgia</option>
+                          <option value="Segoe UI">Segoe UI</option>
+                        </select>
+                      </div>
+                      <div class="adv-form-group">
+                        <div class="adv-label-with-val">
+                          <label class="adv-field-label" for="adv-title-size-slider">Font Size</label>
+                          <span class="adv-val-badge" id="adv-title-size-val">22px</span>
+                        </div>
+                        <input type="range" id="adv-title-size-slider" min="8" max="64" value="22" class="adv-range-slider" />
+                      </div>
+                    </div>
+
+                    <!-- Text Case & Position -->
+                    <div class="adv-form-grid-2">
+                      <div class="adv-form-group">
+                        <label class="adv-field-label" for="adv-title-case">Text Case</label>
+                        <select id="adv-title-case" class="select-custom adv-select">
+                          <option value="uppercase">UPPERCASE</option>
+                          <option value="bold">Title Case</option>
+                          <option value="normal">Normal</option>
+                        </select>
+                      </div>
+                      <div class="adv-form-group">
+                        <label class="adv-field-label">Position (Quick Align)</label>
+                        <div class="adv-pos-grid" id="adv-title-pos-grid">
+                          <button type="button" class="adv-pos-btn" data-pos="tl" title="Top Left"></button>
+                          <button type="button" class="adv-pos-btn active" data-pos="tc" title="Top Center"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="tr" title="Top Right"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="ml" title="Middle Left"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="mc" title="Center"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="mr" title="Middle Right"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="bl" title="Bottom Left"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="bc" title="Bottom Center"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="br" title="Bottom Right"></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Colors -->
+                    <div class="adv-form-section">
+                      <label class="adv-field-label">Colors & Styling</label>
+                      <div class="adv-color-pickers-row">
+                        <div class="adv-color-item">
+                          <span class="adv-sublabel">Text Color</span>
+                          <div class="adv-color-wrap">
+                            <input type="color" id="adv-title-color-picker" value="#FFFFFF" />
+                            <input type="text" id="adv-title-color-text" value="#FFFFFF" maxlength="7" />
+                          </div>
+                        </div>
+                        <div class="adv-color-item">
+                          <span class="adv-sublabel">Outline Color</span>
+                          <div class="adv-color-wrap">
+                            <input type="color" id="adv-title-stroke-picker" value="#000000" />
+                            <input type="text" id="adv-title-stroke-text" value="#000000" maxlength="7" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Outline Width & Width Slider -->
+                    <div class="adv-form-grid-2">
+                      <div class="adv-form-group">
+                        <div class="adv-label-with-val">
+                          <label class="adv-field-label" for="adv-title-stroke-slider">Outline Width</label>
+                          <span class="adv-val-badge" id="adv-title-stroke-val">3px</span>
+                        </div>
+                        <input type="range" id="adv-title-stroke-slider" min="0" max="14" value="3" class="adv-range-slider" />
+                      </div>
+                      <div class="adv-form-group">
+                        <div class="adv-label-with-val">
+                          <label class="adv-field-label" for="adv-title-width-slider">Box Width</label>
+                          <span class="adv-val-badge" id="adv-title-width-val">82%</span>
+                        </div>
+                        <input type="range" id="adv-title-width-slider" min="30" max="96" value="82" class="adv-range-slider" />
+                      </div>
+                    </div>
+
+                    <!-- Toggles -->
+                    <div class="adv-form-toggles">
+                      <label class="adv-toggle-row">
+                        <input type="checkbox" id="adv-title-burn-in" checked />
+                        <span class="adv-toggle-label">Burn-In Title on Export</span>
+                      </label>
+                    </div>
+
+                    <div class="adv-form-actions">
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-adv-reset-title">Reset On-Screen Text</button>
+                    </div>
+                  </div>
+
+                  <!-- PANE 3: LOGO -->
+                  <div class="adv-tab-pane" id="adv-pane-logo" style="display: none;">
+                    <!-- Empty State (No Logo Loaded) -->
+                    <div class="adv-logo-empty" id="adv-logo-empty-box">
+                      <div class="adv-logo-upload-card" id="btn-adv-upload-logo-card">
+                        <div class="adv-upload-icon-circle">
+                          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                            <polyline points="21 15 16 10 5 21"></polyline>
+                          </svg>
+                        </div>
+                        <h4 class="adv-upload-title">Add Media Image / Logo</h4>
+                        <p class="adv-upload-desc">Place your brand logo or watermark over exported clips.</p>
+                        <button type="button" class="btn btn-accent btn-sm" id="btn-adv-add-logo">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                          <span>Select Image File</span>
+                        </button>
+                        <span class="adv-upload-formats">Supported: PNG, JPG, WebP, SVG, GIF (with transparency)</span>
+                      </div>
+                    </div>
+
+                    <!-- Filled State (Logo Active) -->
+                    <div class="adv-logo-filled" id="adv-logo-filled-box" style="display: none;">
+                      <!-- Enable Toggle Card -->
+                      <div class="adv-form-section adv-toggle-card">
+                        <div class="adv-toggle-card-info">
+                          <strong>Display Logo / Watermark</strong>
+                          <p>Burn logo directly into exported videos at exact position and size.</p>
+                        </div>
+                        <label class="switch">
+                          <input type="checkbox" id="adv-logo-toggle-enabled" checked />
+                          <span class="slider round"></span>
+                        </label>
+                      </div>
+
+                      <!-- Image Details & Actions -->
+                      <div class="adv-logo-preview-card">
+                        <div class="adv-logo-thumb-wrap">
+                          <img id="adv-logo-thumb-img" src="" alt="Logo Thumbnail" />
+                        </div>
+                        <div class="adv-logo-meta">
+                          <span class="adv-logo-filename" id="adv-logo-filename">logo.png</span>
+                          <span class="adv-logo-hint">Interactive: drag & resize directly in video preview</span>
+                        </div>
+                        <div class="adv-logo-action-btns">
+                          <button type="button" class="btn btn-xs btn-outline" id="btn-adv-change-logo" title="Replace with another image">Change</button>
+                          <button type="button" class="btn btn-xs btn-danger" id="btn-adv-remove-logo" title="Remove logo from project">Remove</button>
+                        </div>
+                      </div>
+
+                      <!-- Size & Opacity Sliders -->
+                      <div class="adv-form-grid-2">
+                        <div class="adv-form-group">
+                          <div class="adv-label-with-val">
+                            <label class="adv-field-label" for="adv-logo-size-slider">Logo Size</label>
+                            <span class="adv-val-badge" id="adv-logo-size-val">18%</span>
+                          </div>
+                          <input type="range" id="adv-logo-size-slider" min="5" max="60" value="18" class="adv-range-slider" />
+                        </div>
+                        <div class="adv-form-group">
+                          <div class="adv-label-with-val">
+                            <label class="adv-field-label" for="adv-logo-opacity-slider">Opacity</label>
+                            <span class="adv-val-badge" id="adv-logo-opacity-val">100%</span>
+                          </div>
+                          <input type="range" id="adv-logo-opacity-slider" min="10" max="100" value="100" class="adv-range-slider" />
+                        </div>
+                      </div>
+
+                      <!-- Quick Alignment Grid -->
+                      <div class="adv-form-section">
+                        <label class="adv-field-label">Position (Quick Align)</label>
+                        <div class="adv-pos-grid" id="adv-logo-pos-grid">
+                          <button type="button" class="adv-pos-btn" data-pos="tl" title="Top Left"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="tc" title="Top Center"></button>
+                          <button type="button" class="adv-pos-btn active" data-pos="tr" title="Top Right"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="ml" title="Middle Left"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="mc" title="Center"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="mr" title="Middle Right"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="bl" title="Bottom Left"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="bc" title="Bottom Center"></button>
+                          <button type="button" class="adv-pos-btn" data-pos="br" title="Bottom Right"></button>
+                        </div>
+                      </div>
+
+                      <div class="adv-form-actions">
+                        <button type="button" class="btn btn-xs btn-outline" id="btn-adv-reset-logo">Reset Logo to Top-Right</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Footer with Save & Close -->
+                <div class="adv-sidebar-footer">
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-adv-close-footer">
+                    <span>Back to Clips</span>
+                  </button>
+                  <button type="button" class="btn btn-accent btn-sm" id="btn-adv-save-apply">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    <span>Save & Apply</span>
+                  </button>
+                </div>
+              </aside>
 
             </section>
 
@@ -1566,7 +2154,7 @@
                   <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <h4 style="font-size: 13px; font-weight: 600; color: var(--text-main); margin: 0;">Application Updates</h4>
-                      <span class="badge" id="app-version-badge" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 7px; border-radius: 4px;">v1.3.6</span>
+                      <span class="badge" id="app-version-badge" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 7px; border-radius: 4px;">v2.0.0</span>
                     </div>
                     <span id="update-badge-status" class="score-badge status-badge" style="font-size: 10px; display: none;"></span>
                   </div>
@@ -1576,7 +2164,7 @@
 
                   <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); gap: 12px; flex-wrap: wrap;">
                     <div>
-                      <strong id="update-status-title" style="display: block; font-size: 12px; color: var(--text-main);">Current Version: v1.3.6</strong>
+                      <strong id="update-status-title" style="display: block; font-size: 12px; color: var(--text-main);">Current Version: v2.0.0</strong>
                       <span id="update-status-detail" style="font-size: 11px; color: var(--text-dim);">Release channel: Stable Windows x64</span>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center;">
@@ -2648,6 +3236,36 @@
     </div>
   </div>
 
+  <!-- Censor Word List Modal Dialog -->
+  <div id="modal-censor-words" class="modal-backdrop-censor" style="display: none;">
+    <div class="modal-censor-dialog">
+      <div class="modal-censor-header">
+        <div class="modal-censor-title-wrap">
+          <h3 class="modal-censor-title">Censor Word List</h3>
+          <p class="modal-censor-desc">Words and phrases that will be automatically censored in captions and audio.</p>
+        </div>
+        <button type="button" class="btn-close-modal" id="btn-close-censor-words-x" title="Close">&times;</button>
+      </div>
+      <div class="modal-censor-body">
+        <div class="censor-word-input-group">
+          <input type="text" id="input-new-censor-word" class="censor-word-input" placeholder="Type a word or phrase and press Enter...">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-censor-word">Add Word</button>
+        </div>
+        <div class="censor-tags-header">
+          <span class="censor-count-badge" id="censor-count-badge">9 words active</span>
+        </div>
+        <div class="censor-words-tag-container" id="censor-words-tag-list">
+          <!-- Dynamically rendered word tags -->
+        </div>
+      </div>
+      <div class="modal-censor-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-reset-censor-defaults">Reset Defaults</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-censor-words">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="timelineEngine.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

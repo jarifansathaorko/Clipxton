@@ -100,18 +100,18 @@ try {
 # STEP 5: Generate OTA Manifest and UI Patch
 Write-Host "`n[5/6] Generating OTA Update Manifest and UI Patch..." -ForegroundColor Cyan
 
-node tools/generate_ota_manifest.js
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  OTA manifest generation failed (non-fatal for local builds)." -ForegroundColor Yellow
-} else {
-    Write-Host "  OTA manifest written to dist/ota-manifest.json" -ForegroundColor Green
-}
-
 node tools/create_ui_patch.js
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  UI patch zip creation failed (non-fatal)." -ForegroundColor Yellow
 } else {
     Write-Host "  UI patch zip written to dist/" -ForegroundColor Green
+}
+
+node tools/generate_ota_manifest.js
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  OTA manifest generation failed (non-fatal for local builds)." -ForegroundColor Yellow
+} else {
+    Write-Host "  OTA manifest written to dist/ota-manifest.json" -ForegroundColor Green
 }
 
 # STEP 6: Verify Artifacts and Generate Manifest
@@ -131,6 +131,8 @@ if ($PackOnly) {
 } else {
     $portableExe = Join-Path $distDir "Clipxton-$appVersion-Portable.exe"
     if (Test-Path $portableExe) { $artifacts += Get-Item $portableExe }
+    $uiPatchZip = Join-Path $distDir "Clipxton-$appVersion-ui-patch.zip"
+    if (Test-Path $uiPatchZip) { $artifacts += Get-Item $uiPatchZip }
 
     $latestYml = Join-Path $distDir 'latest.yml'
     & node tools/generate_latest_yml.js

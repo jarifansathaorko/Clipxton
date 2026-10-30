@@ -586,6 +586,9 @@ ipcMain.handle('worker:easySetup', (_, opts) => executeWorkerRequest('/api/tools
 ipcMain.handle('worker:easySetupStatus', () => executeWorkerRequest('/api/tools/easy-setup/status'));
 ipcMain.handle('worker:manualPacket', (_, opts) => executeWorkerRequest('/api/ai/manual-packet', 'POST', opts));
 ipcMain.handle('worker:validateAI', (_, opts) => executeWorkerRequest('/api/ai/validate', 'POST', opts));
+ipcMain.handle('worker:detectSilences', (_, opts) => executeWorkerRequest('/api/edit/detect-silences', 'POST', opts));
+ipcMain.handle('worker:buildEditPlan', (_, opts) => executeWorkerRequest('/api/edit/build-plan', 'POST', opts));
+ipcMain.handle('worker:generatePreview', (_, opts) => executeWorkerRequest('/api/edit/preview', 'POST', opts, LONG_JOB_TIMEOUT_MS));
 ipcMain.handle('worker:generateAPI', (_, opts) => {
   licensingService.assertFeature('cloud_ai');
   return executeWorkerRequest('/api/ai/generate-api', 'POST', opts);

@@ -58,6 +58,13 @@ from models import (
     ProjectSettings,
     WordItem
 )
+from timeline_engine import (
+    build_edit_plan,
+    EditPlan,
+    remap_transcript_words,
+    is_word_censored,
+    style_censored_word
+)
 from media_probe import find_binary, probe_media_file
 
 _HW_ACCEL_CACHE: Optional[Dict[str, Any]] = None
@@ -296,12 +303,16 @@ def ms_to_ass_time(ms: int) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 def hex_to_ass_color(hex_color: str, default: str = "&H00FFFFFF&") -> str:
-    """Converts #RRGGBB to ASS &H00BBGGRR& format."""
+    """Converts #RRGGBB (or #RGB) to ASS &H00BBGGRR& format."""
+    if not hex_color or not isinstance(hex_color, str):
+        return default
     clean = hex_color.replace("#", "").strip()
+    if len(clean) == 3:
+        clean = "".join(c * 2 for c in clean)
     if len(clean) == 6:
-        r = clean[0:2]
-        g = clean[2:4]
-        b = clean[4:6]
+        r = clean[0:2].lower()
+        g = clean[2:4].lower()
+        b = clean[4:6].lower()
         return f"&H00{b}{g}{r}&"
     return default
 
@@ -438,33 +449,38 @@ def generate_ass_file(
     target_width: int = 1080,
     target_height: int = 1920,
     include_subtitles: bool = True,
-    include_title: bool = True
+    include_title: bool = True,
+    edit_plan: Optional[Any] = None,
+    censor_style: str = "f_star_k",
+    censor_words: Optional[List[str]] = None
 ) -> str:
     """
     Generates an Advanced SubStation Alpha (.ass) subtitle file with
     custom styling, safe margins, word-by-word karaoke highlighting,
     and optional styled on-screen title/hook headers.
+    When edit_plan is provided, maps words and timestamps through the shared
+    timeline and applies visual profanity censorship styling.
     Uses binary search for O(log N) entry point into segments.
     """
     clip_start_ms = clip.start_ms
     clip_end_ms = clip.end_ms
-    clip_duration_ms = clip_end_ms - clip_start_ms
+    clip_duration_ms = edit_plan.output_duration_ms if edit_plan else (clip_end_ms - clip_start_ms)
 
     presets_map = load_caption_presets()
-    preset_data = presets_map.get(style_cfg.preset, {})
+    eff_preset = getattr(clip, "subtitle_preset", None) or style_cfg.preset
+    preset_data = presets_map.get(eff_preset, {})
 
-    raw_font = style_cfg.font_family if style_cfg.preset == "custom" else (preset_data.get("font_family") or style_cfg.font_family or "Arial")
-    # In ASS format, Fontname must be a single font name, never a comma-separated fallback list
+    raw_font = getattr(clip, "subtitle_font_family", None) or getattr(style_cfg, "font_family", None) or preset_data.get("font_family") or "Arial"
     font_family = raw_font.split(",")[0].strip().strip("'\"") if raw_font else "Arial"
-    font_size = style_cfg.font_size or preset_data.get("font_size", 28)
-    pri_hex = style_cfg.primary_color if style_cfg.preset == "custom" else (preset_data.get("primary_color") or style_cfg.primary_color or "#FFFFFF")
-    sec_hex = style_cfg.highlight_color if style_cfg.preset == "custom" else (preset_data.get("highlight_color") or style_cfg.highlight_color or "#FFE600")
-    stroke_hex = style_cfg.stroke_color if style_cfg.preset == "custom" else (preset_data.get("stroke_color") or style_cfg.stroke_color or "#000000")
-    stroke_w = style_cfg.stroke_width if style_cfg.stroke_width is not None else preset_data.get("stroke_width", 4)
-    margin_v = style_cfg.margin_bottom if style_cfg.margin_bottom is not None else preset_data.get("margin_bottom", 80)
-    pos = style_cfg.position or preset_data.get("position", "bottom")
+    font_size = getattr(clip, "subtitle_font_size", None) or getattr(style_cfg, "font_size", None) or preset_data.get("font_size", 28)
+    pri_hex = getattr(clip, "subtitle_primary_color", None) or getattr(style_cfg, "primary_color", None) or preset_data.get("primary_color") or "#FFFFFF"
+    sec_hex = getattr(clip, "subtitle_highlight_color", None) or getattr(style_cfg, "highlight_color", None) or preset_data.get("highlight_color") or "#FFE600"
+    stroke_hex = getattr(clip, "subtitle_stroke_color", None) or getattr(style_cfg, "stroke_color", None) or preset_data.get("stroke_color") or "#000000"
+    stroke_w = getattr(clip, "subtitle_stroke_width", None) if getattr(clip, "subtitle_stroke_width", None) is not None else (getattr(style_cfg, "stroke_width", None) if getattr(style_cfg, "stroke_width", None) is not None else preset_data.get("stroke_width", 4))
+    margin_v = getattr(style_cfg, "margin_bottom", None) if getattr(style_cfg, "margin_bottom", None) is not None else preset_data.get("margin_bottom", 80)
+    pos = getattr(style_cfg, "position", None) or preset_data.get("position", "bottom")
 
-    is_karaoke = bool(style_cfg.karaoke_effect and preset_data.get("karaoke_effect", True))
+    is_karaoke = bool(getattr(style_cfg, "karaoke_effect", True) and preset_data.get("karaoke_effect", True))
     if is_karaoke:
         # In ASS specification:
         # SecondaryColour is the base/un-highlighted text before karaoke sweeps over it
@@ -484,8 +500,11 @@ def generate_ass_file(
         alignment = "8"
         margin_v = 100
 
-    border_style = "3" if style_cfg.preset == "boxed_badge" else "1"
-    back_colour = "&H80000000&" if style_cfg.preset == "boxed_badge" else "&H80000000&"
+    bg_box = getattr(clip, "subtitle_background_box", None) if getattr(clip, "subtitle_background_box", None) is not None else getattr(style_cfg, "background_box", None)
+    is_boxed = (bg_box in ("boxed", True) or eff_preset == "boxed_badge")
+    border_style = "3" if is_boxed else "1"
+    sub_outline_color = "&H80000000&" if is_boxed else outline_color
+    back_colour = "&H80000000&"
 
     # Scale typography and stroke proportionally to target resolution.
     # The UI preview displays subtitles calibrated to a 380px reference height canvas.
@@ -506,6 +525,11 @@ def generate_ass_file(
     title_font = title_raw_font.split(",")[0].strip().strip("'\"") if title_raw_font else "Arial"
     title_raw_color = getattr(clip, "on_screen_text_color", None) or getattr(style_cfg, "title_color", None) or "#FFFFFF"
     title_pri_color = hex_to_ass_color(title_raw_color, "&H00FFFFFF&")
+    title_raw_stroke = getattr(clip, "on_screen_text_stroke_color", None) or "#000000"
+    title_stroke_color = hex_to_ass_color(title_raw_stroke, "&H00000000&")
+    title_stroke_w = getattr(clip, "on_screen_text_stroke_width", None)
+    scaled_title_stroke_w = max(1, int(round(float(title_stroke_w if title_stroke_w is not None else 3) * scale_factor)))
+    title_case = getattr(clip, "on_screen_text_case", None) or "normal"
 
     # Support draggable custom 2D subtitle positioning
     eff_pos_x = getattr(clip, "subtitle_pos_x_percent", None)
@@ -523,7 +547,17 @@ def generate_ass_file(
         target_y = int(target_height * max(0.05, min(0.95, float(eff_pos_y))))
         pos_tag = f"\\an5\\pos({target_x},{target_y})"
 
-    is_uppercase = (style_cfg.preset == "mrbeast_bold" or preset_data.get("id") == "mrbeast_bold")
+    text_case = getattr(clip, "subtitle_text_case", None) or getattr(style_cfg, "text_case", None)
+    is_uppercase = (text_case == "uppercase") or (text_case is None and eff_preset == "mrbeast_bold")
+    is_title_case = (text_case == "bold")
+
+    eff_sub_w = getattr(clip, "subtitle_width_percent", None)
+    if eff_sub_w is None:
+        eff_sub_w = getattr(style_cfg, "width_percent", None)
+    if eff_sub_w is not None and 0.20 <= float(eff_sub_w) <= 1.0:
+        margin_h = max(20, int(round((target_width * (1.0 - float(eff_sub_w))) / 2.0)))
+    else:
+        margin_h = 30
 
     header = f"""[Script Info]
 Title: AI Clipper Subtitles
@@ -536,8 +570,8 @@ PlayResY: {target_height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{scaled_stroke_w},2,{alignment},30,30,{scaled_margin_v},1
-Style: TitleHeader,{title_font},{scaled_title_size},{title_pri_color},{title_pri_color},&H00000000&,&H85000000&,-1,0,0,0,100,100,0,0,3,3,1,5,30,30,30,1
+Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{sub_outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{scaled_stroke_w},2,{alignment},{margin_h},{margin_h},{scaled_margin_v},1
+Style: TitleHeader,{title_font},{scaled_title_size},{title_pri_color},{title_pri_color},{title_stroke_color},&H80000000&,-1,0,0,0,100,100,0,0,1,{scaled_title_stroke_w},2,5,30,30,30,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -545,18 +579,25 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     title_events = []
     is_title_enabled = getattr(clip, "on_screen_text_enabled", True) is not False
-    title_raw = (getattr(clip, "on_screen_text", None) or clip.title or "").strip()
+    title_raw = (getattr(clip, "on_screen_text_wrapped", None) or getattr(clip, "on_screen_text", None) or clip.title or "").strip()
     if include_title and is_title_enabled and title_raw:
         clean_title = title_raw.replace("{", "(").replace("}", ")").replace("\\", "/")
         clean_title = clean_title.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
+        if title_case == "uppercase":
+            clean_title = clean_title.upper()
+        elif title_case == "bold":
+            clean_title = clean_title.title()
         eff_title_w = getattr(clip, "on_screen_text_width_percent", 0.82)
         if eff_title_w is None or eff_title_w <= 0:
             eff_title_w = 0.82
         eff_title_w = max(0.20, min(0.95, float(eff_title_w)))
 
-        # Dynamic max line length: accurately balanced for 2-line title wrapping
-        max_line_len = max(18, int((target_width * eff_title_w) / max(1, scaled_title_size * 0.38)))
-        wrapped_title = _wrap_title_lines(clean_title, max_line_len=max_line_len)
+        # Dynamic max line length: accurately balanced for title box wrapping if not already wrapped
+        if r"\N" not in clean_title:
+            box_w_px = target_width * eff_title_w
+            char_w_estimate = max(1.0, scaled_title_size * 0.38)
+            max_line_len = max(18, int(box_w_px / char_w_estimate))
+            clean_title = _wrap_title_lines(clean_title, max_line_len=max_line_len)
 
         eff_title_x = getattr(clip, "on_screen_text_pos_x_percent", None)
         if eff_title_x is None:
@@ -576,7 +617,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         title_start_str = ms_to_ass_time(0)
         title_end_str = ms_to_ass_time(clip_duration_ms)
         title_events.append(
-            f"Dialogue: 1,{title_start_str},{title_end_str},TitleHeader,,{margin_h},{margin_h},0,,{{\\an5\\pos({target_title_x},{target_title_y})}}{wrapped_title}"
+            f"Dialogue: 1,{title_start_str},{title_end_str},TitleHeader,,{margin_h},{margin_h},0,,{{\\an5\\pos({target_title_x},{target_title_y})}}{clean_title}"
         )
 
     sub_events = []
@@ -588,11 +629,90 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             clean_text = clean_text.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
             if is_uppercase:
                 clean_text = clean_text.upper()
+            elif is_title_case:
+                clean_text = clean_text.title()
             if use_exact_pos:
                 clean_text = f"{{{pos_tag}}}{clean_text}"
             start_str = ms_to_ass_time(0)
             end_str = ms_to_ass_time(clip_duration_ms)
             sub_events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{clean_text}")
+        elif edit_plan and transcript and transcript.segments:
+            all_words = []
+            for seg in transcript.segments:
+                if seg.end_ms > clip_start_ms and seg.start_ms < clip_end_ms:
+                    if seg.words:
+                        for w in seg.words:
+                            if w.end_ms > clip_start_ms and w.start_ms < clip_end_ms:
+                                all_words.append(w)
+                    elif seg.text and seg.text.strip():
+                        tokens = seg.text.strip().split()
+                        if tokens:
+                            step = (seg.end_ms - seg.start_ms) / len(tokens)
+                            for t_idx, tok in enumerate(tokens):
+                                ws = int(seg.start_ms + t_idx * step)
+                                we = int(seg.start_ms + (t_idx + 1) * step)
+                                if we > clip_start_ms and ws < clip_end_ms:
+                                    all_words.append(WordItem(word=tok, start_ms=ws, end_ms=we))
+            remapped_words_dicts = remap_transcript_words(
+                edit_plan,
+                all_words,
+                censor_style=censor_style,
+                censor_words=censor_words
+            )
+            remapped_words = [
+                WordItem(word=d["word"], start_ms=d["start_ms"], end_ms=d["end_ms"])
+                for d in remapped_words_dicts
+            ]
+            chunks = chunk_words_2_to_3(remapped_words)
+            for c_idx, chunk in enumerate(chunks):
+                chunk_start_ms = chunk[0].start_ms
+                chunk_end_ms = chunk[-1].end_ms
+                rel_start = chunk_start_ms
+                if c_idx + 1 < len(chunks):
+                    next_start_rel = chunks[c_idx + 1][0].start_ms
+                    if next_start_rel > rel_start and (next_start_rel - chunk_end_ms) < 300:
+                        rel_end = min(clip_duration_ms, next_start_rel)
+                    else:
+                        rel_end = min(clip_duration_ms, max(rel_start + 100, chunk_end_ms))
+                else:
+                    rel_end = min(clip_duration_ms, max(rel_start + 100, chunk_end_ms))
+
+                if rel_end <= rel_start:
+                    continue
+
+                start_str = ms_to_ass_time(rel_start)
+                end_str = ms_to_ass_time(rel_end)
+
+                def _clean_word_mapped(w_str: str) -> str:
+                    cw = w_str.replace("{", "(").replace("}", ")").replace("\\", "/")
+                    cw = cw.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
+                    if is_uppercase:
+                        return cw.upper()
+                    elif is_title_case:
+                        return cw.title()
+                    return cw
+
+                if is_karaoke:
+                    dialogue_parts = []
+                    for w_idx, w in enumerate(chunk):
+                        w_rel_start = w.start_ms
+                        if w_idx + 1 < len(chunk):
+                            next_w_rel_start = chunk[w_idx + 1].start_ms
+                            w_dur_ms = max(50, next_w_rel_start - w_rel_start)
+                        else:
+                            w_dur_ms = max(50, rel_end - w_rel_start)
+                        w_dur_cs = max(1, int(w_dur_ms / 10))
+                        clean_word = _clean_word_mapped(w.word)
+                        dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
+                    formatted_text = " ".join(dialogue_parts)
+                else:
+                    clean_words = [_clean_word_mapped(w.word) for w in chunk]
+                    formatted_text = " ".join(clean_words)
+
+                if formatted_text:
+                    if use_exact_pos:
+                        formatted_text = f"{{{pos_tag}}}{formatted_text}"
+                    sub_events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{formatted_text}")
         elif transcript and transcript.segments:
             segments = transcript.segments
             import bisect
@@ -651,6 +771,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     start_str = ms_to_ass_time(rel_start)
                     end_str = ms_to_ass_time(rel_end)
 
+                    def _clean_word(w_str: str) -> str:
+                        cw = w_str.replace("{", "(").replace("}", ")").replace("\\", "/")
+                        cw = cw.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
+                        if is_uppercase:
+                            return cw.upper()
+                        elif is_title_case:
+                            return cw.title()
+                        return cw
+
                     if is_karaoke:
                         dialogue_parts = []
                         for w_idx, w in enumerate(chunk):
@@ -661,20 +790,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             else:
                                 w_dur_ms = max(50, rel_end - w_rel_start)
                             w_dur_cs = max(1, int(w_dur_ms / 10))
-                            clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
-                            clean_word = clean_word.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
-                            if is_uppercase:
-                                clean_word = clean_word.upper()
+                            clean_word = _clean_word(w.word)
                             dialogue_parts.append(f"{{\\k{w_dur_cs}}}{clean_word}")
                         formatted_text = " ".join(dialogue_parts)
                     else:
-                        clean_words = []
-                        for w in chunk:
-                            clean_word = w.word.replace("{", "(").replace("}", ")").replace("\\", "/")
-                            clean_word = clean_word.replace("\r\n", r"\N").replace("\n", r"\N").replace("\r", r"\N")
-                            if is_uppercase:
-                                clean_word = clean_word.upper()
-                            clean_words.append(clean_word)
+                        clean_words = [_clean_word(w.word) for w in chunk]
                         formatted_text = " ".join(clean_words)
 
                     if formatted_text:
@@ -999,6 +1119,67 @@ def export_clip(
     if duration_sec <= 0:
         raise ValueError(f"ERR_EXPORT_INVALID_DURATION: Clip duration must be > 0 (got {duration_sec}s)")
 
+    has_editing = (
+        getattr(settings, "hook_to_context_enabled", False) or
+        getattr(settings, "remove_silences_enabled", False) or
+        getattr(settings, "auto_censor_enabled", False) or
+        getattr(clip, "hook_start_ms", None) is not None or
+        getattr(clip, "detected_silences", None) is not None or
+        getattr(clip, "edit_plan", None) is not None
+    )
+
+    if has_editing:
+        edit_plan = None
+        if getattr(clip, "edit_plan", None):
+            if isinstance(clip.edit_plan, EditPlan):
+                edit_plan = clip.edit_plan
+            elif isinstance(clip.edit_plan, dict):
+                try:
+                    edit_plan = EditPlan.model_validate(clip.edit_plan)
+                except Exception:
+                    edit_plan = None
+
+        if not edit_plan:
+            censor_matches = None
+            if getattr(settings, "auto_censor_enabled", False) and transcript and transcript.segments:
+                c_words = getattr(settings, "censor_words", None) or ["fuck", "shit", "bitch", "asshole", "damn", "crap"]
+                censor_matches = []
+                for seg in transcript.segments:
+                    if seg.end_ms > clip.start_ms and seg.start_ms < clip.end_ms:
+                        if seg.words:
+                            for w in seg.words:
+                                if w.end_ms > clip.start_ms and w.start_ms < clip.end_ms:
+                                    if is_word_censored(w.word, c_words):
+                                        censor_matches.append((w.start_ms, w.end_ms, w.word))
+
+            edit_plan = build_edit_plan(
+                clip_id=clip.id,
+                start_ms=clip.start_ms,
+                end_ms=clip.end_ms,
+                settings=settings,
+                hook_start_ms=getattr(clip, "hook_start_ms", None),
+                hook_end_ms=getattr(clip, "hook_end_ms", None),
+                detected_silences=getattr(clip, "detected_silences", None),
+                censored_words_matches=censor_matches,
+                custom_replay_hook=getattr(clip, "replay_hook_in_context", None)
+            )
+
+        if settings.subtitle_style.export_srt:
+            output_stem = os.path.splitext(output_filename)[0]
+            srt_path = os.path.join(output_dir, f"{output_stem}.srt")
+            generate_srt_file(clip, transcript, srt_path)
+
+        return render_edit_plan(
+            source_media=source_media,
+            clip=clip,
+            edit_plan=edit_plan,
+            transcript=transcript,
+            settings=settings,
+            output_path=output_path,
+            is_preview=False,
+            progress_callback=progress_callback
+        )
+
     ffmpeg_bin = find_binary("ffmpeg")
     hw_info = detect_hardware_acceleration()
 
@@ -1062,7 +1243,11 @@ def export_clip(
         srt_path = os.path.join(output_dir, f"{output_stem}.srt")
         generate_srt_file(clip, transcript, srt_path)
 
-    should_burn_subtitles = bool(settings.subtitle_style.burn_in)
+    should_burn_subtitles = getattr(clip, "subtitle_burn_in", None)
+    if should_burn_subtitles is None:
+        should_burn_subtitles = bool(settings.subtitle_style.burn_in)
+    else:
+        should_burn_subtitles = bool(should_burn_subtitles)
     title_text = (getattr(clip, "on_screen_text", None) or clip.title or "").strip()
     is_title_enabled = getattr(clip, "on_screen_text_enabled", True) is not False
     global_burn_title = getattr(settings, "burn_in_title", True) is not False
@@ -1084,6 +1269,49 @@ def export_clip(
         escaped_ass = ass_filename.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\''")
         filter_chains.append(f"subtitles='{escaped_ass}'")
 
+    # Check for logo / watermark overlay
+    eff_logo_path = getattr(clip, "logo_path", None) or getattr(settings, "logo_path", None)
+    eff_logo_enabled = getattr(clip, "logo_enabled", None)
+    if eff_logo_enabled is None:
+        eff_logo_enabled = getattr(settings, "logo_enabled", False)
+
+    should_burn_logo = bool(eff_logo_enabled and eff_logo_path and os.path.isfile(eff_logo_path))
+    complex_filter = None
+    complex_fallback_filter = None
+
+    if should_burn_logo:
+        logo_w_pct = getattr(clip, "logo_width_percent", None) or getattr(settings, "logo_width_percent", 0.18) or 0.18
+        logo_pos_x = getattr(clip, "logo_pos_x_percent", None) or getattr(settings, "logo_pos_x_percent", 0.85) or 0.85
+        logo_pos_y = getattr(clip, "logo_pos_y_percent", None) or getattr(settings, "logo_pos_y_percent", 0.12) or 0.12
+        logo_opacity = getattr(clip, "logo_opacity", None) or getattr(settings, "logo_opacity", 1.0) or 1.0
+
+        logo_target_w = max(16, int(round(target_w * max(0.04, min(0.70, float(logo_w_pct))))))
+        logo_target_w = (logo_target_w // 2) * 2
+
+        logo_center_x = int(target_w * max(0.0, min(1.0, float(logo_pos_x))))
+        logo_center_y = int(target_h * max(0.0, min(1.0, float(logo_pos_y))))
+        x_expr = f"max(0,{logo_center_x}-w/2)"
+        y_expr = f"max(0,{logo_center_y}-h/2)"
+
+        escaped_logo = eff_logo_path.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\''")
+        alpha_val = max(0.05, min(1.0, float(logo_opacity)))
+
+        sub_chain = ""
+        if should_burn_subtitles or should_burn_title:
+            sub_chain = f",subtitles='{escaped_ass}'"
+
+        nv12_chain = ",format=nv12" if encoder != "libx264" else ""
+        complex_filter = (
+            f"[0:v]{base_filter}[base];"
+            f"movie='{escaped_logo}',scale=w={logo_target_w}:h=-1,format=rgba,colorchannelmixer=aa={alpha_val:.2f}[logo];"
+            f"[base][logo]overlay=x='{x_expr}':y='{y_expr}'{sub_chain}{nv12_chain}[outv]"
+        )
+        complex_fallback_filter = (
+            f"[0:v]{base_filter}[base];"
+            f"movie='{escaped_logo}',scale=w={logo_target_w}:h=-1,format=rgba,colorchannelmixer=aa={alpha_val:.2f}[logo];"
+            f"[base][logo]overlay=x='{x_expr}':y='{y_expr}'{sub_chain}[outv]"
+        )
+
     # If encoding on hardware, align pixel format to native nv12 to eliminate conversion overhead
     if encoder != "libx264":
         filter_chains.append("format=nv12")
@@ -1100,7 +1328,18 @@ def export_clip(
         "-ss", f"{start_sec:.3f}",
         "-to", f"{end_sec:.3f}",
         "-i", source_media.file_path,
-        "-vf", combined_filter,
+    ])
+    if should_burn_logo and complex_filter:
+        cmd.extend([
+            "-filter_complex", complex_filter,
+            "-map", "[outv]",
+            "-map", "0:a?",
+        ])
+    else:
+        cmd.extend([
+            "-vf", combined_filter,
+        ])
+    cmd.extend([
         "-c:v", encoder
     ])
     cmd.extend(encoder_args)
@@ -1153,7 +1392,18 @@ def export_clip(
                 "-ss", f"{start_sec:.3f}",
                 "-to", f"{end_sec:.3f}",
                 "-i", source_media.file_path,
-                "-vf", fallback_filter,
+            ]
+            if should_burn_logo and complex_fallback_filter:
+                cmd_fallback.extend([
+                    "-filter_complex", complex_fallback_filter,
+                    "-map", "[outv]",
+                    "-map", "0:a?",
+                ])
+            else:
+                cmd_fallback.extend([
+                    "-vf", fallback_filter,
+                ])
+            cmd_fallback.extend([
                 "-c:v", "libx264",
                 "-preset", "fast",
                 "-crf", "22",
@@ -1166,7 +1416,7 @@ def export_clip(
                 "-progress", "pipe:1",
                 "-nostats",
                 output_filename
-            ]
+            ])
             retcode, last_stderr = _run_ffmpeg_export_process(
                 cmd=cmd_fallback,
                 cwd=output_dir,
@@ -1200,3 +1450,300 @@ def export_clip(
         progress_callback(100.0, f"Export complete: {output_filename}")
 
     return output_path
+
+def render_edit_plan(
+    source_media: MediaMetadata,
+    clip: NormalizedClip,
+    edit_plan: EditPlan,
+    transcript: TranscriptData,
+    settings: ProjectSettings,
+    output_path: str,
+    is_preview: bool = False,
+    progress_callback: Optional[Callable[[float, str], None]] = None
+) -> str:
+    """
+    Unified rendering engine for both fast preview proxies and full-quality export.
+    Consistently executes Silence Removal, Hook to Context, and Auto-Censor audio effects.
+    """
+    output_dir = os.path.dirname(output_path)
+    os.makedirs(output_dir, exist_ok=True)
+    output_filename = os.path.basename(output_path)
+
+    clip_id_slug = re.sub(r"[^A-Za-z0-9_-]", "_", str(clip.id)).strip("_")[:80] or "clip"
+    ffmpeg_bin = find_binary("ffmpeg")
+    has_audio = getattr(source_media, "has_audio", True)
+    total_out_dur_sec = max(0.5, edit_plan.output_duration_ms / 1000.0)
+
+    # Resolution & Crop
+    crop_x_percent = clip.crop_x_percent if clip.crop_x_percent is not None else settings.crop_x_percent
+    crop_mode = getattr(clip, "crop_mode", None) or getattr(settings, "crop_mode", "crop")
+    res_setting = "720p" if is_preview else settings.resolution
+    base_filter, target_w, target_h = compute_crop_filter(
+        source_media.width,
+        source_media.height,
+        settings.aspect_ratio,
+        crop_x_percent,
+        res_setting,
+        crop_mode=crop_mode
+    )
+
+    # Subtitles & Title
+    should_burn_subtitles = getattr(clip, "subtitle_burn_in", None)
+    if should_burn_subtitles is None:
+        should_burn_subtitles = bool(settings.subtitle_style.burn_in)
+    else:
+        should_burn_subtitles = bool(should_burn_subtitles)
+
+    title_text = (getattr(clip, "on_screen_text", None) or clip.title or "").strip()
+    is_title_enabled = getattr(clip, "on_screen_text_enabled", True) is not False
+    global_burn_title = getattr(settings, "burn_in_title", True) is not False
+    should_burn_title = is_title_enabled and global_burn_title and bool(title_text)
+
+    ass_filename = None
+    if should_burn_subtitles or should_burn_title:
+        ass_filename = f"{clip_id_slug}_{'prev' if is_preview else 'exp'}_temp.ass"
+        ass_path = os.path.join(output_dir, ass_filename)
+        generate_ass_file(
+            clip=clip,
+            transcript=transcript,
+            style_cfg=settings.subtitle_style,
+            output_ass_path=ass_path,
+            target_width=target_w,
+            target_height=target_h,
+            include_subtitles=should_burn_subtitles,
+            include_title=should_burn_title,
+            edit_plan=edit_plan,
+            censor_style=getattr(settings, "censor_caption_style", "f_star_k"),
+            censor_words=getattr(settings, "censor_words", None)
+        )
+
+    # Logo / Watermark
+    eff_logo_path = getattr(clip, "logo_path", None) or getattr(settings, "logo_path", None)
+    eff_logo_enabled = getattr(clip, "logo_enabled", None)
+    if eff_logo_enabled is None:
+        eff_logo_enabled = getattr(settings, "logo_enabled", False)
+    should_burn_logo = bool(eff_logo_enabled and eff_logo_path and os.path.isfile(eff_logo_path))
+
+    # Encoder & Hardware Accel
+    if is_preview:
+        encoder = "libx264"
+        encoder_args = ["-preset", "ultrafast", "-crf", "28", "-threads", "0"]
+        decoder_hwaccel = None
+    else:
+        hw_info = detect_hardware_acceleration()
+        requested_gpu = (getattr(settings, "gpu_acceleration", "auto") or "auto").lower()
+        if requested_gpu == "auto":
+            encoder = hw_info.get("recommended_encoder", "libx264")
+        elif requested_gpu in ["qsv", "h264_qsv"] and hw_info.get("qsv"):
+            encoder = "h264_qsv"
+        elif requested_gpu in ["nvenc", "h264_nvenc"] and hw_info.get("nvenc"):
+            encoder = "h264_nvenc"
+        elif requested_gpu in ["amf", "h264_amf"] and hw_info.get("amf"):
+            encoder = "h264_amf"
+        else:
+            encoder = "libx264"
+
+        if encoder == "h264_qsv":
+            encoder_args = ["-preset", "faster", "-global_quality", "23", "-async_depth", "4"]
+            decoder_hwaccel = hw_info.get("recommended_decoder")
+        elif encoder == "h264_nvenc":
+            encoder_args = ["-preset", "p4", "-cq", "23"]
+            decoder_hwaccel = hw_info.get("recommended_decoder")
+        elif encoder == "h264_amf":
+            encoder_args = ["-quality", "balanced", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24"]
+            decoder_hwaccel = hw_info.get("recommended_decoder")
+        else:
+            logical_cores = os.cpu_count() or 4
+            encoder_args = ["-preset", "medium", "-crf", "22", "-threads", str(max(1, min(16, logical_cores - 1)))]
+            decoder_hwaccel = None
+
+    # Construct Filtergraph Parts
+    filter_parts = []
+    concat_inputs = []
+
+    for idx, seg in enumerate(edit_plan.segments):
+        ss = seg.source_start_ms / 1000.0
+        se = seg.source_end_ms / 1000.0
+        filter_parts.append(f"[0:v]trim=start={ss:.3f}:end={se:.3f},setpts=PTS-STARTPTS[v{idx}]")
+        if has_audio:
+            filter_parts.append(f"[0:a]atrim=start={ss:.3f}:end={se:.3f},asetpts=PTS-STARTPTS[a{idx}]")
+            concat_inputs.append(f"[v{idx}][a{idx}]")
+        else:
+            concat_inputs.append(f"[v{idx}]")
+
+    num_segs = len(edit_plan.segments)
+    if num_segs > 1:
+        all_inputs = "".join(concat_inputs)
+        if has_audio:
+            filter_parts.append(f"{all_inputs}concat=n={num_segs}:v=1:a=1[vcat][acat]")
+        else:
+            filter_parts.append(f"{all_inputs}concat=n={num_segs}:v=1:a=0[vcat]")
+    else:
+        filter_parts.append("[v0]null[vcat]")
+        if has_audio:
+            filter_parts.append("[a0]anull[acat]")
+
+    # Video Pipeline on [vcat]
+    sub_chain = ""
+    if ass_filename:
+        escaped_ass = ass_filename.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\''")
+        sub_chain = f",subtitles='{escaped_ass}'"
+
+    nv12_chain = ",format=nv12" if (encoder != "libx264" and not is_preview) else ""
+
+    if should_burn_logo and eff_logo_path:
+        logo_w_pct = getattr(clip, "logo_width_percent", None) or getattr(settings, "logo_width_percent", 0.18) or 0.18
+        logo_pos_x = getattr(clip, "logo_pos_x_percent", None) or getattr(settings, "logo_pos_x_percent", 0.85) or 0.85
+        logo_pos_y = getattr(clip, "logo_pos_y_percent", None) or getattr(settings, "logo_pos_y_percent", 0.12) or 0.12
+        logo_opacity = getattr(clip, "logo_opacity", None) or getattr(settings, "logo_opacity", 1.0) or 1.0
+
+        logo_target_w = max(16, int(round(target_w * max(0.04, min(0.70, float(logo_w_pct))))))
+        logo_target_w = (logo_target_w // 2) * 2
+        logo_center_x = int(target_w * max(0.0, min(1.0, float(logo_pos_x))))
+        logo_center_y = int(target_h * max(0.0, min(1.0, float(logo_pos_y))))
+        x_expr = f"max(0,{logo_center_x}-w/2)"
+        y_expr = f"max(0,{logo_center_y}-h/2)"
+        escaped_logo = eff_logo_path.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\''")
+        alpha_val = max(0.05, min(1.0, float(logo_opacity)))
+
+        filter_parts.append(
+            f"[vcat]{base_filter}[vbase];"
+            f"movie='{escaped_logo}',scale=w={logo_target_w}:h=-1,format=rgba,colorchannelmixer=aa={alpha_val:.2f}[logo];"
+            f"[vbase][logo]overlay=x='{x_expr}':y='{y_expr}'{sub_chain}{nv12_chain}[outv]"
+        )
+    else:
+        filter_parts.append(f"[vcat]{base_filter}{sub_chain}{nv12_chain}[outv]")
+
+    # Audio Pipeline on [acat]
+    if has_audio:
+        audio_effects = edit_plan.audio_effects if edit_plan.censor_enabled else []
+        if audio_effects:
+            duck_conditions = []
+            beep_effects = []
+            for eff in audio_effects:
+                st = max(0.0, eff.output_start_ms / 1000.0)
+                et = min(total_out_dur_sec, eff.output_end_ms / 1000.0)
+                if et > st:
+                    duck_conditions.append(f"between(t,{st:.3f},{et:.3f})")
+                    if eff.type == "beep":
+                        beep_effects.append((st, et, et - st))
+
+            if duck_conditions:
+                combined_cond = "+".join(duck_conditions)
+                filter_parts.append(f"[acat]volume=enable='{combined_cond}':volume=0[ducked]")
+            else:
+                filter_parts.append("[acat]anull[ducked]")
+
+            if beep_effects:
+                freq = getattr(settings, "censor_beep_frequency", 1000) or 1000
+                beep_tags = ["[ducked]"]
+                for b_idx, (b_st, b_et, b_dur) in enumerate(beep_effects):
+                    b_tag = f"[b{b_idx}]"
+                    b_delayed = f"[del_b{b_idx}]"
+                    del_ms = int(round(b_st * 1000))
+                    filter_parts.append(f"sine=frequency={freq}:duration={b_dur:.3f},aformat=channel_layouts=stereo{b_tag}")
+                    filter_parts.append(f"{b_tag}adelay={del_ms}|{del_ms}{b_delayed}")
+                    beep_tags.append(b_delayed)
+                amix_inputs = len(beep_tags)
+                all_beeps_str = "".join(beep_tags)
+                filter_parts.append(f"{all_beeps_str}amix=inputs={amix_inputs}:duration=first:dropout_transition=0:normalize=0[outa]")
+            else:
+                filter_parts.append("[ducked]anull[outa]")
+        else:
+            filter_parts.append("[acat]anull[outa]")
+    else:
+        filter_parts.append(f"aevalsrc=0:d={total_out_dur_sec:.3f}[outa]")
+
+    complex_filter = ";".join(filter_parts)
+
+    cmd = [ffmpeg_bin, "-y"]
+    if decoder_hwaccel and not is_preview:
+        cmd.extend(["-hwaccel", decoder_hwaccel])
+    cmd.extend([
+        "-i", source_media.file_path,
+        "-filter_complex", complex_filter,
+        "-map", "[outv]",
+        "-map", "[outa]",
+        "-c:v", encoder,
+    ])
+    cmd.extend(encoder_args)
+    cmd.extend([
+        "-c:a", "aac",
+        "-b:a", "128k" if is_preview else "192k",
+        "-ac", "2",
+        "-ar", "48000",
+        "-movflags", "+faststart",
+        "-progress", "pipe:1",
+        "-nostats",
+        output_path
+    ])
+
+    if progress_callback:
+        mode_label = "preview proxy" if is_preview else "final render"
+        progress_callback(15.0, f"Rendering {mode_label} ({total_out_dur_sec:.1f}s)...")
+
+    startupinfo = None
+    if os.name == 'nt':
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+
+    reset_export_cancellation()
+    retcode, last_stderr = _run_ffmpeg_export_process(
+        cmd=cmd,
+        cwd=output_dir,
+        duration_sec=total_out_dur_sec,
+        clip_title=clip.title,
+        progress_callback=progress_callback,
+        startupinfo=startupinfo
+    )
+
+    if ass_filename:
+        temp_ass_path = os.path.join(output_dir, ass_filename)
+        if os.path.exists(temp_ass_path):
+            try:
+                os.remove(temp_ass_path)
+            except OSError:
+                pass
+
+    if retcode != 0 or not os.path.exists(output_path):
+        err_msg = last_stderr.strip() or "Unknown FFmpeg rendering error"
+        raise RuntimeError(f"ERR_RENDER_FAILED: Rendering failed: {err_msg}")
+
+    st = os.stat(output_path)
+    if st.st_size < 1024:
+        raise RuntimeError(f"ERR_RENDER_CORRUPT: Output file is too small ({st.st_size} bytes)")
+
+    probe = probe_media_file(output_path)
+    if not probe.has_video:
+        raise RuntimeError("ERR_RENDER_INVALID: Output contains no video stream.")
+    if has_audio and not probe.has_audio:
+        raise RuntimeError("ERR_RENDER_INVALID: Output is missing expected audio stream.")
+
+    if progress_callback:
+        progress_callback(100.0, "Rendering complete.")
+
+    return output_path
+
+def generate_preview_proxy(
+    source_media: MediaMetadata,
+    clip: NormalizedClip,
+    edit_plan: EditPlan,
+    transcript: TranscriptData,
+    settings: ProjectSettings,
+    preview_output_path: str,
+    progress_callback: Optional[Callable[[float, str], None]] = None
+) -> str:
+    """
+    Renders an ultra-fast, browser-compatible preview proxy for a clip with an EditPlan.
+    Runs ffprobe validation on the resulting proxy.
+    """
+    return render_edit_plan(
+        source_media=source_media,
+        clip=clip,
+        edit_plan=edit_plan,
+        transcript=transcript,
+        settings=settings,
+        output_path=preview_output_path,
+        is_preview=True,
+        progress_callback=progress_callback
+    )

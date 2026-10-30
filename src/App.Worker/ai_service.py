@@ -72,7 +72,10 @@ def create_manual_handoff_packet(
     chunk_index: int = 0,
     max_chunk_chars: int = 25000,
     single_prompt: Optional[bool] = None,
-    custom_style: Optional[str] = None
+    custom_style: Optional[str] = None,
+    hook_to_context: bool = False,
+    remove_silences: bool = False,
+    auto_censor: bool = False
 ) -> Dict[str, Any]:
     """
     Builds the complete manual handoff packet for the user to copy/paste
@@ -90,6 +93,40 @@ def create_manual_handoff_packet(
     custom_style_block = ""
     if custom_style and custom_style.strip():
         custom_style_block = f"\nCUSTOM STYLE & EDITORIAL FOCUS:\n- Focus specifically on: {custom_style.strip()}\n- Prioritize highlights, topics, tone, and pacing aligning with this focus.\n"
+
+    editing_config_lines = []
+    if hook_to_context or remove_silences or auto_censor:
+        editing_config_lines.append("\nCLIPXTON EDITING CONFIGURATION")
+        if hook_to_context:
+            editing_config_lines.append("- Hook to Context: ENABLED")
+        if remove_silences:
+            editing_config_lines.append("- Remove Silences: ENABLED (Processed locally by Clipxton)")
+        if auto_censor:
+            editing_config_lines.append("- Auto-Censor: ENABLED (Processed locally by Clipxton)")
+
+    if hook_to_context:
+        editing_config_lines.append(
+            "\nHOOK-TO-CONTEXT REQUIREMENTS:\n"
+            "1. Identify a compelling 2–4 second moment within each selected clip (creates curiosity, surprise, or excitement).\n"
+            "2. Return its exact original source timestamps in 'edit_plan.hook' (start_sec and end_sec).\n"
+            "3. Provide a concise reason why this hook is attention-grabbing."
+        )
+
+    if remove_silences:
+        editing_config_lines.append(
+            "\nSILENCE REMOVAL NOTICE:\n"
+            "Silence removal is processed locally by Clipxton using Silero VAD.\n"
+            "Do NOT invent silence timestamps or silence-removal instructions."
+        )
+
+    if auto_censor:
+        editing_config_lines.append(
+            "\nAUTO-CENSOR NOTICE:\n"
+            "Audio profanity censorship is processed locally by Clipxton using word-level timestamps.\n"
+            "Do NOT invent censor timestamps."
+        )
+
+    editing_instructions_block = "\n".join(editing_config_lines) + "\n" if editing_config_lines else ""
 
     # Format transcript lines
     formatted_lines = []
@@ -131,10 +168,50 @@ def create_manual_handoff_packet(
 
     part_header = f" (Part {safe_chunk_idx + 1} of {total_chunks})" if total_chunks > 1 else ""
 
+    if hook_to_context:
+        schema_format_text = """REQUIRED JSON FORMAT (Schema 2.0):
+{
+  "schema_version": "2.0",
+  "clips": [
+    {
+      "id": 1,
+      "start_sec": 135.0,
+      "end_sec": 148.0,
+      "title": "Catchy 4-7 Word Hook Title",
+      "rationale": "High curiosity and retention reason",
+      "tags": ["hook", "reaction"],
+      "score": 0.95,
+      "edit_plan": {
+        "hook": {
+          "enabled": true,
+          "start_sec": 143.0,
+          "end_sec": 145.0,
+          "reason": "The dramatic reaction is the strongest attention-grabbing moment."
+        }
+      }
+    }
+  ]
+}"""
+    else:
+        schema_format_text = """REQUIRED JSON FORMAT:
+{
+  "clips": [
+    {
+      "id": 1,
+      "start_sec": 14.5,
+      "end_sec": 42.0,
+      "title": "Engaging Hook Title",
+      "rationale": "High curiosity and retention reason",
+      "tags": ["hook", "insight"],
+      "score": 0.94
+    }
+  ]
+}"""
+
     full_packet = f"""================================================================================
 AI CLIPPER — VIRAL SHORT CLIPS SELECTION REQUEST{part_header}
 {style_info_line}================================================================================
-{custom_style_block}
+{custom_style_block}{editing_instructions_block}
 {prompt_text}
 
 CRITICAL RULES:
@@ -143,20 +220,7 @@ CRITICAL RULES:
 2. Return between {max(1, clip_count - 2)} and {clip_count} clips.
 3. You must respond ONLY with the JSON object. Do not include introductory text, explanations, or markdown code blocks.
 
-REQUIRED JSON FORMAT:
-{{
-  "clips": [
-    {{
-      "id": 1,
-      "start_sec": 14.5,
-      "end_sec": 42.0,
-      "title": "Engaging Hook Title",
-      "rationale": "High curiosity and retention reason",
-      "tags": ["hook", "insight"],
-      "score": 0.94
-    }}
-  ]
-}}
+{schema_format_text}
 
 ================================================================================
 TRANSCRIPT:
@@ -297,11 +361,17 @@ def validate_and_normalize_ai_response(
     max_video_sec = media_duration_ms / 1000.0 if media_duration_ms > 0 else 7200.0
     min_clip_sec = min(float(min_duration_sec), max_video_sec)
     max_clip_sec = min(float(max_duration_sec), max_video_sec)
-    parsed_clips: List[Tuple[float, float, str, str, List[str], float]] = []
+    parsed_clips: List[Tuple[float, float, str, str, List[str], float, Optional[float], Optional[float], Optional[str]]] = []
 
     for idx, c in enumerate(raw_clips):
         if not isinstance(c, dict):
             continue
+
+        # Security validation: reject arbitrary commands, local paths, or filtergraphs
+        dangerous_keys = ["filter_complex", "filtergraph", "ffmpeg", "exec", "cmd", "shell", "eval", "system"]
+        for d_key in dangerous_keys:
+            if d_key in c:
+                raise ValueError(f"ERR_SCHEMA_SECURITY: Malicious or unsupported field '{d_key}' detected in AI response.")
 
         title = str(c.get("title", f"Clip #{idx + 1}")).strip()
         rationale = str(c.get("rationale", c.get("reason", "Selected by AI"))).strip()
@@ -362,22 +432,52 @@ def validate_and_normalize_ai_response(
         if duration < 0.5:
             continue
 
-        parsed_clips.append((start_s, end_s, title, rationale, tags, score))
+        # Extract Hook to Context from Edit Plan (Schema V2)
+        hook_start_s: Optional[float] = None
+        hook_end_s: Optional[float] = None
+        hook_reason: Optional[str] = None
+
+        edit_plan_raw = c.get("edit_plan") or c.get("editPlan") or {}
+        if isinstance(edit_plan_raw, dict):
+            for d_key in dangerous_keys:
+                if d_key in edit_plan_raw:
+                    raise ValueError(f"ERR_SCHEMA_SECURITY: Malicious or unsupported field '{d_key}' in edit_plan.")
+            hook_data = edit_plan_raw.get("hook") or {}
+            if isinstance(hook_data, dict) and hook_data.get("enabled", True) is not False:
+                raw_h_s = hook_data.get("start_sec", hook_data.get("start", hook_data.get("start_time")))
+                raw_h_e = hook_data.get("end_sec", hook_data.get("end", hook_data.get("end_time")))
+                if raw_h_s is not None and raw_h_e is not None:
+                    h_s = parse_time_to_seconds(raw_h_s)
+                    h_e = parse_time_to_seconds(raw_h_e)
+                    if max_video_sec > 0:
+                        if h_s > max_video_sec and (h_s / 1000.0) <= max_video_sec:
+                            h_s /= 1000.0
+                        if h_e > max_video_sec and (h_e / 1000.0) <= max_video_sec:
+                            h_e /= 1000.0
+                    # Clamp hook safely within clip bounds
+                    h_s = max(start_s, min(h_s, end_s - 0.5))
+                    h_e = min(end_s, max(h_e, h_s + 1.0))
+                    if h_e > h_s:
+                        hook_start_s = h_s
+                        hook_end_s = h_e
+                        hook_reason = str(hook_data.get("reason", "")).strip() or None
+
+        parsed_clips.append((start_s, end_s, title, rationale, tags, score, hook_start_s, hook_end_s, hook_reason))
 
     if not parsed_clips:
         raise ValueError("ERR_SCHEMA_NO_VALID_CLIPS: No valid clips could be parsed from the model response.")
 
     # Sort descending by score to keep highest quality clips during deduplication
     parsed_clips.sort(key=lambda x: x[5], reverse=True)
-    accepted_clips: List[Tuple[float, float, str, str, List[str], float]] = []
+    accepted_clips: List[Tuple[float, float, str, str, List[str], float, Optional[float], Optional[float], Optional[str]]] = []
 
     for candidate in parsed_clips:
-        c_start, c_end, _, _, _, _ = candidate
+        c_start, c_end, _, _, _, _, _, _, _ = candidate
         c_dur = c_end - c_start
         overlap_found = False
 
         for existing in accepted_clips:
-            e_start, e_end, _, _, _, _ = existing
+            e_start, e_end, _, _, _, _, _, _, _ = existing
             e_dur = e_end - e_start
 
             inter_start = max(c_start, e_start)
@@ -395,10 +495,13 @@ def validate_and_normalize_ai_response(
     accepted_clips.sort(key=lambda x: x[0])
 
     normalized_result: List[NormalizedClip] = []
-    for i, (st, et, title, rationale, tags, score) in enumerate(accepted_clips):
+    for i, (st, et, title, rationale, tags, score, hs, he, hreason) in enumerate(accepted_clips):
         start_ms = int(st * 1000)
         end_ms = int(et * 1000)
         clip_id = f"clip_{i + 1}_{int(st)}s"
+
+        hook_s_ms = int(hs * 1000) if hs is not None else None
+        hook_e_ms = int(he * 1000) if he is not None else None
 
         normalized_result.append(NormalizedClip(
             id=clip_id,
@@ -413,7 +516,10 @@ def validate_and_normalize_ai_response(
             status="suggested",
             export_status="idle",
             crop_x_percent=0.5,
-            crop_mode=None
+            crop_mode=None,
+            hook_start_ms=hook_s_ms,
+            hook_end_ms=hook_e_ms,
+            hook_reason=hreason
         ))
 
     return normalized_result

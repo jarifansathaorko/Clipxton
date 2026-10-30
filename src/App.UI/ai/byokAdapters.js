@@ -88,6 +88,25 @@ function normalizeClips(parsed, mediaDurationSec = 0) {
     const startMs = Math.round(startSec * 1000);
     const endMs = Math.round(endSec * 1000);
 
+    let hookStartMs = null;
+    let hookEndMs = null;
+    let hookReason = null;
+    const editPlan = item.edit_plan || item.editPlan;
+    if (editPlan && typeof editPlan === 'object' && editPlan.hook) {
+      const h = editPlan.hook;
+      let hs = parseFloat(h.start_sec ?? h.start ?? 0);
+      let he = parseFloat(h.end_sec ?? h.end ?? 0);
+      if (!isNaN(hs) && !isNaN(he) && he > hs) {
+        hs = Math.max(startSec, Math.min(hs, endSec - 0.5));
+        he = Math.min(endSec, Math.max(he, hs + 1.0));
+        if (he > hs) {
+          hookStartMs = Math.round(hs * 1000);
+          hookEndMs = Math.round(he * 1000);
+          hookReason = String(h.reason || '').trim() || null;
+        }
+      }
+    }
+
     result.push({
       id: `clip_${i + 1}_${Math.round(startSec)}s`,
       start_ms: startMs,
@@ -101,26 +120,63 @@ function normalizeClips(parsed, mediaDurationSec = 0) {
       status: 'suggested',
       export_status: 'idle',
       crop_x_percent: 0.5,
-      crop_mode: null
+      crop_mode: null,
+      hook_start_ms: hookStartMs,
+      hook_end_ms: hookEndMs,
+      hook_reason: hookReason
     });
   }
   return result;
 }
 
-function buildClipPrompt(promptText, clipCount = 5, customStyle = '') {
+function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOptions = {}) {
   const target = Math.min(Math.max(1, parseInt(clipCount) || 5), 10);
   let focusBlock = '';
   if (customStyle && typeof customStyle === 'string' && customStyle.trim()) {
     focusBlock = `\nCUSTOM CLIPS REQUIREMENT / EDITORIAL MOMENT FOCUS:\n- The user specifically requested to find clips about: "${customStyle.trim()}".\n- Prioritize video moments, segments, and discussions focusing on this topic.\n`;
   }
-  return `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.
-Analyze the following transcript and identify the top ${target} most engaging, high-retention video clips.
-${focusBlock}
-CRITICAL RULES:
-1. Every clip start_sec and end_sec MUST be expressed in DECIMAL SECONDS (e.g. 14.5, 42.0). DO NOT use MM:SS timecodes.
-2. Return between 1 and ${target} clips.
-3. Respond ONLY with valid JSON matching this schema:
-{
+
+  let editingBlock = '';
+  const hookToContext = !!(editingOptions.hook_to_context || editingOptions.hook_to_context_enabled);
+  const removeSilences = !!(editingOptions.remove_silences || editingOptions.remove_silences_enabled);
+  const autoCensor = !!(editingOptions.auto_censor || editingOptions.auto_censor_enabled);
+
+  if (hookToContext || removeSilences || autoCensor) {
+    editingBlock = '\nCLIPXTON EDITING CONFIGURATION:\n';
+    if (hookToContext) editingBlock += '- Hook to Context: ENABLED\n';
+    if (removeSilences) editingBlock += '- Remove Silences: ENABLED (Handled locally by Clipxton)\n';
+    if (autoCensor) editingBlock += '- Auto-Censor: ENABLED (Handled locally by Clipxton)\n';
+  }
+
+  if (hookToContext) {
+    editingBlock += '\nHOOK-TO-CONTEXT REQUIREMENTS:\n' +
+      '1. Identify a compelling 2–4 second moment within each selected clip (creates curiosity, surprise, or excitement).\n' +
+      '2. Return its exact original source timestamps in "edit_plan.hook" (start_sec and end_sec).\n' +
+      '3. Provide a concise reason why this hook is attention-grabbing.\n';
+  }
+
+  const schemaBlock = hookToContext ? `{
+  "schema_version": "2.0",
+  "clips": [
+    {
+      "id": 1,
+      "start_sec": 14.5,
+      "end_sec": 42.0,
+      "title": "Engaging Hook Title",
+      "rationale": "High curiosity and retention reason",
+      "tags": ["hook", "viral"],
+      "score": 0.94,
+      "edit_plan": {
+        "hook": {
+          "enabled": true,
+          "start_sec": 24.0,
+          "end_sec": 27.0,
+          "reason": "Highest energy moment creates immediate suspense"
+        }
+      }
+    }
+  ]
+}` : `{
   "clips": [
     {
       "id": 1,
@@ -132,7 +188,16 @@ CRITICAL RULES:
       "score": 0.94
     }
   ]
-}
+}`;
+
+  return `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.
+Analyze the following transcript and identify the top ${target} most engaging, high-retention video clips.
+${focusBlock}${editingBlock}
+CRITICAL RULES:
+1. Every clip start_sec and end_sec MUST be expressed in DECIMAL SECONDS (e.g. 14.5, 42.0). DO NOT use MM:SS timecodes.
+2. Return between 1 and ${target} clips.
+3. Respond ONLY with valid JSON matching this schema:
+${schemaBlock}
 
 TRANSCRIPT:
 ${promptText}`;

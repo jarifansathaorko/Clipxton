@@ -187,7 +187,8 @@ let state = {
   totalChunks: 1,
   selectedClips: new Set(),
   projectsList: [],
-  preferredWhisperModel: ''
+  preferredWhisperModel: '',
+  applyToAllClips: false
 };
 
 let subtitleDragState = {
@@ -1620,6 +1621,7 @@ async function init() {
 
   // Setup UI listeners immediately for instant UI interactivity
   setupEventListeners();
+  setupEditingOptions();
   updateGeneratorNavVisibility();
   applySubtitlePresetStyle();
   applyPreviewAspectRatio('9:16');
@@ -1738,6 +1740,8 @@ function setupEventListeners() {
   setupProjectSelectorDropdown();
   setupSubtitleDragAndDrop();
   setupOnscreenTextControls();
+  setupLogoOverlayControls();
+  setupAdvancedSidebar();
   setupRedesignedGeneratorDeck();
   setupTemplateModal();
   setupEngineSetupModal();
@@ -2442,16 +2446,11 @@ function setupEventListeners() {
 
   function handleFontSizeChange(val) {
     const num = parseInt(val, 10) || 24;
-    if (subtitleSizeSelect && subtitleSizeSelect.value !== String(num)) subtitleSizeSelect.value = String(num);
-    if (settingsSubtitleSize && settingsSubtitleSize.value !== String(num)) settingsSubtitleSize.value = String(num);
-    if (state.currentProject && state.currentProject.settings) {
-      if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
-      state.currentProject.settings.subtitle_style.font_size = num;
-    }
     if (typeof deckState !== 'undefined' && deckState.subCustom) {
       deckState.subCustom.size = num;
     }
-    applySubtitlePresetStyle();
+    applySubtitleFontSize(num, true);
+    debouncedSaveProject();
     checkSettingsDirty();
   }
 
@@ -3093,7 +3092,7 @@ async function loadVideoFile(filePath) {
     state.videoLoaded = true;
     updateGeneratorNavVisibility();
     state.currentProject = {
-      version: '1.3.6',
+      version: '2.0.0',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -3735,6 +3734,11 @@ async function fetchAndDisplayChunk(chunkIdx) {
     return;
   }
   try {
+    const toggleHook = document.getElementById('toggle-hook-context');
+    const toggleSilences = document.getElementById('toggle-remove-silences');
+    const toggleCensor = document.getElementById('toggle-auto-censor');
+    const hookDur = parseFloat(document.getElementById('hook-duration-select')?.value) || 3.0;
+
     const packetRes = await window.api.getManualHandoffPacket({
       transcript: state.currentTranscript,
       genre: genre,
@@ -3743,7 +3747,12 @@ async function fetchAndDisplayChunk(chunkIdx) {
       min_duration_sec: minDur,
       max_duration_sec: maxDur,
       chunk_index: chunkIdx || 0,
-      single_prompt: true
+      single_prompt: true,
+      hook_to_context: toggleHook ? toggleHook.checked : false,
+      hook_duration_sec: hookDur,
+      remove_silences: toggleSilences ? toggleSilences.checked : false,
+      auto_censor: toggleCensor ? toggleCensor.checked : false,
+      censor_words: (typeof activeCensorWords !== 'undefined' && activeCensorWords.length > 0) ? activeCensorWords : undefined
     });
 
     const packet = packetRes.packet;
@@ -3799,6 +3808,83 @@ async function handleValidateAndApplyClips() {
     res.clips.forEach(clip => {
       clip.crop_mode = clip.crop_mode || activeCropMode;
     });
+
+    const isSilencesEnabled = document.getElementById('toggle-remove-silences')?.checked || false;
+    const isHookEnabled = document.getElementById('toggle-hook-context')?.checked || false;
+    const isCensorEnabled = document.getElementById('toggle-auto-censor')?.checked || false;
+    const censorStyle = document.getElementById('censor-text-style-select')?.value || 'f_star_k';
+    const censorSound = document.getElementById('censor-sound-effect-select')?.value || 'beep';
+    const sens = document.getElementById('silence-sensitivity-select')?.value || 'balanced';
+    const minPause = parseInt(document.getElementById('silence-min-pause-input')?.value, 10) || 500;
+    const retainPause = parseInt(document.getElementById('silence-retain-pause-input')?.value, 10) || 250;
+    const protectAudio = document.getElementById('check-silence-protect-non-speech')?.checked ?? true;
+    const replayHook = document.getElementById('check-replay-hook-in-context')?.checked ?? true;
+
+    if (isSilencesEnabled && state.currentProject?.source_media?.file_path) {
+      updateBottomBar({ title: 'Analyzing Speech Pauses', detail: 'Running Silero VAD...', status: 'busy' });
+      for (const clip of res.clips) {
+        try {
+          const silRes = await window.api.detectSilences({
+            audio_path: state.currentProject.source_media.file_path,
+            clip_start_ms: clip.start_ms,
+            clip_end_ms: clip.end_ms,
+            sensitivity: sens,
+            min_pause_ms: minPause,
+            retained_pause_ms: retainPause,
+            protect_non_speech: protectAudio
+          });
+          if (silRes && silRes.silences) {
+            clip.detected_silences = silRes.silences;
+          }
+        } catch (e) {
+          console.warn('Silence detection error on clip:', e);
+        }
+      }
+    }
+
+    const allWords = (state.currentTranscript?.segments || []).flatMap(s => s.words || []);
+    for (const clip of res.clips) {
+      if (isSilencesEnabled || isHookEnabled || isCensorEnabled || clip.edit_plan) {
+        const clipWords = allWords.filter(w => w.end_ms > clip.start_ms && w.start_ms < clip.end_ms);
+        const hookStart = clip.hook_start_ms !== undefined ? clip.hook_start_ms : null;
+        const hookEnd = clip.hook_end_ms !== undefined ? clip.hook_end_ms : null;
+
+        if (typeof buildClientEditPlan === 'function') {
+          const plan = buildClientEditPlan({
+            clipStartMs: clip.start_ms,
+            clipEndMs: clip.end_ms,
+            hookStartMs: isHookEnabled ? hookStart : null,
+            hookEndMs: isHookEnabled ? hookEnd : null,
+            replayHookInContext: replayHook,
+            silences: isSilencesEnabled ? (clip.detected_silences || []) : [],
+            censorIntervals: [],
+            censorSoundEffect: censorSound
+          });
+          clip.edit_plan = plan;
+
+          if (typeof remapTranscriptWords === 'function') {
+            clip.remapped_words = remapTranscriptWords(
+              clipWords,
+              plan,
+              isCensorEnabled ? (activeCensorWords || []) : [],
+              isCensorEnabled ? censorStyle : 'original'
+            );
+            if (isCensorEnabled) {
+              clip.censored_intervals = clip.remapped_words
+                .filter(w => w.is_censored)
+                .map(w => ({
+                  start_ms: w.start_ms,
+                  end_ms: w.end_ms,
+                  source_start_ms: w.source_start_ms,
+                  source_end_ms: w.source_end_ms,
+                  word: w.raw_word,
+                  replacement_text: w.word
+                }));
+            }
+          }
+        }
+      }
+    }
 
     state.currentProject.clips = res.clips;
     renderClipsDeck();
@@ -4014,11 +4100,25 @@ function selectClip(clipId) {
 
   const targetSec = (clip.start_ms || 0) / 1000.0;
   try {
-    if (!videoPlayer.src && state.currentProject && state.currentProject.source_media) {
-      videoPlayer.src = toLocalVideoUrl(state.currentProject.source_media.file_path);
-      videoPlayer.load();
+    const hasEditing = Boolean(
+      clip.preview_video_path ||
+      (clip.edit_plan && (clip.detected_silences?.length > 0 || clip.hook_start_ms !== undefined || clip.censored_intervals?.length > 0))
+    );
+    if (hasEditing && clip.preview_video_path) {
+      const previewUrl = toLocalVideoUrl(clip.preview_video_path);
+      if (videoPlayer.src !== previewUrl) {
+        videoPlayer.src = previewUrl;
+        videoPlayer.load();
+      }
+      videoPlayer.currentTime = 0;
+    } else if (state.currentProject && state.currentProject.source_media) {
+      const srcUrl = toLocalVideoUrl(state.currentProject.source_media.file_path);
+      if (videoPlayer.src !== srcUrl) {
+        videoPlayer.src = srcUrl;
+        videoPlayer.load();
+      }
+      videoPlayer.currentTime = targetSec;
     }
-    videoPlayer.currentTime = targetSec;
   } catch (err) {
     console.warn('Could not set videoPlayer.currentTime:', err);
   }
@@ -4046,6 +4146,15 @@ function selectClip(clipId) {
 
   // Restore clip's on-screen title text, position, and size
   updateOnscreenTextForActiveClip();
+
+  // Restore clip's logo / watermark overlay
+  updateLogoOverlayForActiveClip();
+
+  // If advanced customizer sidebar is open, sync its inputs with the newly active clip
+  const advSidebar = document.getElementById('advanced-editor-sidebar');
+  if (advSidebar && advSidebar.style.display !== 'none') {
+    syncSidebarFromActiveClip();
+  }
 
   // Force synchronous UI synchronization for transport timecode, playhead, and subtitle preview
   handleVideoTimeUpdate();
@@ -4140,10 +4249,17 @@ function handleVideoTimeUpdate() {
 
   const activeClip = getActiveClip();
   if (activeClip && state.isPlaying && !videoPlayer.seeking) {
-    if (curMs >= activeClip.end_ms) {
-      videoPlayer.currentTime = activeClip.start_ms / 1000.0;
-    } else if (curMs < activeClip.start_ms - 300) {
-      videoPlayer.currentTime = activeClip.start_ms / 1000.0;
+    const isPlayingProxy = activeClip.preview_video_path && videoPlayer.src && videoPlayer.src.includes(encodeURI(activeClip.preview_video_path).replace(/%5C/g, '/'));
+    if (isPlayingProxy) {
+      if (totalMs > 0 && curMs >= totalMs - 150) {
+        videoPlayer.currentTime = 0;
+      }
+    } else {
+      if (curMs >= activeClip.end_ms) {
+        videoPlayer.currentTime = activeClip.start_ms / 1000.0;
+      } else if (curMs < activeClip.start_ms - 300) {
+        videoPlayer.currentTime = activeClip.start_ms / 1000.0;
+      }
     }
   }
 
@@ -4272,8 +4388,8 @@ function renderActiveSubtitles(curMs) {
     }
   }
 
-  // Dragging ghost preview: only when user is actively dragging the overlay box
-  if (subtitleDragState.isDragging) {
+  // Dragging / Resizing ghost preview: only when user is actively dragging or resizing the overlay box
+  if (subtitleDragState.isDragging || subtitleDragState.isResizing) {
     subtitleOverlay.style.display = 'inline-flex';
     let dragSeg = findSegmentAtTime(curMs) || findNearestClipSegment(curMs, activeClip);
     if (dragSeg && dragSeg.words && dragSeg.words.length > 0) {
@@ -4285,6 +4401,53 @@ function renderActiveSubtitles(curMs) {
       subtitleText.textContent = activeClip ? (activeClip.title || 'Subtitle Preview') : 'Subtitle Preview';
     }
     return;
+  }
+
+  // Clipxton V2: If active clip has remapped words from AI editing engine (silence cuts, hook re-ordering, or auto-censor styling)
+  if (activeClip && activeClip.remapped_words && activeClip.remapped_words.length > 0) {
+    let queryMs = curMs;
+    const isPlayingProxy = activeClip.preview_video_path && videoPlayer.src && videoPlayer.src.includes(encodeURI(activeClip.preview_video_path).replace(/%5C/g, '/'));
+    if (!isPlayingProxy && typeof mapSourceTimeToOutput === 'function' && activeClip.edit_plan) {
+      const mapped = mapSourceTimeToOutput(Math.round(curMs), activeClip.edit_plan);
+      queryMs = mapped !== null ? mapped : curMs;
+    }
+
+    const wordsWithIdx = activeClip.remapped_words.map((w, idx) => ({
+      word: w.word,
+      start_ms: w.start_ms,
+      end_ms: w.end_ms,
+      origIndex: idx,
+      is_censored: w.is_censored
+    }));
+    const chunks = chunkWords2to3(wordsWithIdx);
+    let targetChunk = null;
+    for (let c = 0; c < chunks.length; c++) {
+      const ch = chunks[c];
+      if (queryMs >= ch[0].start_ms && queryMs <= ch[ch.length - 1].end_ms) {
+        targetChunk = ch;
+        break;
+      }
+    }
+
+    if (targetChunk) {
+      subtitleOverlay.style.display = 'inline-flex';
+      let activeWordIdx = -1;
+      for (let w = 0; w < targetChunk.length; w++) {
+        if (queryMs >= targetChunk[w].start_ms && queryMs <= targetChunk[w].end_ms) {
+          activeWordIdx = w;
+          break;
+        }
+      }
+      subtitleText.innerHTML = targetChunk.map((w, idx) => {
+        const isCurrent = idx === activeWordIdx;
+        const cls = isCurrent ? 'class="karaoke-word-active"' : '';
+        return `<span ${cls}>${escapeHtml(w.word)}</span>`;
+      }).join(' ');
+      return;
+    } else {
+      subtitleOverlay.style.display = 'none';
+      return;
+    }
   }
 
   // Strict export-matching subtitle lookup: only segments overlapping active clip boundaries
@@ -4381,14 +4544,36 @@ function renderActiveSubtitles(curMs) {
 
     subtitleOverlay.style.display = 'inline-flex';
 
-    const presetSelect = document.getElementById('preset-select');
-    const presetKey = presetSelect ? presetSelect.value : (state.currentProject?.settings?.subtitle_style?.preset || 'tiktok_pop');
+    const advSidebar = document.getElementById('advanced-editor-sidebar');
+    const isAdvOpen = advSidebar && advSidebar.style.display !== 'none';
+    const advPreset = document.getElementById('adv-sub-preset')?.value;
+    const projectStyle = state.currentProject?.settings?.subtitle_style || {};
+    const presetKey = (isAdvOpen && advPreset) || activeClip?.subtitle_preset || projectStyle.preset || 'tiktok_pop';
     const presetObj = (state.presets && state.presets[presetKey]) || BUILTIN_CAPTION_PRESETS[presetKey] || {};
     const isKaraoke = (presetObj.karaoke_effect !== false);
 
+    const advPri = document.getElementById('adv-sub-color-text')?.value;
+    const advHigh = document.getElementById('adv-sub-highlight-text')?.value;
+    const advStroke = document.getElementById('adv-sub-stroke-text')?.value;
+    const advStrokeW = document.getElementById('adv-sub-stroke-slider')?.value;
+
+    const effPriColor = (isAdvOpen && advPri) ? advPri : (activeClip?.subtitle_primary_color || projectStyle.primary_color || presetObj.primary_color || '#FFFFFF');
+    const effActiveColor = (isAdvOpen && advHigh) ? advHigh : (activeClip?.subtitle_highlight_color || projectStyle.highlight_color || presetObj.highlight_color || '#FFE600');
+    const effStrokeColor = (isAdvOpen && advStroke) ? advStroke : (activeClip?.subtitle_stroke_color || projectStyle.stroke_color || presetObj.stroke_color || '#000000');
+    const effStrokeW = (isAdvOpen && advStrokeW !== undefined) ? parseInt(advStrokeW, 10) : ((activeClip?.subtitle_stroke_width !== undefined) ? activeClip.subtitle_stroke_width : ((projectStyle.stroke_width !== undefined) ? projectStyle.stroke_width : (presetObj.stroke_width ?? 3)));
+
+    const effFont = (isAdvOpen && document.getElementById('adv-sub-font')?.value) || activeClip?.subtitle_font_family || projectStyle.font_family || presetObj.font_family || 'Arial, sans-serif';
+    const effCase = (isAdvOpen && document.getElementById('adv-sub-case')?.value) || activeClip?.subtitle_text_case || projectStyle.text_case || (presetKey === 'mrbeast_bold' ? 'uppercase' : 'normal');
+    const effTransform = (effCase === 'uppercase') ? 'uppercase' : (effCase === 'bold' ? 'capitalize' : 'none');
+
+    subtitleText.style.fontFamily = effFont;
+    subtitleText.style.textTransform = effTransform;
+
     const htmlWords = targetChunk.map((w) => {
       const isActive = isKaraoke && (w.origIndex === activeWordIndex);
-      return `<span class="${isActive ? 'subtitle-word-active' : 'subtitle-word-inactive'}">${w.word}</span>`;
+      const wordClass = isActive ? 'subtitle-word-active' : 'subtitle-word-inactive';
+      const wColor = isActive ? effActiveColor : effPriColor;
+      return `<span class="${wordClass}" style="color: ${wColor} !important; -webkit-text-stroke: ${effStrokeW}px ${effStrokeColor} !important; -webkit-text-stroke-width: ${effStrokeW}px !important; -webkit-text-stroke-color: ${effStrokeColor} !important;">${w.word}</span>`;
     });
     subtitleText.innerHTML = htmlWords.join(' ');
 
@@ -4419,10 +4604,15 @@ function renderActiveSubtitles(curMs) {
 }
 
 function applySubtitlePresetStyle() {
-  const presetSelect = document.getElementById('preset-select');
+  const advSidebar = document.getElementById('advanced-editor-sidebar');
+  const isAdvOpen = advSidebar && advSidebar.style.display !== 'none';
+  const advPreset = document.getElementById('adv-sub-preset')?.value;
   const settingsPresetSelect = document.getElementById('settings-preset-select');
   const projectStyle = state.currentProject?.settings?.subtitle_style || {};
-  const presetKey = (presetSelect && presetSelect.value) ||
+  const activeClip = getActiveClip();
+
+  const presetKey = (isAdvOpen && advPreset) ||
+                    activeClip?.subtitle_preset ||
                     (settingsPresetSelect && settingsPresetSelect.value) ||
                     projectStyle.preset ||
                     'tiktok_pop';
@@ -4431,42 +4621,93 @@ function applySubtitlePresetStyle() {
                  BUILTIN_CAPTION_PRESETS[presetKey] ||
                  BUILTIN_CAPTION_PRESETS['tiktok_pop'];
 
-  const sizeSelect = document.getElementById('subtitle-size-select');
+  const advSize = isAdvOpen ? parseInt(document.getElementById('adv-sub-size-slider')?.value, 10) : null;
   const settingsSizeSelect = document.getElementById('settings-subtitle-size');
-  const chosenSize = (sizeSelect && parseInt(sizeSelect.value, 10)) ||
+  const chosenSize = advSize ||
+                     (activeClip && activeClip.subtitle_font_size) ||
                      (settingsSizeSelect && parseInt(settingsSizeSelect.value, 10)) ||
                      projectStyle.font_size ||
                      preset.font_size || 28;
 
-  const fontFamily = preset.font_family || 'Arial, sans-serif';
+  const advFont = isAdvOpen ? document.getElementById('adv-sub-font')?.value : null;
+  const fontFamily = advFont || activeClip?.subtitle_font_family || projectStyle.font_family || preset.font_family || 'Arial, sans-serif';
   const fontWeight = preset.font_weight || '800';
-  const isBoxed = (presetKey === 'boxed_badge');
-  const isMrBeast = (presetKey === 'mrbeast_bold');
-  const textTransform = isMrBeast ? 'uppercase' : 'none';
-  const strokeWidth = (isBoxed || preset.stroke_width === 0) ? 0 : (preset.stroke_width ?? 3);
-  const activeColor = preset.highlight_color || '#FFE600';
-  const primaryColor = preset.primary_color || '#FFFFFF';
-  const strokeColor = preset.stroke_color || '#000000';
+  const advCase = isAdvOpen ? document.getElementById('adv-sub-case')?.value : null;
+  const customCase = advCase || activeClip?.subtitle_text_case || projectStyle.text_case || (presetKey === 'mrbeast_bold' ? 'uppercase' : 'none');
+  const textTransform = (customCase === 'uppercase') ? 'uppercase' : (customCase === 'bold' ? 'capitalize' : 'none');
+  const customBg = activeClip?.subtitle_background_box || projectStyle.background_box;
+  const isBoxed = (customBg === 'boxed' || customBg === true || presetKey === 'boxed_badge');
+  const isHighlightBg = (customBg === 'highlight');
+  const hasShadow = (activeClip?.subtitle_shadow !== undefined) ? activeClip.subtitle_shadow : ((projectStyle.shadow !== undefined) ? projectStyle.shadow : true);
+  const advStrokeW = isAdvOpen ? document.getElementById('adv-sub-stroke-slider')?.value : null;
+  const strokeWidth = (advStrokeW !== null && advStrokeW !== undefined) ? parseInt(advStrokeW, 10) : ((activeClip?.subtitle_stroke_width !== undefined) ? activeClip.subtitle_stroke_width : ((projectStyle.stroke_width !== undefined) ? projectStyle.stroke_width : (preset.stroke_width ?? 3)));
+  const advHigh = isAdvOpen ? document.getElementById('adv-sub-highlight-text')?.value : null;
+  const activeColor = advHigh || activeClip?.subtitle_highlight_color || projectStyle.highlight_color || preset.highlight_color || '#FFE600';
+  const advPri = isAdvOpen ? document.getElementById('adv-sub-color-text')?.value : null;
+  const primaryColor = advPri || activeClip?.subtitle_primary_color || projectStyle.primary_color || preset.primary_color || '#FFFFFF';
+  const advStroke = isAdvOpen ? document.getElementById('adv-sub-stroke-text')?.value : null;
+  const strokeColor = advStroke || activeClip?.subtitle_stroke_color || projectStyle.stroke_color || preset.stroke_color || '#000000';
 
   document.documentElement.style.setProperty('--sub-font-size', `${chosenSize}px`);
   document.documentElement.style.setProperty('--sub-font-family', fontFamily);
   document.documentElement.style.setProperty('--sub-font-weight', fontWeight);
   document.documentElement.style.setProperty('--sub-text-transform', textTransform);
   document.documentElement.style.setProperty('--sub-active-color', activeColor);
+  document.documentElement.style.setProperty('--sub-highlight-color', activeColor);
   document.documentElement.style.setProperty('--sub-primary-color', primaryColor);
   document.documentElement.style.setProperty('--sub-stroke-color', strokeColor);
   document.documentElement.style.setProperty('--sub-stroke-width', `${strokeWidth}px`);
+  updateSubtitleSizeSelectDropdown(chosenSize);
+
+  const subBoxWidth = activeClip?.subtitle_width_percent ?? projectStyle.width_percent ?? 0.90;
+
+  if (subtitleOverlay) {
+    subtitleOverlay.style.setProperty('--sub-font-family', fontFamily);
+    subtitleOverlay.style.setProperty('--sub-font-size', `${chosenSize}px`);
+    subtitleOverlay.style.setProperty('--sub-font-weight', fontWeight);
+    subtitleOverlay.style.setProperty('--sub-text-transform', textTransform);
+    subtitleOverlay.style.setProperty('--sub-active-color', activeColor);
+    subtitleOverlay.style.setProperty('--sub-highlight-color', activeColor);
+    subtitleOverlay.style.setProperty('--sub-primary-color', primaryColor);
+    subtitleOverlay.style.setProperty('--sub-stroke-color', strokeColor);
+    subtitleOverlay.style.setProperty('--sub-stroke-width', `${strokeWidth}px`);
+    subtitleOverlay.style.setProperty('--sub-box-width', `${(subBoxWidth * 100).toFixed(1)}%`);
+    subtitleOverlay.style.width = `${(subBoxWidth * 100).toFixed(1)}%`;
+    subtitleOverlay.style.maxWidth = `${(subBoxWidth * 100).toFixed(1)}%`;
+  }
 
   if (subtitleText) {
     subtitleText.style.fontSize = `${chosenSize}px`;
     subtitleText.style.fontFamily = fontFamily;
     subtitleText.style.fontWeight = fontWeight;
     subtitleText.style.textTransform = textTransform;
+    subtitleText.style.color = primaryColor;
+    subtitleText.style.webkitTextStroke = `${strokeWidth}px ${strokeColor}`;
+    subtitleText.style.webkitTextStrokeWidth = `${strokeWidth}px`;
+    subtitleText.style.webkitTextStrokeColor = strokeColor;
+    subtitleText.style.paintOrder = 'stroke fill';
+    subtitleText.style.textShadow = hasShadow ? '0 2px 6px rgba(0, 0, 0, 0.7)' : 'none';
+
+    subtitleText.querySelectorAll('.subtitle-word-active').forEach(el => {
+      el.style.color = activeColor;
+      el.style.webkitTextStroke = `${strokeWidth}px ${strokeColor}`;
+      el.style.webkitTextStrokeWidth = `${strokeWidth}px`;
+      el.style.webkitTextStrokeColor = strokeColor;
+      el.style.textShadow = hasShadow ? '0 2px 6px rgba(0, 0, 0, 0.7)' : 'none';
+    });
+    subtitleText.querySelectorAll('.subtitle-word-inactive').forEach(el => {
+      el.style.color = primaryColor;
+      el.style.webkitTextStroke = `${strokeWidth}px ${strokeColor}`;
+      el.style.webkitTextStrokeWidth = `${strokeWidth}px`;
+      el.style.webkitTextStrokeColor = strokeColor;
+      el.style.textShadow = hasShadow ? '0 2px 6px rgba(0, 0, 0, 0.7)' : 'none';
+    });
   }
 
   if (subtitleOverlay) {
     subtitleOverlay.style.fontFamily = fontFamily;
     subtitleOverlay.style.fontSize = `${chosenSize}px`;
+    subtitleOverlay.classList.toggle('no-shadow', !hasShadow);
 
     if (isBoxed) {
       subtitleOverlay.style.background = preset.background_box || 'rgba(0, 0, 0, 0.78)';
@@ -4474,6 +4715,12 @@ function applySubtitlePresetStyle() {
       subtitleOverlay.style.padding = '8px 18px';
       subtitleOverlay.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.6)';
       subtitleOverlay.classList.add('is-boxed-badge');
+    } else if (isHighlightBg) {
+      subtitleOverlay.style.background = activeColor;
+      subtitleOverlay.style.borderRadius = '6px';
+      subtitleOverlay.style.padding = '6px 14px';
+      subtitleOverlay.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.5)';
+      subtitleOverlay.classList.remove('is-boxed-badge');
     } else {
       subtitleOverlay.style.background = 'transparent';
       subtitleOverlay.style.borderRadius = 'var(--radius-sm)';
@@ -4721,13 +4968,20 @@ function getEffectiveExportSettings() {
   const s = JSON.parse(JSON.stringify(state.currentProject.settings || {}));
   const activeClip = targetClip || getActiveClip();
 
+  const advSubBurnIn = document.getElementById('adv-sub-burn-in');
   const deckBurnIn = document.getElementById('check-burn-in');
   const settingsBurnIn = document.getElementById('settings-check-burn-in');
-  const isBurnIn = deckBurnIn ? deckBurnIn.checked : (settingsBurnIn ? settingsBurnIn.checked : (s.subtitle_style?.burn_in ?? true));
+  const isBurnIn = (activeClip?.subtitle_burn_in !== undefined && activeClip?.subtitle_burn_in !== null)
+    ? activeClip.subtitle_burn_in
+    : (advSubBurnIn ? advSubBurnIn.checked : (deckBurnIn ? deckBurnIn.checked : (settingsBurnIn ? settingsBurnIn.checked : (s.subtitle_style?.burn_in ?? true))));
 
+  const advTitleBurnIn = document.getElementById('adv-title-burn-in');
   const deckBurnInTitle = document.getElementById('check-burn-in-title');
   const settingsBurnInTitle = document.getElementById('settings-check-burn-in-title');
-  const isBurnInTitle = deckBurnInTitle ? deckBurnInTitle.checked : (settingsBurnInTitle ? settingsBurnInTitle.checked : (s.burn_in_title ?? true));
+  const isBurnInTitle = (activeClip?.on_screen_text_enabled !== undefined && activeClip?.on_screen_text_enabled !== null)
+    ? activeClip.on_screen_text_enabled
+    : (advTitleBurnIn ? advTitleBurnIn.checked : (deckBurnInTitle ? deckBurnInTitle.checked : (settingsBurnInTitle ? settingsBurnInTitle.checked : (s.burn_in_title ?? true))));
+
   const customHeadline = deckState.headlineCustom || {};
   s.burn_in_title = (customHeadline.enabled !== undefined) ? customHeadline.enabled : isBurnInTitle;
   s.headline_style = { ...customHeadline };
@@ -4739,13 +4993,15 @@ function getEffectiveExportSettings() {
   const settingsSrt = document.getElementById('settings-check-export-srt');
   const isExportSrt = deckSrt ? deckSrt.checked : (settingsSrt ? settingsSrt.checked : (s.subtitle_style?.export_srt ?? true));
 
+  const advPreset = document.getElementById('adv-sub-preset')?.value;
   const deckPreset = document.getElementById('preset-select')?.value;
   const settingsPreset = document.getElementById('settings-preset-select')?.value;
-  const presetKey = deckPreset || settingsPreset || s.subtitle_style?.preset || 'tiktok_pop';
+  const presetKey = activeClip?.subtitle_preset || advPreset || deckPreset || settingsPreset || s.subtitle_style?.preset || 'tiktok_pop';
 
+  const advSubSize = parseInt(document.getElementById('adv-sub-size-slider')?.value, 10);
   const deckSize = parseInt(document.getElementById('subtitle-size-select')?.value, 10);
   const settingsSize = parseInt(document.getElementById('settings-subtitle-size')?.value, 10);
-  const fontSize = deckSize || settingsSize || s.subtitle_style?.font_size || 24;
+  const fontSize = activeClip?.subtitle_font_size || advSubSize || deckSize || settingsSize || s.subtitle_style?.font_size || 28;
 
   const presetObj = (state.presets && state.presets[presetKey]) ||
                     BUILTIN_CAPTION_PRESETS[presetKey] ||
@@ -4781,19 +5037,26 @@ function getEffectiveExportSettings() {
     burn_in: isBurnIn,
     export_srt: isExportSrt,
     font_size: fontSize,
-    font_family: isCustomMode ? (customSub.font || 'Poppins') : (s.subtitle_style?.font_family || presetObj.font_family || 'Arial'),
-    primary_color: isCustomMode ? (customSub.color || '#FFFFFF') : (s.subtitle_style?.primary_color || presetObj.primary_color || '#FFFFFF'),
-    highlight_color: isCustomMode ? (customSub.highlightColor || '#FFE600') : (s.subtitle_style?.highlight_color || presetObj.highlight_color || '#FFE600'),
-    stroke_color: isCustomMode ? (customSub.outlineColor || '#000000') : (s.subtitle_style?.stroke_color || presetObj.stroke_color || '#000000'),
-    stroke_width: isCustomMode ? (customSub.outlineWidth ?? 4) : ((s.subtitle_style?.stroke_width !== undefined) ? s.subtitle_style.stroke_width : (presetObj.stroke_width ?? 4)),
-    position: isCustomMode ? ((customSub.pos && customSub.pos.includes('center')) ? 'center' : ((customSub.pos && customSub.pos.includes('top')) ? 'top' : 'bottom')) : (s.subtitle_style?.position || presetObj.position || 'bottom'),
+    font_family: activeClip?.subtitle_font_family || s.subtitle_style?.font_family || (isCustomMode ? customSub.font : presetObj.font_family) || 'Arial',
+    text_case: activeClip?.subtitle_text_case || s.subtitle_style?.text_case || (presetKey === 'mrbeast_bold' ? 'uppercase' : 'normal'),
+    primary_color: activeClip?.subtitle_primary_color || s.subtitle_style?.primary_color || (isCustomMode ? customSub.color : presetObj.primary_color) || '#FFFFFF',
+    highlight_color: activeClip?.subtitle_highlight_color || s.subtitle_style?.highlight_color || (isCustomMode ? customSub.highlightColor : presetObj.highlight_color) || '#FFE600',
+    stroke_color: activeClip?.subtitle_stroke_color || s.subtitle_style?.stroke_color || (isCustomMode ? customSub.outlineColor : presetObj.stroke_color) || '#000000',
+    stroke_width: (activeClip?.subtitle_stroke_width !== undefined) ? activeClip.subtitle_stroke_width : ((s.subtitle_style?.stroke_width !== undefined) ? s.subtitle_style.stroke_width : ((isCustomMode && customSub.outlineWidth !== undefined) ? customSub.outlineWidth : (presetObj.stroke_width ?? 3))),
+    background_box: (activeClip?.subtitle_background_box !== undefined) ? activeClip.subtitle_background_box : ((s.subtitle_style?.background_box !== undefined) ? s.subtitle_style.background_box : (presetKey === 'boxed_badge')),
+    shadow: (activeClip?.subtitle_shadow !== undefined) ? activeClip.subtitle_shadow : ((s.subtitle_style?.shadow !== undefined) ? s.subtitle_style.shadow : true),
+    position: (activeClip?.subtitle_pos_x_percent !== undefined && activeClip?.subtitle_pos_y_percent !== undefined) ? 'custom' : (s.subtitle_style?.position || (isCustomMode ? ((customSub.pos && customSub.pos.includes('center')) ? 'center' : ((customSub.pos && customSub.pos.includes('top')) ? 'top' : 'bottom')) : (presetObj.position || 'bottom'))),
     margin_bottom: (s.subtitle_style?.margin_bottom !== undefined) ? s.subtitle_style.margin_bottom : (presetObj.margin_bottom ?? 80),
     karaoke_effect: presetObj.karaoke_effect !== false,
+    width_percent: (activeClip?.subtitle_width_percent !== undefined) ? activeClip.subtitle_width_percent : (s.subtitle_style?.width_percent ?? 0.90),
     pos_x_percent: subPosX,
     pos_y_percent: subPosY,
     title_font_size: titleFontSize,
-    title_font_family: activeClip?.on_screen_text_font_family || 'Montserrat',
-    title_color: activeClip?.on_screen_text_color || '#FFFFFF',
+    title_font_family: activeClip?.on_screen_text_font_family || s.title_font_family || 'Montserrat',
+    title_color: activeClip?.on_screen_text_color || s.title_color || '#FFFFFF',
+    title_stroke_color: activeClip?.on_screen_text_stroke_color || '#000000',
+    title_stroke_width: (activeClip?.on_screen_text_stroke_width !== undefined) ? activeClip.on_screen_text_stroke_width : 2,
+    title_case: activeClip?.on_screen_text_case || 'uppercase',
     title_pos_x_percent: titlePosX,
     title_pos_y_percent: titlePosY,
     title_width_percent: titleWidthPct
@@ -4801,11 +5064,80 @@ function getEffectiveExportSettings() {
 
   s.burn_in_title = isBurnInTitle;
   if (activeClip) {
+    if (activeClip.subtitle_preset === undefined) activeClip.subtitle_preset = presetKey;
+    if (activeClip.subtitle_font_family === undefined) activeClip.subtitle_font_family = s.subtitle_style.font_family;
+    if (activeClip.subtitle_font_size === undefined) activeClip.subtitle_font_size = fontSize;
+    if (activeClip.subtitle_primary_color === undefined) activeClip.subtitle_primary_color = s.subtitle_style.primary_color;
+    if (activeClip.subtitle_highlight_color === undefined) activeClip.subtitle_highlight_color = s.subtitle_style.highlight_color;
+    if (activeClip.subtitle_stroke_color === undefined) activeClip.subtitle_stroke_color = s.subtitle_style.stroke_color;
+    if (activeClip.subtitle_stroke_width === undefined) activeClip.subtitle_stroke_width = s.subtitle_style.stroke_width;
+    if (activeClip.subtitle_width_percent === undefined) activeClip.subtitle_width_percent = s.subtitle_style.width_percent;
     if (activeClip.on_screen_text_font_size === undefined) activeClip.on_screen_text_font_size = titleFontSize;
+    if (activeClip.on_screen_text_font_family === undefined) activeClip.on_screen_text_font_family = s.subtitle_style.title_font_family;
+    if (activeClip.on_screen_text_color === undefined) activeClip.on_screen_text_color = s.subtitle_style.title_color;
+    if (activeClip.on_screen_text_stroke_color === undefined) activeClip.on_screen_text_stroke_color = s.subtitle_style.title_stroke_color;
+    if (activeClip.on_screen_text_stroke_width === undefined) activeClip.on_screen_text_stroke_width = s.subtitle_style.title_stroke_width;
+    if (activeClip.on_screen_text_case === undefined) activeClip.on_screen_text_case = s.subtitle_style.title_case;
     if (activeClip.on_screen_text_pos_x_percent === undefined) activeClip.on_screen_text_pos_x_percent = titlePosX;
     if (activeClip.on_screen_text_pos_y_percent === undefined) activeClip.on_screen_text_pos_y_percent = titlePosY;
     if (activeClip.on_screen_text_width_percent === undefined) activeClip.on_screen_text_width_percent = titleWidthPct;
+    const visualWrapped = getOnscreenTextVisualLines();
+    if (visualWrapped) activeClip.on_screen_text_wrapped = visualWrapped;
   }
+
+  // Logo overlay export parameters
+  const effLogoPath = activeClip?.logo_path || s.logo_path || null;
+  const effLogoEnabled = (activeClip?.logo_enabled !== undefined && activeClip?.logo_enabled !== null)
+    ? activeClip.logo_enabled
+    : (s.logo_enabled ?? false);
+  const effLogoPosX = (activeClip?.logo_pos_x_percent !== undefined && activeClip?.logo_pos_x_percent !== null)
+    ? activeClip.logo_pos_x_percent
+    : (s.logo_pos_x_percent ?? 0.85);
+  const effLogoPosY = (activeClip?.logo_pos_y_percent !== undefined && activeClip?.logo_pos_y_percent !== null)
+    ? activeClip.logo_pos_y_percent
+    : (s.logo_pos_y_percent ?? 0.12);
+  const effLogoWidth = (activeClip?.logo_width_percent !== undefined && activeClip?.logo_width_percent !== null)
+    ? activeClip.logo_width_percent
+    : (s.logo_width_percent ?? 0.18);
+  const effLogoOpacity = (activeClip?.logo_opacity !== undefined && activeClip?.logo_opacity !== null)
+    ? activeClip.logo_opacity
+    : (s.logo_opacity ?? 1.0);
+
+  s.logo_path = effLogoPath;
+  s.logo_enabled = effLogoEnabled;
+  s.logo_pos_x_percent = effLogoPosX;
+  s.logo_pos_y_percent = effLogoPosY;
+  s.logo_width_percent = effLogoWidth;
+  s.logo_opacity = effLogoOpacity;
+
+  if (activeClip) {
+    if (activeClip.logo_path === undefined) activeClip.logo_path = effLogoPath;
+    if (activeClip.logo_enabled === undefined) activeClip.logo_enabled = effLogoEnabled;
+    if (activeClip.logo_pos_x_percent === undefined) activeClip.logo_pos_x_percent = effLogoPosX;
+    if (activeClip.logo_pos_y_percent === undefined) activeClip.logo_pos_y_percent = effLogoPosY;
+    if (activeClip.logo_width_percent === undefined) activeClip.logo_width_percent = effLogoWidth;
+    if (activeClip.logo_opacity === undefined) activeClip.logo_opacity = effLogoOpacity;
+  }
+
+  const toggleSilences = document.getElementById('toggle-remove-silences');
+  const toggleHook = document.getElementById('toggle-hook-context');
+  const toggleCensor = document.getElementById('toggle-auto-censor');
+
+  s.remove_silences_enabled = toggleSilences ? toggleSilences.checked : (s.remove_silences_enabled ?? false);
+  s.silence_sensitivity = document.getElementById('silence-sensitivity-select')?.value || s.silence_sensitivity || 'balanced';
+  s.silence_min_pause_ms = parseInt(document.getElementById('silence-min-pause-input')?.value, 10) || s.silence_min_pause_ms || 500;
+  s.silence_retained_pause_ms = parseInt(document.getElementById('silence-retain-pause-input')?.value, 10) || s.silence_retained_pause_ms || 250;
+  s.silence_protect_non_speech = document.getElementById('check-silence-protect-non-speech')?.checked ?? (s.silence_protect_non_speech ?? true);
+
+  s.hook_to_context_enabled = toggleHook ? toggleHook.checked : (s.hook_to_context_enabled ?? false);
+  s.hook_duration_sec = parseFloat(document.getElementById('hook-duration-select')?.value) || s.hook_duration_sec || 3.0;
+  s.replay_hook_in_context = document.getElementById('check-replay-hook-in-context')?.checked ?? (s.replay_hook_in_context ?? true);
+  s.auto_hook_selection = document.getElementById('check-auto-hook-selection')?.checked ?? (s.auto_hook_selection ?? true);
+
+  s.auto_censor_enabled = toggleCensor ? toggleCensor.checked : (s.auto_censor_enabled ?? false);
+  s.censor_caption_style = document.getElementById('censor-text-style-select')?.value || s.censor_caption_style || 'f_star_k';
+  s.censor_sound_effect = document.getElementById('censor-sound-effect-select')?.value || s.censor_sound_effect || 'beep';
+  s.censor_words = (typeof activeCensorWords !== 'undefined' && activeCensorWords.length > 0) ? activeCensorWords : (s.censor_words || defaultCensorWords);
 
   s.crop_mode = getActiveCropMode();
   s.aspect_ratio = state.currentProject.settings.aspect_ratio || '9:16';
@@ -5518,6 +5850,47 @@ async function loadProjectById(id) {
         const customGenreEl = document.getElementById('custom-genre-input');
         if (momentEl) momentEl.value = momentVal;
         if (customGenreEl) customGenreEl.value = momentVal;
+      }
+
+      // Restore Clipxton V2 Editing Options
+      const s = state.currentProject.settings;
+      const toggleSilences = document.getElementById('toggle-remove-silences');
+      const toggleHook = document.getElementById('toggle-hook-context');
+      const toggleCensor = document.getElementById('toggle-auto-censor');
+
+      if (toggleSilences) toggleSilences.checked = Boolean(s.remove_silences_enabled);
+      if (toggleHook) toggleHook.checked = Boolean(s.hook_to_context_enabled);
+      if (toggleCensor) toggleCensor.checked = Boolean(s.auto_censor_enabled);
+
+      const sensitivitySelect = document.getElementById('silence-sensitivity-select');
+      if (sensitivitySelect && s.silence_sensitivity) sensitivitySelect.value = s.silence_sensitivity;
+
+      const minPauseInput = document.getElementById('silence-min-pause-input');
+      if (minPauseInput && s.silence_min_pause_ms) minPauseInput.value = s.silence_min_pause_ms;
+
+      const retainPauseInput = document.getElementById('silence-retain-pause-input');
+      if (retainPauseInput && s.silence_retained_pause_ms) retainPauseInput.value = s.silence_retained_pause_ms;
+
+      const protectAudioCheck = document.getElementById('check-silence-protect-non-speech');
+      if (protectAudioCheck && s.silence_protect_non_speech !== undefined) protectAudioCheck.checked = s.silence_protect_non_speech;
+
+      const hookDurationSelect = document.getElementById('hook-duration-select');
+      if (hookDurationSelect && s.hook_duration_sec) hookDurationSelect.value = String(s.hook_duration_sec);
+
+      const replayHookCheck = document.getElementById('check-replay-hook-in-context');
+      if (replayHookCheck && s.replay_hook_in_context !== undefined) replayHookCheck.checked = s.replay_hook_in_context;
+
+      const autoHookCheck = document.getElementById('check-auto-hook-selection');
+      if (autoHookCheck && s.auto_hook_selection !== undefined) autoHookCheck.checked = s.auto_hook_selection;
+
+      const censorStyleSelect = document.getElementById('censor-text-style-select');
+      if (censorStyleSelect && s.censor_caption_style) censorStyleSelect.value = s.censor_caption_style;
+
+      const censorSoundSelect = document.getElementById('censor-sound-effect-select');
+      if (censorSoundSelect && s.censor_sound_effect) censorSoundSelect.value = s.censor_sound_effect;
+
+      if (Array.isArray(s.censor_words) && s.censor_words.length > 0) {
+        activeCensorWords = [...s.censor_words];
       }
     }
 
@@ -6747,7 +7120,7 @@ async function handleDeactivateDevice() {
 }
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '1.3.6';
+let currentAppVersion = '2.0.0';
 
 let updateBannerDismissedVersion = null;
 
@@ -7211,6 +7584,105 @@ async function populateProjectDropdownList() {
   }
 }
 
+// ==================== SUBTITLE SIZING & CONTROLS SYNC ====================
+function updateSubtitleSizeSelectDropdown(size) {
+  const select = document.getElementById('subtitle-size-select');
+  if (!select) return;
+
+  const sizeStr = String(Math.round(size));
+  let matched = false;
+  for (let i = 0; i < select.options.length; i++) {
+    if (select.options[i].value === sizeStr) {
+      select.selectedIndex = i;
+      matched = true;
+      break;
+    }
+  }
+
+  let customOpt = document.getElementById('opt-custom-subtitle-size');
+  if (!matched) {
+    if (!customOpt) {
+      customOpt = document.createElement('option');
+      customOpt.id = 'opt-custom-subtitle-size';
+      select.appendChild(customOpt);
+    }
+    customOpt.value = sizeStr;
+    customOpt.textContent = `Custom (${sizeStr}px)`;
+    select.value = sizeStr;
+  } else if (customOpt && select.value !== customOpt.value) {
+    customOpt.remove();
+  }
+
+  const settingsSizeSelect = document.getElementById('settings-subtitle-size');
+  if (settingsSizeSelect) {
+    settingsSizeSelect.value = sizeStr;
+  }
+}
+
+function applySubtitleFontSize(sizePx, updateDropdown = true) {
+  const size = Math.max(8, Math.min(96, Math.round(sizePx)));
+
+  document.documentElement.style.setProperty('--sub-font-size', `${size}px`);
+
+  const subText = document.getElementById('subtitle-text');
+  if (subText) {
+    subText.style.fontSize = `${size}px`;
+    subText.style.setProperty('--sub-font-size', `${size}px`);
+  }
+
+  const subOverlay = document.getElementById('subtitle-overlay');
+  if (subOverlay) {
+    subOverlay.style.fontSize = `${size}px`;
+    subOverlay.style.setProperty('--sub-font-size', `${size}px`);
+  }
+
+  const advSizeSlider = document.getElementById('adv-sub-size-slider');
+  const advSizeVal = document.getElementById('adv-sub-size-val');
+  if (advSizeSlider && advSizeSlider.value !== String(size)) advSizeSlider.value = size;
+  if (advSizeVal) advSizeVal.textContent = `${size}px`;
+
+  if (typeof deckState !== 'undefined' && deckState.subCustom) {
+    deckState.subCustom.size = size;
+  }
+  const subCustomInput = document.getElementById('sub-custom-size');
+  if (subCustomInput) {
+    subCustomInput.value = size;
+  }
+
+  if (updateDropdown) {
+    updateSubtitleSizeSelectDropdown(size);
+  }
+
+  if (state.currentProject && state.currentProject.settings) {
+    if (!state.currentProject.settings.subtitle_style) {
+      state.currentProject.settings.subtitle_style = {};
+    }
+    state.currentProject.settings.subtitle_style.font_size = size;
+  }
+
+  const activeClip = getActiveClip();
+  if (activeClip) {
+    activeClip.subtitle_font_size = size;
+  }
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
+
+  return size;
+}
+
+function resetSubtitleFontSize() {
+  const advPreset = document.getElementById('adv-sub-preset')?.value;
+  const presetKey = advPreset || state.currentProject?.settings?.subtitle_style?.preset || 'tiktok_pop';
+  const preset = (state.presets && state.presets[presetKey]) || BUILTIN_CAPTION_PRESETS[presetKey] || {};
+  const defaultSize = preset.font_size || 28;
+
+  applySubtitleFontSize(defaultSize, true);
+  debouncedSaveProject();
+  checkSettingsDirty();
+  showToast(`Subtitle size reset to ${defaultSize}px`, 'info', 1200);
+}
+
 // ==================== SUBTITLE DRAG & REPOSITION ====================
 function setupSubtitleDragAndDrop() {
   const overlay = document.getElementById('subtitle-overlay');
@@ -7242,28 +7714,48 @@ function setupSubtitleDragAndDrop() {
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
+
       subtitleDragState.isResizing = true;
       subtitleDragState.startMouseX = e.clientX;
       subtitleDragState.startMouseY = e.clientY;
-      const curSize = parseInt(document.getElementById('sub-custom-size')?.value, 10) || 42;
+
+      const activeClip = getActiveClip();
+      const curSelect = document.getElementById('subtitle-size-select');
+      const curText = document.getElementById('subtitle-text');
+      const curSize = (activeClip && activeClip.subtitle_font_size) ||
+                      (curSelect && parseInt(curSelect.value, 10)) ||
+                      state.currentProject?.settings?.subtitle_style?.font_size ||
+                      (curText && parseInt(curText.style.fontSize, 10)) ||
+                      (curText && parseInt(window.getComputedStyle(curText).fontSize, 10)) ||
+                      28;
+
       subtitleDragState.startFontSize = curSize;
       overlay.classList.add('is-resizing');
+      document.body.classList.add('is-resizing-subtitle');
+
+      const badgeSpan = document.querySelector('#subtitle-drag-badge span');
+      if (badgeSpan) badgeSpan.textContent = `Size: ${curSize}px`;
+    });
+
+    resizeHandle.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetSubtitleFontSize();
     });
   }
 
   window.addEventListener('mousemove', (e) => {
     if (subtitleDragState.isResizing) {
       e.preventDefault();
-      const delta = ((e.clientX - subtitleDragState.startMouseX) + (e.clientY - subtitleDragState.startMouseY)) / 2;
-      const newSize = Math.max(12, Math.min(96, Math.round((subtitleDragState.startFontSize || 42) + delta * 0.4)));
-      deckState.subCustom.size = newSize;
-      const subSizeInput = document.getElementById('sub-custom-size');
-      if (subSizeInput) subSizeInput.value = newSize;
-      const subTextEl = document.getElementById('subtitle-text');
-      if (subTextEl) subTextEl.style.setProperty('--sub-font-size', `${newSize}px`);
-      if (state.currentProject?.settings?.subtitle_style) {
-        state.currentProject.settings.subtitle_style.font_size = newSize;
-      }
+      const deltaX = e.clientX - subtitleDragState.startMouseX;
+      const deltaY = e.clientY - subtitleDragState.startMouseY;
+      const delta = (deltaX + deltaY) / 2;
+      const newSize = Math.max(8, Math.min(96, Math.round((subtitleDragState.startFontSize || 28) + delta * 0.35)));
+
+      applySubtitleFontSize(newSize, true);
+
+      const badgeSpan = document.querySelector('#subtitle-drag-badge span');
+      if (badgeSpan) badgeSpan.textContent = `Size: ${newSize}px`;
       return;
     }
 
@@ -7294,7 +7786,17 @@ function setupSubtitleDragAndDrop() {
     if (subtitleDragState.isResizing) {
       subtitleDragState.isResizing = false;
       overlay.classList.remove('is-resizing');
+      document.body.classList.remove('is-resizing-subtitle');
+
+      const badgeSpan = document.querySelector('#subtitle-drag-badge span');
+      if (badgeSpan) badgeSpan.textContent = 'Drag Subtitle';
+
+      if (state.applyToAllClips) {
+        syncActiveClipStylesToAllClips();
+      }
+
       debouncedSaveProject();
+      checkSettingsDirty();
       return;
     }
 
@@ -7325,6 +7827,10 @@ function setupSubtitleDragAndDrop() {
         activeClip.subtitle_pos_y_percent = pctY;
       }
 
+      if (state.applyToAllClips) {
+        syncActiveClipStylesToAllClips();
+      }
+
       debouncedSaveProject();
     }
   });
@@ -7348,11 +7854,20 @@ function applySubtitlePosition(pctX, pctY) {
   overlay.style.bottom = 'auto';
   overlay.style.right = 'auto';
   overlay.style.transform = 'translate(-50%, -50%)';
+
+  const clip = getActiveClip();
+  if (clip) {
+    clip.subtitle_pos_x_percent = x;
+    clip.subtitle_pos_y_percent = y;
+  }
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
 }
 
 function resetSubtitlePosition() {
-  const presetSelect = document.getElementById('preset-select');
-  const presetKey = presetSelect ? presetSelect.value : 'tiktok_pop';
+  const advPreset = document.getElementById('adv-sub-preset')?.value;
+  const presetKey = advPreset || state.currentProject?.settings?.subtitle_style?.preset || 'tiktok_pop';
   const preset = (state.presets && state.presets[presetKey]) ? state.presets[presetKey] : {};
   const defaultY = preset.position === 'center' ? 0.5 : (preset.position === 'top' ? 0.15 : 0.85);
 
@@ -7402,6 +7917,15 @@ function applyOnscreenTextPosition(pctX, pctY) {
   overlay.style.bottom = 'auto';
   overlay.style.right = 'auto';
   overlay.style.transform = 'translate(-50%, -50%)';
+
+  const clip = getActiveClip();
+  if (clip) {
+    clip.on_screen_text_pos_x_percent = x;
+    clip.on_screen_text_pos_y_percent = y;
+  }
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
 }
 
 function applyOnscreenTextWidth(widthPct) {
@@ -7412,6 +7936,14 @@ function applyOnscreenTextWidth(widthPct) {
   overlay.dataset.widthPct = clamped.toFixed(4);
   overlay.style.width = `${(clamped * 100).toFixed(2)}%`;
   overlay.style.setProperty('--title-box-width', `${(clamped * 100).toFixed(2)}%`);
+
+  const clip = getActiveClip();
+  if (clip) {
+    clip.on_screen_text_width_percent = clamped;
+  }
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
 }
 
 function applyOnscreenTextFontSize(sizePx) {
@@ -7420,10 +7952,51 @@ function applyOnscreenTextFontSize(sizePx) {
   const input = document.getElementById('onscreen-text-input');
   if (!overlay) return;
 
-  const validSize = Math.max(12, Math.min(54, sizePx));
+  const validSize = Math.max(8, Math.min(54, sizePx));
   overlay.style.setProperty('--title-font-size', `${validSize}px`);
   if (display) display.style.fontSize = `${validSize}px`;
   if (input) input.style.fontSize = `${validSize}px`;
+
+  const clip = getActiveClip();
+  if (clip) {
+    clip.on_screen_text_font_size = validSize;
+  }
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
+}
+
+function getOnscreenTextVisualLines() {
+  const display = document.getElementById('onscreen-text-display');
+  if (!display) return null;
+  const text = (display.innerText || display.textContent || '').trim();
+  if (!text) return '';
+  const words = text.split(/\s+/);
+  if (words.length <= 1) return text;
+
+  try {
+    const originalHtml = display.innerHTML;
+    display.innerHTML = words.map((w, idx) => `<span class="__wrap_w_${idx}" style="display:inline;">${w}</span>`).join(' ');
+    const spans = display.querySelectorAll('span');
+    const lines = [];
+    let curLine = [];
+    let lastTop = -1;
+    spans.forEach(span => {
+      const top = Math.round(span.offsetTop);
+      if (lastTop !== -1 && Math.abs(top - lastTop) > 4) {
+        if (curLine.length > 0) lines.push(curLine.join(' '));
+        curLine = [span.textContent];
+      } else {
+        curLine.push(span.textContent);
+      }
+      lastTop = top;
+    });
+    if (curLine.length > 0) lines.push(curLine.join(' '));
+    display.innerHTML = originalHtml;
+    return lines.join('\n');
+  } catch (e) {
+    return text;
+  }
 }
 
 function updateOnscreenTextForActiveClip() {
@@ -7439,8 +8012,8 @@ function updateOnscreenTextForActiveClip() {
   }
 
   // Check burn-in title toggle
-  const checkBurnTitle = document.getElementById('check-burn-in-title');
-  const isBurnInTitle = checkBurnTitle ? checkBurnTitle.checked : (state.currentProject?.settings?.burn_in_title !== false);
+  const advTitleBurnIn = document.getElementById('adv-title-burn-in');
+  const isBurnInTitle = advTitleBurnIn ? advTitleBurnIn.checked : (state.currentProject?.settings?.burn_in_title !== false);
   const isEnabled = (clip.on_screen_text_enabled !== false) && isBurnInTitle;
 
   if (isEnabled) {
@@ -7480,6 +8053,26 @@ function updateOnscreenTextForActiveClip() {
     ? clip.on_screen_text_font_size
     : 24;
   applyOnscreenTextFontSize(fontSize);
+
+  // Custom typography and styling
+  const fontFamily = clip.on_screen_text_font_family || state.currentProject?.settings?.title_font_family || 'Montserrat';
+  const color = clip.on_screen_text_color || '#FFFFFF';
+  const strokeColor = clip.on_screen_text_stroke_color || '#000000';
+  const strokeW = (clip.on_screen_text_stroke_width !== undefined) ? clip.on_screen_text_stroke_width : 2;
+  const rawCase = clip.on_screen_text_case || 'uppercase';
+  const textTransform = (rawCase === 'uppercase') ? 'uppercase' : (rawCase === 'bold' ? 'capitalize' : 'none');
+
+  overlay.style.setProperty('--title-font-family', fontFamily);
+  overlay.style.setProperty('--title-color', color);
+  overlay.style.setProperty('--title-stroke-color', strokeColor);
+  overlay.style.setProperty('--title-stroke-width', `${strokeW}px`);
+  overlay.style.setProperty('--title-text-transform', textTransform);
+
+  display.style.fontFamily = fontFamily;
+  display.style.color = color;
+  display.style.textTransform = textTransform;
+  display.style.webkitTextStroke = `${strokeW}px ${strokeColor}`;
+  display.style.paintOrder = 'stroke fill';
 }
 
 function startEditingOnscreenText() {
@@ -7689,6 +8282,9 @@ function setupOnscreenTextControls() {
         const currentFontSize = parseInt(getComputedStyle(overlay).getPropertyValue('--title-font-size'), 10) || 24;
         clip.on_screen_text_width_percent = currentWidthPct;
         clip.on_screen_text_font_size = currentFontSize;
+        if (state.applyToAllClips) {
+          syncActiveClipStylesToAllClips();
+        }
         debouncedSaveProject();
       }
     }
@@ -7712,6 +8308,9 @@ function setupOnscreenTextControls() {
       if (clip) {
         clip.on_screen_text_pos_x_percent = pctX;
         clip.on_screen_text_pos_y_percent = pctY;
+        if (state.applyToAllClips) {
+          syncActiveClipStylesToAllClips();
+        }
         debouncedSaveProject();
       }
     }
@@ -7750,6 +8349,1243 @@ function setupOnscreenTextControls() {
     dragBadge.addEventListener('dblclick', (e) => {
       e.stopPropagation();
       resetOnscreenTextPosition();
+    });
+  }
+}
+
+
+
+// ==================== LOGO / WATERMARK OVERLAY & CONTROLLER ====================
+let logoDragState = {
+  isDragging: false,
+  isResizing: false,
+  offsetX: 0,
+  offsetY: 0,
+  startMouseX: 0,
+  startMouseY: 0,
+  startWidthPct: 0.18,
+  startCanvasWidth: 300
+};
+
+function updateLogoOverlayForActiveClip() {
+  const overlay = document.getElementById('logo-overlay');
+  const img = document.getElementById('logo-overlay-img');
+  if (!overlay || !img) return;
+
+  const clip = getActiveClip();
+  const settings = state.currentProject?.settings;
+
+  const logoPath = clip?.logo_path || settings?.logo_path || null;
+  const isEnabled = (clip?.logo_enabled !== undefined && clip?.logo_enabled !== null)
+    ? clip.logo_enabled
+    : (settings?.logo_enabled ?? false);
+  const posX = (clip?.logo_pos_x_percent !== undefined && clip?.logo_pos_x_percent !== null)
+    ? clip.logo_pos_x_percent
+    : (settings?.logo_pos_x_percent ?? 0.85);
+  const posY = (clip?.logo_pos_y_percent !== undefined && clip?.logo_pos_y_percent !== null)
+    ? clip.logo_pos_y_percent
+    : (settings?.logo_pos_y_percent ?? 0.12);
+  const widthPct = (clip?.logo_width_percent !== undefined && clip?.logo_width_percent !== null)
+    ? clip.logo_width_percent
+    : (settings?.logo_width_percent ?? 0.18);
+  const opacity = (clip?.logo_opacity !== undefined && clip?.logo_opacity !== null)
+    ? clip.logo_opacity
+    : (settings?.logo_opacity ?? 1.0);
+
+  if (logoPath && isEnabled) {
+    img.src = toLocalVideoUrl(logoPath);
+    overlay.style.display = 'inline-flex';
+    overlay.style.left = `${(posX * 100).toFixed(2)}%`;
+    overlay.style.top = `${(posY * 100).toFixed(2)}%`;
+    overlay.style.setProperty('--logo-box-width', `${(widthPct * 100).toFixed(2)}%`);
+    overlay.style.width = `${(widthPct * 100).toFixed(2)}%`;
+    overlay.style.opacity = String(opacity);
+  } else {
+    overlay.style.display = 'none';
+  }
+
+  syncSidebarLogoInputs(logoPath, isEnabled, posX, posY, widthPct, opacity);
+}
+
+function applyLogoPosition(pctX, pctY) {
+  const overlay = document.getElementById('logo-overlay');
+  if (!overlay) return;
+  const clampedX = Math.max(0.04, Math.min(0.96, pctX));
+  const clampedY = Math.max(0.04, Math.min(0.96, pctY));
+
+  overlay.style.left = `${(clampedX * 100).toFixed(2)}%`;
+  overlay.style.top = `${(clampedY * 100).toFixed(2)}%`;
+
+  const clip = getActiveClip();
+  if (clip) {
+    clip.logo_pos_x_percent = clampedX;
+    clip.logo_pos_y_percent = clampedY;
+  }
+  if (state.currentProject?.settings) {
+    state.currentProject.settings.logo_pos_x_percent = clampedX;
+    state.currentProject.settings.logo_pos_y_percent = clampedY;
+  }
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
+}
+
+function applyLogoWidth(widthPct) {
+  const overlay = document.getElementById('logo-overlay');
+  if (!overlay) return;
+  const clampedW = Math.max(0.05, Math.min(0.60, widthPct));
+
+  overlay.style.setProperty('--logo-box-width', `${(clampedW * 100).toFixed(2)}%`);
+  overlay.style.width = `${(clampedW * 100).toFixed(2)}%`;
+
+  const slider = document.getElementById('adv-logo-size-slider');
+  const valBadge = document.getElementById('adv-logo-size-val');
+  const pctInt = Math.round(clampedW * 100);
+  if (slider) slider.value = pctInt;
+  if (valBadge) valBadge.textContent = `${pctInt}%`;
+
+  const clip = getActiveClip();
+  if (clip) clip.logo_width_percent = clampedW;
+  if (state.currentProject?.settings) state.currentProject.settings.logo_width_percent = clampedW;
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
+}
+
+function applyLogoOpacity(opacityVal) {
+  const overlay = document.getElementById('logo-overlay');
+  if (!overlay) return;
+  const clampedOp = Math.max(0.10, Math.min(1.0, opacityVal));
+  overlay.style.opacity = String(clampedOp);
+
+  const slider = document.getElementById('adv-logo-opacity-slider');
+  const valBadge = document.getElementById('adv-logo-opacity-val');
+  const pctInt = Math.round(clampedOp * 100);
+  if (slider) slider.value = pctInt;
+  if (valBadge) valBadge.textContent = `${pctInt}%`;
+
+  const clip = getActiveClip();
+  if (clip) clip.logo_opacity = clampedOp;
+  if (state.currentProject?.settings) state.currentProject.settings.logo_opacity = clampedOp;
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
+}
+
+function resetLogoOverlay() {
+  applyLogoPosition(0.85, 0.12);
+  applyLogoWidth(0.18);
+  applyLogoOpacity(1.0);
+  debouncedSaveProject();
+  showToast('Logo position and size reset to top-right (18%)', 'info', 1500);
+}
+
+function setupLogoOverlayControls() {
+  const overlay = document.getElementById('logo-overlay');
+  const canvas = document.getElementById('viewport-canvas');
+  const handle = document.getElementById('logo-resize-handle');
+  const badge = document.getElementById('logo-drag-badge');
+
+  if (!overlay || !canvas) return;
+
+  // Dragging to move logo
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('#logo-resize-handle')) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    logoDragState.isDragging = true;
+    overlay.classList.add('is-dragging');
+
+    const overlayRect = overlay.getBoundingClientRect();
+    const overlayCenterX = overlayRect.left + overlayRect.width / 2;
+    const overlayCenterY = overlayRect.top + overlayRect.height / 2;
+
+    logoDragState.offsetX = e.clientX - overlayCenterX;
+    logoDragState.offsetY = e.clientY - overlayCenterY;
+  });
+
+  // Corner resize handle
+  if (handle) {
+    handle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      logoDragState.isResizing = true;
+      overlay.classList.add('is-resizing');
+
+      const canvasRect = canvas.getBoundingClientRect();
+      const clip = getActiveClip();
+      const settings = state.currentProject?.settings;
+      logoDragState.startCanvasWidth = canvasRect.width;
+      logoDragState.startWidthPct = clip?.logo_width_percent || settings?.logo_width_percent || 0.18;
+      logoDragState.startMouseX = e.clientX;
+      logoDragState.startMouseY = e.clientY;
+    });
+
+    handle.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetLogoOverlay();
+    });
+  }
+
+  if (badge) {
+    badge.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetLogoOverlay();
+    });
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    if (logoDragState.isResizing) {
+      e.preventDefault();
+      const deltaX = e.clientX - logoDragState.startMouseX;
+      const deltaY = e.clientY - logoDragState.startMouseY;
+      const delta = (deltaX + deltaY) / 2;
+      const canvasW = logoDragState.startCanvasWidth || 300;
+      const newWidthPct = Math.max(0.05, Math.min(0.60, logoDragState.startWidthPct + (delta / canvasW) * 0.9));
+      applyLogoWidth(newWidthPct);
+      return;
+    }
+
+    if (logoDragState.isDragging) {
+      e.preventDefault();
+      const canvasRect = canvas.getBoundingClientRect();
+      const targetCenterX = e.clientX - logoDragState.offsetX;
+      const targetCenterY = e.clientY - logoDragState.offsetY;
+      const pctX = (targetCenterX - canvasRect.left) / canvasRect.width;
+      const pctY = (targetCenterY - canvasRect.top) / canvasRect.height;
+      applyLogoPosition(pctX, pctY);
+      return;
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (logoDragState.isDragging) {
+      logoDragState.isDragging = false;
+      overlay.classList.remove('is-dragging');
+      debouncedSaveProject();
+      checkSettingsDirty();
+    }
+    if (logoDragState.isResizing) {
+      logoDragState.isResizing = false;
+      overlay.classList.remove('is-resizing');
+      debouncedSaveProject();
+      checkSettingsDirty();
+    }
+  });
+}
+
+function syncSidebarLogoInputs(logoPath, isEnabled, posX, posY, widthPct, opacity) {
+  const emptyBox = document.getElementById('adv-logo-empty-box');
+  const filledBox = document.getElementById('adv-logo-filled-box');
+  const toggle = document.getElementById('adv-logo-toggle-enabled');
+  const thumbImg = document.getElementById('adv-logo-thumb-img');
+  const filenameSpan = document.getElementById('adv-logo-filename');
+  const sizeSlider = document.getElementById('adv-logo-size-slider');
+  const sizeVal = document.getElementById('adv-logo-size-val');
+  const opSlider = document.getElementById('adv-logo-opacity-slider');
+  const opVal = document.getElementById('adv-logo-opacity-val');
+
+  if (logoPath) {
+    if (emptyBox) emptyBox.style.display = 'none';
+    if (filledBox) filledBox.style.display = 'block';
+    if (thumbImg) thumbImg.src = toLocalVideoUrl(logoPath);
+    if (filenameSpan) filenameSpan.textContent = logoPath.split(/[\\/]/).pop();
+  } else {
+    if (emptyBox) emptyBox.style.display = 'flex';
+    if (filledBox) filledBox.style.display = 'none';
+  }
+
+  if (toggle) toggle.checked = !!isEnabled;
+  const sizeInt = Math.round((widthPct ?? 0.18) * 100);
+  if (sizeSlider) sizeSlider.value = sizeInt;
+  if (sizeVal) sizeVal.textContent = `${sizeInt}%`;
+
+  const opInt = Math.round((opacity ?? 1.0) * 100);
+  if (opSlider) opSlider.value = opInt;
+  if (opVal) opVal.textContent = `${opInt}%`;
+}
+
+// ==================== ADVANCED EDITOR SIDEBAR CONTROLLER ====================
+function openAdvancedSidebar(tabName = 'subtitles') {
+  const sidebar = document.getElementById('advanced-editor-sidebar');
+  if (!sidebar) return;
+
+  sidebar.style.display = 'flex';
+  switchAdvancedSidebarTab(tabName);
+  syncSidebarFromActiveClip();
+
+  // If opening Subtitle tab, ensure subtitle preview is visible on screen
+  if (tabName === 'subtitles') {
+    applySubtitleCustomStyleLive();
+  } else if (tabName === 'title') {
+    applyOnscreenTextStyleLive();
+  } else if (tabName === 'logo') {
+    updateLogoOverlayForActiveClip();
+  }
+}
+
+function closeAdvancedSidebar() {
+  const sidebar = document.getElementById('advanced-editor-sidebar');
+  if (sidebar) sidebar.style.display = 'none';
+}
+
+function switchAdvancedSidebarTab(tabName) {
+  const tabs = {
+    subtitles: { btn: document.getElementById('adv-tab-subtitles'), pane: document.getElementById('adv-pane-subtitles') },
+    title: { btn: document.getElementById('adv-tab-title'), pane: document.getElementById('adv-pane-title') },
+    logo: { btn: document.getElementById('adv-tab-logo'), pane: document.getElementById('adv-pane-logo') }
+  };
+
+  Object.keys(tabs).forEach(k => {
+    const item = tabs[k];
+    if (item.btn) item.btn.classList.toggle('active', k === tabName);
+    if (item.pane) item.pane.style.display = (k === tabName) ? 'flex' : 'none';
+  });
+
+  if (tabName === 'subtitles') {
+    applySubtitleCustomStyleLive();
+  } else if (tabName === 'title') {
+    applyOnscreenTextStyleLive();
+  } else if (tabName === 'logo') {
+    updateLogoOverlayForActiveClip();
+  }
+}
+
+// Live Subtitle Styling Engine (Updates canvas preview immediately)
+function applySubtitleCustomStyleLive() {
+  const fontEl = document.getElementById('adv-sub-font');
+  const sizeSlider = document.getElementById('adv-sub-size-slider');
+  const sizeVal = document.getElementById('adv-sub-size-val');
+  const caseEl = document.getElementById('adv-sub-case');
+  const colorText = document.getElementById('adv-sub-color-text');
+  const colorPicker = document.getElementById('adv-sub-color-picker');
+  const highText = document.getElementById('adv-sub-highlight-text');
+  const highPicker = document.getElementById('adv-sub-highlight-picker');
+  const strokeText = document.getElementById('adv-sub-stroke-text');
+  const strokePicker = document.getElementById('adv-sub-stroke-picker');
+  const strokeSlider = document.getElementById('adv-sub-stroke-slider');
+  const strokeVal = document.getElementById('adv-sub-stroke-val');
+  const widthSlider = document.getElementById('adv-sub-width-slider');
+  const widthVal = document.getElementById('adv-sub-width-val');
+  const bgEl = document.getElementById('adv-sub-bg');
+  const shadowEl = document.getElementById('adv-sub-shadow');
+  const burnInEl = document.getElementById('adv-sub-burn-in');
+  const presetEl = document.getElementById('adv-sub-preset');
+
+  const fontFamily = fontEl ? fontEl.value : 'Poppins';
+  const sizePx = sizeSlider ? (parseInt(sizeSlider.value, 10) || 28) : 28;
+  if (sizeVal) sizeVal.textContent = `${sizePx}px`;
+
+  const rawCase = caseEl ? caseEl.value : 'uppercase';
+  const textTransform = (rawCase === 'uppercase') ? 'uppercase' : (rawCase === 'bold' ? 'capitalize' : 'none');
+  const priColor = (colorText?.value) || (colorPicker?.value) || '#FFFFFF';
+  const activeColor = (highText?.value) || (highPicker?.value) || '#FFE600';
+  const strokeColor = (strokeText?.value) || (strokePicker?.value) || '#000000';
+  const strokeW = strokeSlider ? (parseInt(strokeSlider.value, 10) || 0) : 5;
+  if (strokeVal) strokeVal.textContent = `${strokeW}px`;
+
+  const widthPct = widthSlider ? (parseInt(widthSlider.value, 10) / 100.0) : 0.90;
+  if (widthVal) widthVal.textContent = `${Math.round(widthPct * 100)}%`;
+  const bg = bgEl ? bgEl.value : 'none';
+  const hasShadow = shadowEl ? shadowEl.checked : true;
+  const isBurnIn = burnInEl ? burnInEl.checked : true;
+  const presetKey = presetEl ? presetEl.value : 'tiktok_pop';
+
+  // Set CSS Variables on documentElement & document.body
+  const cssVars = {
+    '--sub-font-family': fontFamily,
+    '--sub-font-size': `${sizePx}px`,
+    '--sub-text-transform': textTransform,
+    '--sub-primary-color': priColor,
+    '--sub-active-color': activeColor,
+    '--sub-highlight-color': activeColor,
+    '--sub-stroke-color': strokeColor,
+    '--sub-stroke-width': `${strokeW}px`,
+    '--sub-box-width': `${(widthPct * 100).toFixed(1)}%`
+  };
+  for (const [k, v] of Object.entries(cssVars)) {
+    document.documentElement.style.setProperty(k, v);
+    document.body.style.setProperty(k, v);
+  }
+
+  const subOverlay = document.getElementById('subtitle-overlay');
+  if (subOverlay) {
+    for (const [k, v] of Object.entries(cssVars)) {
+      subOverlay.style.setProperty(k, v);
+    }
+    subOverlay.style.width = `${(widthPct * 100).toFixed(1)}%`;
+    subOverlay.style.maxWidth = `${(widthPct * 100).toFixed(1)}%`;
+    subOverlay.style.fontFamily = fontFamily;
+    subOverlay.style.fontSize = `${sizePx}px`;
+    subOverlay.classList.toggle('no-shadow', !hasShadow);
+    subOverlay.classList.toggle('burn-in-disabled', !isBurnIn);
+
+    if (bg === 'boxed') {
+      subOverlay.style.background = 'rgba(0, 0, 0, 0.78)';
+      subOverlay.style.borderRadius = '8px';
+      subOverlay.style.padding = '8px 18px';
+      subOverlay.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.6)';
+      subOverlay.classList.add('is-boxed-badge');
+    } else if (bg === 'highlight') {
+      subOverlay.style.background = activeColor;
+      subOverlay.style.borderRadius = '6px';
+      subOverlay.style.padding = '6px 14px';
+      subOverlay.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.5)';
+      subOverlay.classList.remove('is-boxed-badge');
+    } else {
+      subOverlay.style.background = 'transparent';
+      subOverlay.style.borderRadius = 'var(--radius-sm)';
+      subOverlay.style.padding = '4px 10px';
+      subOverlay.style.boxShadow = 'none';
+      subOverlay.classList.remove('is-boxed-badge');
+    }
+  }
+
+  // Direct element style overrides
+  const subText = document.getElementById('subtitle-text');
+  if (subText) {
+    subText.style.fontFamily = fontFamily;
+    subText.style.fontSize = `${sizePx}px`;
+    subText.style.textTransform = textTransform;
+    subText.style.color = priColor;
+    subText.style.webkitTextStroke = `${strokeW}px ${strokeColor}`;
+    subText.style.webkitTextStrokeWidth = `${strokeW}px`;
+    subText.style.webkitTextStrokeColor = strokeColor;
+    subText.style.paintOrder = 'stroke fill';
+    subText.style.textShadow = hasShadow ? '0 2px 6px rgba(0, 0, 0, 0.7)' : 'none';
+
+    // Directly touch every active and inactive word span on the current frame
+    subText.querySelectorAll('.subtitle-word-active').forEach(el => {
+      el.style.color = `${activeColor} !important`;
+      el.style.webkitTextStroke = `${strokeW}px ${strokeColor} !important`;
+      el.style.webkitTextStrokeWidth = `${strokeW}px !important`;
+      el.style.webkitTextStrokeColor = `${strokeColor} !important`;
+      el.style.textShadow = hasShadow ? '0 2px 6px rgba(0, 0, 0, 0.7)' : 'none';
+    });
+    subText.querySelectorAll('.subtitle-word-inactive').forEach(el => {
+      el.style.color = `${priColor} !important`;
+      el.style.webkitTextStroke = `${strokeW}px ${strokeColor} !important`;
+      el.style.webkitTextStrokeWidth = `${strokeW}px !important`;
+      el.style.webkitTextStrokeColor = `${strokeColor} !important`;
+      el.style.textShadow = hasShadow ? '0 2px 6px rgba(0, 0, 0, 0.7)' : 'none';
+    });
+  }
+
+  // Sync to active clip in memory
+  const clip = getActiveClip();
+  if (clip) {
+    clip.subtitle_font_family = fontFamily;
+    clip.subtitle_font_size = sizePx;
+    clip.subtitle_text_case = rawCase;
+    clip.subtitle_primary_color = priColor;
+    clip.subtitle_highlight_color = activeColor;
+    clip.subtitle_stroke_color = strokeColor;
+    clip.subtitle_stroke_width = strokeW;
+    clip.subtitle_width_percent = widthPct;
+    clip.subtitle_background_box = bg;
+    clip.subtitle_shadow = hasShadow;
+    clip.subtitle_burn_in = isBurnIn;
+    clip.subtitle_preset = presetKey;
+  }
+
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
+
+  // Clear frame cache and force re-render
+  _subCacheSegId = null;
+  _subCacheChunkIdx = -1;
+  _subCacheActiveWordIndex = -1;
+  _subCacheCustomText = null;
+
+  if (videoPlayer) {
+    renderActiveSubtitles(videoPlayer.currentTime * 1000);
+  }
+
+  // If subtitle overlay is still hidden (e.g. quiet video pause moment), show preview while customizer is open
+  if (subOverlay && subOverlay.style.display === 'none' && isBurnIn) {
+    subOverlay.style.display = 'inline-flex';
+    if (subText && (!subText.textContent || subText.textContent === 'Subtitles will appear here')) {
+      subText.textContent = getActiveClip()?.title || 'Subtitle Preview';
+    }
+  }
+
+  // Sync font size select dropdown
+  updateSubtitleSizeSelectDropdown(sizePx);
+}
+
+// Live On-Screen Title Styling Engine (Updates canvas preview immediately)
+function applyOnscreenTextStyleLive() {
+  const toggleEl = document.getElementById('adv-title-toggle-enabled');
+  const inputEl = document.getElementById('adv-title-text-input');
+  const fontEl = document.getElementById('adv-title-font');
+  const sizeSlider = document.getElementById('adv-title-size-slider');
+  const caseEl = document.getElementById('adv-title-case');
+  const colorText = document.getElementById('adv-title-color-text');
+  const strokeText = document.getElementById('adv-title-stroke-text');
+  const strokeSlider = document.getElementById('adv-title-stroke-slider');
+  const widthSlider = document.getElementById('adv-title-width-slider');
+  const burnInEl = document.getElementById('adv-title-burn-in');
+
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const display = document.getElementById('onscreen-text-display');
+  const input = document.getElementById('onscreen-text-input');
+  if (!overlay || !display) return;
+
+  const isEnabled = toggleEl ? toggleEl.checked : true;
+  const isBurnIn = burnInEl ? burnInEl.checked : true;
+  const shouldShow = isEnabled && isBurnIn;
+
+  overlay.style.display = shouldShow ? 'inline-flex' : 'none';
+  overlay.classList.toggle('burn-in-disabled', !shouldShow);
+
+  const titleText = (inputEl && inputEl.value.trim()) ? inputEl.value.trim() : (getActiveClip()?.title || 'Clip Title Hook');
+  display.textContent = titleText;
+  if (input) input.value = titleText;
+
+  const fontFamily = fontEl ? fontEl.value : 'Poppins';
+  const sizePx = sizeSlider ? (parseInt(sizeSlider.value, 10) || 24) : 24;
+  const rawCase = caseEl ? caseEl.value : 'uppercase';
+  const textTransform = (rawCase === 'uppercase') ? 'uppercase' : (rawCase === 'bold' ? 'capitalize' : 'none');
+  const color = colorText ? colorText.value : '#FFFFFF';
+  const strokeColor = strokeText ? strokeText.value : '#000000';
+  const strokeW = strokeSlider ? (parseInt(strokeSlider.value, 10) || 0) : 2;
+  const widthPct = widthSlider ? (parseInt(widthSlider.value, 10) / 100.0) : 0.82;
+
+  // Set CSS Variables on overlay
+  overlay.style.setProperty('--title-font-family', fontFamily);
+  overlay.style.setProperty('--title-font-size', `${sizePx}px`);
+  overlay.style.setProperty('--title-box-width', `${(widthPct * 100).toFixed(1)}%`);
+  overlay.style.setProperty('--title-color', color);
+  overlay.style.setProperty('--title-stroke-color', strokeColor);
+  overlay.style.setProperty('--title-stroke-width', `${strokeW}px`);
+  overlay.style.setProperty('--title-text-transform', textTransform);
+
+  overlay.style.width = `${(widthPct * 100).toFixed(1)}%`;
+
+  display.style.fontFamily = fontFamily;
+  display.style.fontSize = `${sizePx}px`;
+  display.style.textTransform = textTransform;
+  display.style.color = color;
+  display.style.webkitTextStroke = `${strokeW}px ${strokeColor}`;
+  display.style.paintOrder = 'stroke fill';
+
+  const clip = getActiveClip();
+  if (clip) {
+    clip.on_screen_text = titleText;
+    clip.on_screen_text_enabled = isEnabled;
+    clip.on_screen_text_font_family = fontFamily;
+    clip.on_screen_text_font_size = sizePx;
+    clip.on_screen_text_case = rawCase;
+    clip.on_screen_text_color = color;
+    clip.on_screen_text_stroke_color = strokeColor;
+    clip.on_screen_text_stroke_width = strokeW;
+    clip.on_screen_text_width_percent = widthPct;
+  }
+
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
+}
+
+function syncActiveClipStylesToAllClips() {
+  const activeClip = getActiveClip();
+  if (!activeClip || !state.currentProject?.clips) return;
+
+  state.currentProject.clips.forEach(clip => {
+    if (clip.id === activeClip.id) return;
+
+    // 1. Subtitle Styling & Position
+    clip.subtitle_font_family = activeClip.subtitle_font_family;
+    clip.subtitle_font_size = activeClip.subtitle_font_size;
+    clip.subtitle_text_case = activeClip.subtitle_text_case;
+    clip.subtitle_primary_color = activeClip.subtitle_primary_color;
+    clip.subtitle_highlight_color = activeClip.subtitle_highlight_color;
+    clip.subtitle_stroke_color = activeClip.subtitle_stroke_color;
+    clip.subtitle_stroke_width = activeClip.subtitle_stroke_width;
+    clip.subtitle_width_percent = activeClip.subtitle_width_percent;
+    clip.subtitle_background_box = activeClip.subtitle_background_box;
+    clip.subtitle_shadow = activeClip.subtitle_shadow;
+    clip.subtitle_burn_in = activeClip.subtitle_burn_in;
+    clip.subtitle_preset = activeClip.subtitle_preset;
+    if (activeClip.subtitle_pos_x_percent !== undefined) clip.subtitle_pos_x_percent = activeClip.subtitle_pos_x_percent;
+    if (activeClip.subtitle_pos_y_percent !== undefined) clip.subtitle_pos_y_percent = activeClip.subtitle_pos_y_percent;
+
+    // 2. On-Screen Text Styling & Position (Keep clip's unique text intact!)
+    clip.on_screen_text_enabled = activeClip.on_screen_text_enabled;
+    clip.on_screen_text_font_family = activeClip.on_screen_text_font_family;
+    clip.on_screen_text_font_size = activeClip.on_screen_text_font_size;
+    clip.on_screen_text_case = activeClip.on_screen_text_case;
+    clip.on_screen_text_color = activeClip.on_screen_text_color;
+    clip.on_screen_text_stroke_color = activeClip.on_screen_text_stroke_color;
+    clip.on_screen_text_stroke_width = activeClip.on_screen_text_stroke_width;
+    clip.on_screen_text_width_percent = activeClip.on_screen_text_width_percent;
+    if (activeClip.on_screen_text_pos_x_percent !== undefined) clip.on_screen_text_pos_x_percent = activeClip.on_screen_text_pos_x_percent;
+    if (activeClip.on_screen_text_pos_y_percent !== undefined) clip.on_screen_text_pos_y_percent = activeClip.on_screen_text_pos_y_percent;
+
+    // 3. Logo Styling & Position
+    clip.logo_path = activeClip.logo_path;
+    clip.logo_enabled = activeClip.logo_enabled;
+    clip.logo_pos_x_percent = activeClip.logo_pos_x_percent;
+    clip.logo_pos_y_percent = activeClip.logo_pos_y_percent;
+    clip.logo_width_percent = activeClip.logo_width_percent;
+    clip.logo_opacity = activeClip.logo_opacity;
+  });
+
+  debouncedSaveProject();
+}
+
+function syncSidebarFromActiveClip() {
+  const clip = getActiveClip();
+  const settings = state.currentProject?.settings || {};
+  const subStyle = settings.subtitle_style || {};
+
+  // 1. SUBTITLES TAB SYNC
+  const subPreset = document.getElementById('adv-sub-preset');
+  if (subPreset) subPreset.value = clip?.subtitle_preset || subStyle.preset || 'tiktok_pop';
+
+  const subFont = document.getElementById('adv-sub-font');
+  if (subFont) subFont.value = clip?.subtitle_font_family || subStyle.font_family || 'Poppins';
+
+  const subSizeSlider = document.getElementById('adv-sub-size-slider');
+  const subSizeVal = document.getElementById('adv-sub-size-val');
+  const currentSubSize = clip?.subtitle_font_size || subStyle.font_size || 28;
+  if (subSizeSlider) subSizeSlider.value = currentSubSize;
+  if (subSizeVal) subSizeVal.textContent = `${currentSubSize}px`;
+
+  const subCase = document.getElementById('adv-sub-case');
+  if (subCase) subCase.value = clip?.subtitle_text_case || subStyle.text_case || 'uppercase';
+
+  const subColorPicker = document.getElementById('adv-sub-color-picker');
+  const subColorText = document.getElementById('adv-sub-color-text');
+  const curSubPri = clip?.subtitle_primary_color || subStyle.primary_color || '#FFFFFF';
+  if (subColorPicker) subColorPicker.value = curSubPri;
+  if (subColorText) subColorText.value = curSubPri;
+
+  const subHighPicker = document.getElementById('adv-sub-highlight-picker');
+  const subHighText = document.getElementById('adv-sub-highlight-text');
+  const curSubHigh = clip?.subtitle_highlight_color || subStyle.highlight_color || '#FFE600';
+  if (subHighPicker) subHighPicker.value = curSubHigh;
+  if (subHighText) subHighText.value = curSubHigh;
+
+  const subStrokePicker = document.getElementById('adv-sub-stroke-picker');
+  const subStrokeText = document.getElementById('adv-sub-stroke-text');
+  const curSubStroke = clip?.subtitle_stroke_color || subStyle.stroke_color || '#000000';
+  if (subStrokePicker) subStrokePicker.value = curSubStroke;
+  if (subStrokeText) subStrokeText.value = curSubStroke;
+
+  const subStrokeSlider = document.getElementById('adv-sub-stroke-slider');
+  const subStrokeVal = document.getElementById('adv-sub-stroke-val');
+  const curSubStrokeW = (clip?.subtitle_stroke_width !== undefined) ? clip.subtitle_stroke_width : ((subStyle.stroke_width !== undefined) ? subStyle.stroke_width : 5);
+  if (subStrokeSlider) subStrokeSlider.value = curSubStrokeW;
+  if (subStrokeVal) subStrokeVal.textContent = `${curSubStrokeW}px`;
+
+  const subWidthSlider = document.getElementById('adv-sub-width-slider');
+  const subWidthVal = document.getElementById('adv-sub-width-val');
+  const curSubWidthPct = Math.round(((clip?.subtitle_width_percent !== undefined && clip?.subtitle_width_percent !== null) ? clip.subtitle_width_percent : (subStyle.width_percent ?? 0.90)) * 100);
+  if (subWidthSlider) subWidthSlider.value = curSubWidthPct;
+  if (subWidthVal) subWidthVal.textContent = `${curSubWidthPct}%`;
+
+  const subBg = document.getElementById('adv-sub-bg');
+  const curSubBg = clip?.subtitle_background_box || subStyle.background_box || 'none';
+  if (subBg) subBg.value = (curSubBg === true || curSubBg === 'boxed') ? 'boxed' : ((curSubBg === 'highlight') ? 'highlight' : 'none');
+
+  const subShadow = document.getElementById('adv-sub-shadow');
+  if (subShadow) subShadow.checked = (clip?.subtitle_shadow !== undefined) ? clip.subtitle_shadow : (subStyle.shadow !== false);
+
+  const subBurnIn = document.getElementById('adv-sub-burn-in');
+  if (subBurnIn) subBurnIn.checked = (clip?.subtitle_burn_in !== undefined) ? clip.subtitle_burn_in : (subStyle.burn_in !== false);
+
+  // Sync Apply-to-all toggle button
+  const toggleApplyAll = document.getElementById('toggle-apply-all-clips');
+  if (toggleApplyAll) {
+    toggleApplyAll.checked = !!state.applyToAllClips;
+  }
+
+  // 2. ON-SCREEN TEXT TAB SYNC
+  const titleToggle = document.getElementById('adv-title-toggle-enabled');
+  const titleInput = document.getElementById('adv-title-text-input');
+  const titleFont = document.getElementById('adv-title-font');
+  const titleSizeSlider = document.getElementById('adv-title-size-slider');
+  const titleSizeVal = document.getElementById('adv-title-size-val');
+  const titleWidthSlider = document.getElementById('adv-title-width-slider');
+  const titleWidthVal = document.getElementById('adv-title-width-val');
+  const titleColorPicker = document.getElementById('adv-title-color-picker');
+  const titleColorText = document.getElementById('adv-title-color-text');
+  const titleStrokePicker = document.getElementById('adv-title-stroke-picker');
+  const titleStrokeText = document.getElementById('adv-title-stroke-text');
+  const titleStrokeSlider = document.getElementById('adv-title-stroke-slider');
+  const titleStrokeVal = document.getElementById('adv-title-stroke-val');
+  const titleCase = document.getElementById('adv-title-case');
+  const titleBurnIn = document.getElementById('adv-title-burn-in');
+
+  const isTitleOn = (clip?.on_screen_text_enabled !== undefined) ? clip.on_screen_text_enabled : true;
+  if (titleToggle) titleToggle.checked = isTitleOn;
+  if (titleInput) titleInput.value = clip?.on_screen_text || clip?.title || '';
+  if (titleFont) titleFont.value = clip?.on_screen_text_font_family || 'Poppins';
+
+  const curTitleSize = clip?.on_screen_text_font_size || 22;
+  if (titleSizeSlider) titleSizeSlider.value = curTitleSize;
+  if (titleSizeVal) titleSizeVal.textContent = `${curTitleSize}px`;
+
+  if (titleCase) titleCase.value = clip?.on_screen_text_case || 'uppercase';
+
+  const curTitleW = Math.round((clip?.on_screen_text_width_percent || 0.82) * 100);
+  if (titleWidthSlider) titleWidthSlider.value = curTitleW;
+  if (titleWidthVal) titleWidthVal.textContent = `${curTitleW}%`;
+
+  const curTitleColor = clip?.on_screen_text_color || '#FFFFFF';
+  if (titleColorPicker) titleColorPicker.value = curTitleColor;
+  if (titleColorText) titleColorText.value = curTitleColor;
+
+  const curTitleStroke = clip?.on_screen_text_stroke_color || '#000000';
+  if (titleStrokePicker) titleStrokePicker.value = curTitleStroke;
+  if (titleStrokeText) titleStrokeText.value = curTitleStroke;
+
+  const curTitleStrokeW = (clip?.on_screen_text_stroke_width !== undefined) ? clip.on_screen_text_stroke_width : 2;
+  if (titleStrokeSlider) titleStrokeSlider.value = curTitleStrokeW;
+  if (titleStrokeVal) titleStrokeVal.textContent = `${curTitleStrokeW}px`;
+
+  if (titleBurnIn) titleBurnIn.checked = (clip?.on_screen_text_enabled !== undefined) ? clip.on_screen_text_enabled : (settings.burn_in_title !== false);
+
+  // 3. LOGO TAB SYNC
+  const logoPath = clip?.logo_path || settings.logo_path || null;
+  const isLogoOn = (clip?.logo_enabled !== undefined) ? clip.logo_enabled : (settings.logo_enabled ?? false);
+  const logoPosX = (clip?.logo_pos_x_percent !== undefined) ? clip.logo_pos_x_percent : (settings.logo_pos_x_percent ?? 0.85);
+  const logoPosY = (clip?.logo_pos_y_percent !== undefined) ? clip.logo_pos_y_percent : (settings.logo_pos_y_percent ?? 0.12);
+  const logoWidth = (clip?.logo_width_percent !== undefined) ? clip.logo_width_percent : (settings.logo_width_percent ?? 0.18);
+  const logoOpacity = (clip?.logo_opacity !== undefined) ? clip.logo_opacity : (settings.logo_opacity ?? 1.0);
+  syncSidebarLogoInputs(logoPath, isLogoOn, logoPosX, logoPosY, logoWidth, logoOpacity);
+}
+
+function saveAdvancedOverlaySettings() {
+  const clip = getActiveClip();
+  if (!state.currentProject) return;
+  if (!state.currentProject.settings) state.currentProject.settings = {};
+  if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
+
+  const s = state.currentProject.settings;
+  const sub = s.subtitle_style;
+
+  // 1. Subtitles
+  const subPreset = document.getElementById('adv-sub-preset')?.value || 'tiktok_pop';
+  const subFont = document.getElementById('adv-sub-font')?.value || 'Poppins';
+  const subSize = parseInt(document.getElementById('adv-sub-size-slider')?.value, 10) || 28;
+  const subCase = document.getElementById('adv-sub-case')?.value || 'uppercase';
+  const subPri = document.getElementById('adv-sub-color-text')?.value || '#FFFFFF';
+  const subHigh = document.getElementById('adv-sub-highlight-text')?.value || '#FFE600';
+  const subStroke = document.getElementById('adv-sub-stroke-text')?.value || '#000000';
+  const subStrokeW = parseInt(document.getElementById('adv-sub-stroke-slider')?.value, 10) || 5;
+  const subWidthInt = parseInt(document.getElementById('adv-sub-width-slider')?.value, 10) || 90;
+  const subWidthPct = subWidthInt / 100.0;
+  const subBg = document.getElementById('adv-sub-bg')?.value || 'none';
+  const subShadow = document.getElementById('adv-sub-shadow')?.checked ?? true;
+  const subBurnIn = document.getElementById('adv-sub-burn-in')?.checked ?? true;
+
+  sub.preset = subPreset;
+  sub.font_family = subFont;
+  sub.font_size = subSize;
+  sub.text_case = subCase;
+  sub.primary_color = subPri;
+  sub.highlight_color = subHigh;
+  sub.stroke_color = subStroke;
+  sub.stroke_width = subStrokeW;
+  sub.width_percent = subWidthPct;
+  sub.background_box = subBg;
+  sub.shadow = subShadow;
+  sub.burn_in = subBurnIn;
+
+  if (clip) {
+    clip.subtitle_font_family = subFont;
+    clip.subtitle_font_size = subSize;
+    clip.subtitle_text_case = subCase;
+    clip.subtitle_primary_color = subPri;
+    clip.subtitle_highlight_color = subHigh;
+    clip.subtitle_stroke_color = subStroke;
+    clip.subtitle_stroke_width = subStrokeW;
+    clip.subtitle_width_percent = subWidthPct;
+    clip.subtitle_background_box = subBg;
+    clip.subtitle_shadow = subShadow;
+    clip.subtitle_burn_in = subBurnIn;
+    clip.subtitle_preset = subPreset;
+  }
+  applySubtitleCustomStyleLive();
+
+  // 2. On-Screen Text
+  const titleEnabled = document.getElementById('adv-title-toggle-enabled')?.checked ?? true;
+  const titleText = document.getElementById('adv-title-text-input')?.value || '';
+  const titleFont = document.getElementById('adv-title-font')?.value || 'Poppins';
+  const titleSize = parseInt(document.getElementById('adv-title-size-slider')?.value, 10) || 22;
+  const titleCase = document.getElementById('adv-title-case')?.value || 'uppercase';
+  const titleColor = document.getElementById('adv-title-color-text')?.value || '#FFFFFF';
+  const titleStroke = document.getElementById('adv-title-stroke-text')?.value || '#000000';
+  const titleStrokeW = parseInt(document.getElementById('adv-title-stroke-slider')?.value, 10) || 2;
+  const titleWidthInt = parseInt(document.getElementById('adv-title-width-slider')?.value, 10) || 82;
+  const titleWidthPct = titleWidthInt / 100.0;
+  const titleBurnIn = document.getElementById('adv-title-burn-in')?.checked ?? true;
+
+  s.burn_in_title = titleBurnIn;
+
+  if (clip) {
+    clip.on_screen_text_enabled = titleEnabled;
+    if (titleText.trim()) clip.on_screen_text = titleText.trim();
+    clip.on_screen_text_font_family = titleFont;
+    clip.on_screen_text_font_size = titleSize;
+    clip.on_screen_text_case = titleCase;
+    clip.on_screen_text_color = titleColor;
+    clip.on_screen_text_stroke_color = titleStroke;
+    clip.on_screen_text_stroke_width = titleStrokeW;
+    clip.on_screen_text_width_percent = titleWidthPct;
+  }
+  applyOnscreenTextStyleLive();
+
+  // 3. Logo
+  const logoEnabled = document.getElementById('adv-logo-toggle-enabled')?.checked ?? false;
+  const logoSizeInt = parseInt(document.getElementById('adv-logo-size-slider')?.value, 10) || 18;
+  const logoWidthClamped = logoSizeInt / 100.0;
+  const logoOpInt = parseInt(document.getElementById('adv-logo-opacity-slider')?.value, 10) || 100;
+  const logoOpacityClamped = logoOpInt / 100.0;
+
+  s.logo_enabled = logoEnabled;
+  s.logo_width_percent = logoWidthClamped;
+  s.logo_opacity = logoOpacityClamped;
+
+  if (clip) {
+    clip.logo_enabled = logoEnabled;
+    clip.logo_width_percent = logoWidthClamped;
+    clip.logo_opacity = logoOpacityClamped;
+  }
+  updateLogoOverlayForActiveClip();
+
+  if (state.applyToAllClips) {
+    syncActiveClipStylesToAllClips();
+  }
+
+  debouncedSaveProject();
+  checkSettingsDirty();
+  showToast('✓ Advanced style & overlays saved and applied!', 'success', 2000);
+}
+
+function setupAdvancedSidebar() {
+  // 3 Trigger Buttons
+  const btnSub = document.getElementById('btn-open-advanced-subtitles');
+  const btnTitle = document.getElementById('btn-open-advanced-title');
+  const btnLogo = document.getElementById('btn-open-advanced-logo');
+
+  if (btnSub) btnSub.addEventListener('click', () => openAdvancedSidebar('subtitles'));
+  if (btnTitle) btnTitle.addEventListener('click', () => openAdvancedSidebar('title'));
+  if (btnLogo) btnLogo.addEventListener('click', () => openAdvancedSidebar('logo'));
+
+  // Close and Back Buttons
+  const btnCloseHeader = document.getElementById('btn-adv-close-header');
+  const btnCloseX = document.getElementById('btn-adv-close-x');
+  const btnCloseFooter = document.getElementById('btn-adv-close-footer');
+  const btnSaveApply = document.getElementById('btn-adv-save-apply');
+
+  if (btnCloseHeader) btnCloseHeader.addEventListener('click', closeAdvancedSidebar);
+  if (btnCloseX) btnCloseX.addEventListener('click', closeAdvancedSidebar);
+  if (btnCloseFooter) btnCloseFooter.addEventListener('click', closeAdvancedSidebar);
+  if (btnSaveApply) btnSaveApply.addEventListener('click', saveAdvancedOverlaySettings);
+
+  // Nav Tabs Switching
+  const tabSub = document.getElementById('adv-tab-subtitles');
+  const tabTitle = document.getElementById('adv-tab-title');
+  const tabLogo = document.getElementById('adv-tab-logo');
+
+  if (tabSub) tabSub.addEventListener('click', () => switchAdvancedSidebarTab('subtitles'));
+  if (tabTitle) tabTitle.addEventListener('click', () => switchAdvancedSidebarTab('title'));
+  if (tabLogo) tabLogo.addEventListener('click', () => switchAdvancedSidebarTab('logo'));
+
+  // ==================== SUBTITLE LIVE EVENT LISTENERS ====================
+  const subPreset = document.getElementById('adv-sub-preset');
+  if (subPreset) {
+    subPreset.addEventListener('change', (e) => {
+      const pKey = e.target.value;
+      const mainSelect = document.getElementById('preset-select');
+      if (mainSelect) mainSelect.value = pKey;
+
+      const pObj = (state.presets && state.presets[pKey]) || BUILTIN_CAPTION_PRESETS[pKey] || {};
+      const subFont = document.getElementById('adv-sub-font');
+      const subSizeSlider = document.getElementById('adv-sub-size-slider');
+      const subSizeVal = document.getElementById('adv-sub-size-val');
+      const subCase = document.getElementById('adv-sub-case');
+      const subColorText = document.getElementById('adv-sub-color-text');
+      const subColorPicker = document.getElementById('adv-sub-color-picker');
+      const subHighText = document.getElementById('adv-sub-highlight-text');
+      const subHighPicker = document.getElementById('adv-sub-highlight-picker');
+      const subStrokeText = document.getElementById('adv-sub-stroke-text');
+      const subStrokePicker = document.getElementById('adv-sub-stroke-picker');
+      const subStrokeSlider = document.getElementById('adv-sub-stroke-slider');
+      const subStrokeVal = document.getElementById('adv-sub-stroke-val');
+      const subBg = document.getElementById('adv-sub-bg');
+
+      if (pObj.font_family && subFont) subFont.value = pObj.font_family;
+      if (pObj.font_size && subSizeSlider) {
+        subSizeSlider.value = pObj.font_size;
+        if (subSizeVal) subSizeVal.textContent = `${pObj.font_size}px`;
+      }
+      if (subCase) subCase.value = (pKey === 'mrbeast_bold' ? 'uppercase' : 'normal');
+      if (pObj.primary_color) {
+        if (subColorText) subColorText.value = pObj.primary_color;
+        if (subColorPicker) subColorPicker.value = pObj.primary_color;
+      }
+      if (pObj.highlight_color) {
+        if (subHighText) subHighText.value = pObj.highlight_color;
+        if (subHighPicker) subHighPicker.value = pObj.highlight_color;
+      }
+      if (pObj.stroke_color) {
+        if (subStrokeText) subStrokeText.value = pObj.stroke_color;
+        if (subStrokePicker) subStrokePicker.value = pObj.stroke_color;
+      }
+      if (pObj.stroke_width !== undefined && subStrokeSlider) {
+        subStrokeSlider.value = pObj.stroke_width;
+        if (subStrokeVal) subStrokeVal.textContent = `${pObj.stroke_width}px`;
+      }
+      if (subBg) subBg.value = (pKey === 'boxed_badge' ? 'boxed' : 'none');
+
+      applySubtitleCustomStyleLive();
+    });
+  }
+
+  const subFont = document.getElementById('adv-sub-font');
+  if (subFont) subFont.addEventListener('change', applySubtitleCustomStyleLive);
+
+  const subSizeSlider = document.getElementById('adv-sub-size-slider');
+  const subSizeVal = document.getElementById('adv-sub-size-val');
+  if (subSizeSlider) {
+    subSizeSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) || 28;
+      if (subSizeVal) subSizeVal.textContent = `${val}px`;
+      applySubtitleCustomStyleLive();
+    });
+  }
+
+  const subCase = document.getElementById('adv-sub-case');
+  if (subCase) subCase.addEventListener('change', applySubtitleCustomStyleLive);
+
+  function wireColorPairLive(pickerId, textId, onLiveChange) {
+    const picker = document.getElementById(pickerId);
+    const text = document.getElementById(textId);
+    if (!picker || !text) return;
+    const handlePicker = (e) => {
+      text.value = e.target.value;
+      if (onLiveChange) onLiveChange();
+    };
+    const handleText = (e) => {
+      const val = e.target.value.trim();
+      if (/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(val)) {
+        picker.value = val;
+      }
+      if (onLiveChange) onLiveChange();
+    };
+    picker.addEventListener('input', handlePicker);
+    picker.addEventListener('change', handlePicker);
+    text.addEventListener('input', handleText);
+    text.addEventListener('change', handleText);
+  }
+
+  wireColorPairLive('adv-sub-color-picker', 'adv-sub-color-text', applySubtitleCustomStyleLive);
+  wireColorPairLive('adv-sub-highlight-picker', 'adv-sub-highlight-text', applySubtitleCustomStyleLive);
+  wireColorPairLive('adv-sub-stroke-picker', 'adv-sub-stroke-text', applySubtitleCustomStyleLive);
+
+  const subStrokeSlider = document.getElementById('adv-sub-stroke-slider');
+  const subStrokeVal = document.getElementById('adv-sub-stroke-val');
+  if (subStrokeSlider) {
+    subStrokeSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) || 0;
+      if (subStrokeVal) subStrokeVal.textContent = `${val}px`;
+      applySubtitleCustomStyleLive();
+    });
+  }
+
+  const subWidthSlider = document.getElementById('adv-sub-width-slider');
+  const subWidthVal = document.getElementById('adv-sub-width-val');
+  if (subWidthSlider) {
+    subWidthSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) || 90;
+      if (subWidthVal) subWidthVal.textContent = `${val}%`;
+      applySubtitleCustomStyleLive();
+    });
+  }
+
+  const subBg = document.getElementById('adv-sub-bg');
+  if (subBg) subBg.addEventListener('change', applySubtitleCustomStyleLive);
+
+  const subShadow = document.getElementById('adv-sub-shadow');
+  if (subShadow) subShadow.addEventListener('change', applySubtitleCustomStyleLive);
+
+  const subBurnIn = document.getElementById('adv-sub-burn-in');
+  if (subBurnIn) {
+    subBurnIn.addEventListener('change', (e) => {
+      const mainBurnIn = document.getElementById('check-burn-in');
+      if (mainBurnIn) mainBurnIn.checked = e.target.checked;
+      applySubtitleCustomStyleLive();
+    });
+  }
+
+  // 3x3 Position Grid for Subtitles
+  const posMap = {
+    tl: { x: 0.15, y: 0.15 },
+    tc: { x: 0.50, y: 0.15 },
+    tr: { x: 0.85, y: 0.15 },
+    ml: { x: 0.15, y: 0.50 },
+    mc: { x: 0.50, y: 0.50 },
+    mr: { x: 0.85, y: 0.50 },
+    bl: { x: 0.15, y: 0.85 },
+    bc: { x: 0.50, y: 0.85 },
+    br: { x: 0.85, y: 0.85 }
+  };
+  document.querySelectorAll('#adv-sub-pos-grid .adv-pos-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#adv-sub-pos-grid .adv-pos-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const pos = btn.dataset.pos || 'bc';
+      const coords = posMap[pos] || posMap.bc;
+      applySubtitlePosition(coords.x, coords.y);
+      applySubtitleCustomStyleLive();
+    });
+  });
+
+  const btnResetSub = document.getElementById('btn-adv-reset-sub');
+  if (btnResetSub) {
+    btnResetSub.addEventListener('click', () => {
+      resetSubtitleFontSize();
+      applySubtitlePosition(0.5, 0.85);
+      syncSidebarFromActiveClip();
+      applySubtitleCustomStyleLive();
+    });
+  }
+
+  // ==================== ON-SCREEN TITLE LIVE EVENT LISTENERS ====================
+  const titleToggle = document.getElementById('adv-title-toggle-enabled');
+  if (titleToggle) titleToggle.addEventListener('change', applyOnscreenTextStyleLive);
+
+  const titleInput = document.getElementById('adv-title-text-input');
+  if (titleInput) titleInput.addEventListener('input', applyOnscreenTextStyleLive);
+
+  const titleFont = document.getElementById('adv-title-font');
+  if (titleFont) titleFont.addEventListener('change', applyOnscreenTextStyleLive);
+
+  const titleSizeSlider = document.getElementById('adv-title-size-slider');
+  const titleSizeVal = document.getElementById('adv-title-size-val');
+  if (titleSizeSlider) {
+    titleSizeSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) || 22;
+      if (titleSizeVal) titleSizeVal.textContent = `${val}px`;
+      applyOnscreenTextStyleLive();
+    });
+  }
+
+  const titleCase = document.getElementById('adv-title-case');
+  if (titleCase) titleCase.addEventListener('change', applyOnscreenTextStyleLive);
+
+  wireColorPairLive('adv-title-color-picker', 'adv-title-color-text', applyOnscreenTextStyleLive);
+  wireColorPairLive('adv-title-stroke-picker', 'adv-title-stroke-text', applyOnscreenTextStyleLive);
+
+  const titleStrokeSlider = document.getElementById('adv-title-stroke-slider');
+  const titleStrokeVal = document.getElementById('adv-title-stroke-val');
+  if (titleStrokeSlider) {
+    titleStrokeSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) || 0;
+      if (titleStrokeVal) titleStrokeVal.textContent = `${val}px`;
+      applyOnscreenTextStyleLive();
+    });
+  }
+
+  const titleWidthSlider = document.getElementById('adv-title-width-slider');
+  const titleWidthVal = document.getElementById('adv-title-width-val');
+  if (titleWidthSlider) {
+    titleWidthSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) || 82;
+      if (titleWidthVal) titleWidthVal.textContent = `${val}%`;
+      applyOnscreenTextStyleLive();
+    });
+  }
+
+  const titleBurnIn = document.getElementById('adv-title-burn-in');
+  if (titleBurnIn) {
+    titleBurnIn.addEventListener('change', (e) => {
+      const mainTitleBurnIn = document.getElementById('check-burn-in-title');
+      if (mainTitleBurnIn) mainTitleBurnIn.checked = e.target.checked;
+      applyOnscreenTextStyleLive();
+    });
+  }
+
+  document.querySelectorAll('#adv-title-pos-grid .adv-pos-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#adv-title-pos-grid .adv-pos-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const pos = btn.dataset.pos || 'tc';
+      const titlePosMap = {
+        tl: { x: 0.15, y: 0.18 },
+        tc: { x: 0.50, y: 0.18 },
+        tr: { x: 0.85, y: 0.18 },
+        ml: { x: 0.15, y: 0.50 },
+        mc: { x: 0.50, y: 0.50 },
+        mr: { x: 0.85, y: 0.50 },
+        bl: { x: 0.15, y: 0.82 },
+        bc: { x: 0.50, y: 0.82 },
+        br: { x: 0.85, y: 0.82 }
+      };
+      const coords = titlePosMap[pos] || titlePosMap.tc;
+      applyOnscreenTextPosition(coords.x, coords.y);
+      applyOnscreenTextStyleLive();
+    });
+  });
+
+  const btnResetTitle = document.getElementById('btn-adv-reset-title');
+  if (btnResetTitle) {
+    btnResetTitle.addEventListener('click', () => {
+      resetOnscreenTextPosition();
+      syncSidebarFromActiveClip();
+      applyOnscreenTextStyleLive();
+    });
+  }
+
+  // ==================== LOGO LIVE EVENT LISTENERS ====================
+  async function handleSelectLogoFile() {
+    try {
+      const filePath = await window.api.openImageFile();
+      if (!filePath) return;
+
+      const clip = getActiveClip();
+      if (clip) {
+        clip.logo_path = filePath;
+        clip.logo_enabled = true;
+      }
+      if (state.currentProject?.settings) {
+        state.currentProject.settings.logo_path = filePath;
+        state.currentProject.settings.logo_enabled = true;
+      }
+
+      if (state.applyToAllClips) {
+        syncActiveClipStylesToAllClips();
+      }
+
+      updateLogoOverlayForActiveClip();
+      debouncedSaveProject();
+      showToast('Logo image loaded successfully!', 'success', 2000);
+    } catch (err) {
+      console.error('Error selecting logo file:', err);
+      showToast('Failed to load logo image file.', 'error');
+    }
+  }
+
+  const btnAddLogo = document.getElementById('btn-adv-add-logo');
+  const uploadCard = document.getElementById('btn-adv-upload-logo-card');
+  const btnChangeLogo = document.getElementById('btn-adv-change-logo');
+  if (btnAddLogo) btnAddLogo.addEventListener('click', handleSelectLogoFile);
+  if (uploadCard) uploadCard.addEventListener('click', (e) => {
+    if (e.target.closest('#btn-adv-add-logo')) return;
+    handleSelectLogoFile();
+  });
+  if (btnChangeLogo) btnChangeLogo.addEventListener('click', handleSelectLogoFile);
+
+  const btnRemoveLogo = document.getElementById('btn-adv-remove-logo');
+  if (btnRemoveLogo) {
+    btnRemoveLogo.addEventListener('click', () => {
+      const clip = getActiveClip();
+      if (clip) {
+        clip.logo_path = null;
+        clip.logo_enabled = false;
+      }
+      if (state.currentProject?.settings) {
+        state.currentProject.settings.logo_path = null;
+        state.currentProject.settings.logo_enabled = false;
+      }
+      if (state.applyToAllClips) {
+        syncActiveClipStylesToAllClips();
+      }
+      updateLogoOverlayForActiveClip();
+      debouncedSaveProject();
+      showToast('Logo removed from project.', 'info', 1500);
+    });
+  }
+
+  const logoToggle = document.getElementById('adv-logo-toggle-enabled');
+  if (logoToggle) {
+    logoToggle.addEventListener('change', (e) => {
+      const enabled = e.target.checked;
+      const overlay = document.getElementById('logo-overlay');
+      if (overlay) overlay.style.display = enabled ? 'inline-flex' : 'none';
+      const clip = getActiveClip();
+      if (clip) clip.logo_enabled = enabled;
+      if (state.currentProject?.settings) state.currentProject.settings.logo_enabled = enabled;
+      if (state.applyToAllClips) {
+        syncActiveClipStylesToAllClips();
+      }
+      debouncedSaveProject();
+    });
+  }
+
+  const logoSizeSlider = document.getElementById('adv-logo-size-slider');
+  if (logoSizeSlider) {
+    logoSizeSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) || 18;
+      applyLogoWidth(val / 100.0);
+    });
+  }
+
+  const logoOpSlider = document.getElementById('adv-logo-opacity-slider');
+  if (logoOpSlider) {
+    logoOpSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10) || 100;
+      applyLogoOpacity(val / 100.0);
+    });
+  }
+
+  document.querySelectorAll('#adv-logo-pos-grid .adv-pos-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#adv-logo-pos-grid .adv-pos-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const pos = btn.dataset.pos || 'tr';
+      const logoPosMap = {
+        tl: { x: 0.15, y: 0.12 },
+        tc: { x: 0.50, y: 0.12 },
+        tr: { x: 0.85, y: 0.12 },
+        ml: { x: 0.15, y: 0.50 },
+        mc: { x: 0.50, y: 0.50 },
+        mr: { x: 0.85, y: 0.50 },
+        bl: { x: 0.15, y: 0.88 },
+        bc: { x: 0.50, y: 0.88 },
+        br: { x: 0.85, y: 0.88 }
+      };
+      const coords = logoPosMap[pos] || logoPosMap.tr;
+      applyLogoPosition(coords.x, coords.y);
+    });
+  });
+
+  const btnResetLogo = document.getElementById('btn-adv-reset-logo');
+  if (btnResetLogo) {
+    btnResetLogo.addEventListener('click', () => {
+      resetLogoOverlay();
+      syncSidebarFromActiveClip();
+    });
+  }
+
+  // ==================== APPLY TO ALL CLIPS TOGGLE ====================
+  const toggleApplyAll = document.getElementById('toggle-apply-all-clips');
+  if (toggleApplyAll) {
+    toggleApplyAll.checked = !!state.applyToAllClips;
+    toggleApplyAll.addEventListener('change', (e) => {
+      state.applyToAllClips = e.target.checked;
+      if (state.currentProject) {
+        if (!state.currentProject.settings) state.currentProject.settings = {};
+        state.currentProject.settings.apply_to_all_clips = state.applyToAllClips;
+      }
+      if (state.applyToAllClips) {
+        syncActiveClipStylesToAllClips();
+        showToast('✓ Applied styling to all clips', 'success', 2000);
+      } else {
+        showToast('Independent clip editing enabled', 'info', 2000);
+      }
+      debouncedSaveProject();
     });
   }
 }
@@ -9579,5 +11415,366 @@ function handleCancelAiGeneration() {
   if (loadingScreen) loadingScreen.style.display = 'none';
   if (deckSteps) deckSteps.style.display = 'grid';
   showToast('AI generation cancelled.', 'info');
+}
+
+// ==================== HTML ESCAPE HELPER ====================
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// ==================== CLIPXTON V2 EDITING OPTIONS CONTROLLER ====================
+let defaultCensorWords = ['fuck', 'shit', 'bitch', 'asshole', 'damn', 'cunt', 'dick', 'pussy', 'bastard'];
+let activeCensorWords = [...defaultCensorWords];
+
+function updateSilenceDurationEstimate() {
+  const origEl = document.getElementById('silence-est-orig');
+  const remEl = document.getElementById('silence-est-removed');
+  const finEl = document.getElementById('silence-est-final');
+  if (!origEl || !remEl || !finEl) return;
+
+  const activeClip = getActiveClip();
+  let origMs = 0;
+  if (activeClip && activeClip.start_ms !== undefined && activeClip.end_ms !== undefined) {
+    origMs = activeClip.end_ms - activeClip.start_ms;
+  } else if (state.currentProject && state.currentProject.source_media) {
+    origMs = state.currentProject.source_media.duration_ms || 60000;
+  } else {
+    origMs = 60000;
+  }
+
+  let remMs = 0;
+  if (activeClip && activeClip.detected_silences && activeClip.detected_silences.length > 0) {
+    remMs = activeClip.detected_silences.reduce((acc, s) => acc + ((s.end_ms || 0) - (s.start_ms || 0)), 0);
+  } else {
+    const sens = document.getElementById('silence-sensitivity-select')?.value || 'balanced';
+    const factor = sens === 'aggressive' ? 0.18 : (sens === 'light' ? 0.06 : 0.12);
+    remMs = Math.round(origMs * factor);
+  }
+  remMs = Math.min(remMs, Math.max(0, origMs - 2000));
+  const finMs = Math.max(1000, origMs - remMs);
+
+  origEl.textContent = formatShortTime(origMs);
+  remEl.textContent = formatShortTime(remMs);
+  finEl.textContent = formatShortTime(finMs);
+}
+
+async function generatePreviewForClip(clip) {
+  if (!state.currentProject?.source_media?.file_path) {
+    showToast('No source video loaded.', 'warning');
+    return;
+  }
+  updateBottomBar({ title: 'Generating Preview Proxy', detail: `Rendering edited preview for "${clip.title}"...`, status: 'busy' });
+  try {
+    const activeSettings = getEffectiveExportSettings(clip);
+    const res = await window.api.generatePreview({
+      source_media: state.currentProject.source_media,
+      clip: clip,
+      transcript: state.currentTranscript,
+      settings: activeSettings
+    });
+    if (res && res.preview_video_path) {
+      clip.preview_video_path = res.preview_video_path;
+      showToast('Edited preview ready!', 'success');
+      updateBottomBar({ title: 'Preview Ready', detail: 'Playing edited preview proxy', status: 'online' });
+      selectClip(clip.id);
+    } else {
+      showToast('Could not generate preview proxy.', 'warning');
+      updateBottomBar({ title: 'Ready', detail: '', status: 'online' });
+    }
+  } catch (err) {
+    console.error('Preview generation failed:', err);
+    showToast(`Preview failed: ${err.message}`, 'error');
+    updateBottomBar({ title: 'Preview Failed', detail: err.message, status: 'online' });
+  }
+}
+
+function setupEditingOptions() {
+  const toggleSilences = document.getElementById('toggle-remove-silences');
+  const toggleHook = document.getElementById('toggle-hook-context');
+  const toggleCensor = document.getElementById('toggle-auto-censor');
+
+  const btnSilenceSettings = document.getElementById('btn-silence-settings');
+  const btnHookSettings = document.getElementById('btn-hook-settings');
+  const btnCensorSettings = document.getElementById('btn-censor-settings');
+
+  const popoverSilences = document.getElementById('popover-silence-settings');
+  const popoverHook = document.getElementById('popover-hook-settings');
+  const popoverCensor = document.getElementById('popover-censor-settings');
+
+  const btnCloseSilence = document.getElementById('btn-close-silence-popover');
+  const btnCloseHook = document.getElementById('btn-close-hook-popover');
+
+  const sensitivitySelect = document.getElementById('silence-sensitivity-select');
+  const customControls = document.getElementById('silence-custom-controls');
+  const minPauseInput = document.getElementById('silence-min-pause-input');
+  const retainPauseInput = document.getElementById('silence-retain-pause-input');
+  const protectAudioCheck = document.getElementById('check-silence-protect-non-speech');
+
+  const hookDurationSelect = document.getElementById('hook-duration-select');
+  const replayHookCheck = document.getElementById('check-replay-hook-in-context');
+  const autoHookCheck = document.getElementById('check-auto-hook-selection');
+
+  const censorStyleSelect = document.getElementById('censor-text-style-select');
+  const censorSoundSelect = document.getElementById('censor-sound-effect-select');
+
+  // Modal elements
+  const linkOpenWords = document.getElementById('link-open-censor-words');
+  const modalCensor = document.getElementById('modal-censor-words');
+  const btnCloseModalX = document.getElementById('btn-close-censor-words-x');
+  const btnDoneModal = document.getElementById('btn-done-censor-words');
+  const btnResetDefaults = document.getElementById('btn-reset-censor-defaults');
+  const btnAddWord = document.getElementById('btn-add-censor-word');
+  const inputNewWord = document.getElementById('input-new-censor-word');
+  const tagListContainer = document.getElementById('censor-words-tag-list');
+  const countBadge = document.getElementById('censor-count-badge');
+
+  function closeAllPopovers() {
+    if (popoverSilences) popoverSilences.style.display = 'none';
+    if (popoverHook) popoverHook.style.display = 'none';
+    if (popoverCensor) popoverCensor.style.display = 'none';
+    if (btnSilenceSettings) btnSilenceSettings.classList.remove('active');
+    if (btnHookSettings) btnHookSettings.classList.remove('active');
+    if (btnCensorSettings) btnCensorSettings.classList.remove('active');
+  }
+
+  // Toggle popovers
+  if (btnSilenceSettings && popoverSilences) {
+    btnSilenceSettings.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isOpen = popoverSilences.style.display === 'block';
+      closeAllPopovers();
+      if (!isOpen) {
+        popoverSilences.style.display = 'block';
+        btnSilenceSettings.classList.add('active');
+        updateSilenceDurationEstimate();
+      }
+    });
+  }
+
+  if (btnHookSettings && popoverHook) {
+    btnHookSettings.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isOpen = popoverHook.style.display === 'block';
+      closeAllPopovers();
+      if (!isOpen) {
+        popoverHook.style.display = 'block';
+        btnHookSettings.classList.add('active');
+      }
+    });
+  }
+
+  if (btnCensorSettings && popoverCensor) {
+    btnCensorSettings.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isOpen = popoverCensor.style.display === 'block';
+      closeAllPopovers();
+      if (!isOpen) {
+        popoverCensor.style.display = 'block';
+        btnCensorSettings.classList.add('active');
+      }
+    });
+  }
+
+  if (btnCloseSilence) btnCloseSilence.addEventListener('click', () => closeAllPopovers());
+  if (btnCloseHook) btnCloseHook.addEventListener('click', () => closeAllPopovers());
+
+  // Click outside to dismiss popovers
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.editing-popover') && !e.target.closest('.btn-editing-settings')) {
+      closeAllPopovers();
+    }
+  });
+
+  // Toggles auto-save & sync
+  function syncEditingSettingsToProject() {
+    if (!state.currentProject) return;
+    if (!state.currentProject.settings) state.currentProject.settings = {};
+    const s = state.currentProject.settings;
+    if (toggleSilences) s.remove_silences_enabled = toggleSilences.checked;
+    if (sensitivitySelect) s.silence_sensitivity = sensitivitySelect.value;
+    if (minPauseInput) s.silence_min_pause_ms = parseInt(minPauseInput.value, 10) || 500;
+    if (retainPauseInput) s.silence_retained_pause_ms = parseInt(retainPauseInput.value, 10) || 250;
+    if (protectAudioCheck) s.silence_protect_non_speech = protectAudioCheck.checked;
+
+    if (toggleHook) s.hook_to_context_enabled = toggleHook.checked;
+    if (hookDurationSelect) s.hook_duration_sec = parseFloat(hookDurationSelect.value) || 3.0;
+    if (replayHookCheck) s.replay_hook_in_context = replayHookCheck.checked;
+    if (autoHookCheck) s.auto_hook_selection = autoHookCheck.checked;
+
+    if (toggleCensor) s.auto_censor_enabled = toggleCensor.checked;
+    if (censorStyleSelect) s.censor_caption_style = censorStyleSelect.value;
+    if (censorSoundSelect) s.censor_sound_effect = censorSoundSelect.value;
+    s.censor_words = [...activeCensorWords];
+
+    debouncedSaveProject();
+  }
+
+  [toggleSilences, toggleHook, toggleCensor].forEach(chk => {
+    if (chk) {
+      chk.addEventListener('change', () => {
+        syncEditingSettingsToProject();
+        if (state.currentTranscript && state.currentTranscript.segments) {
+          generateManualHandoffPrompt();
+        }
+      });
+    }
+  });
+
+  // Sensitivity presets
+  if (sensitivitySelect) {
+    sensitivitySelect.addEventListener('change', () => {
+      const mode = sensitivitySelect.value;
+      if (mode === 'light') {
+        if (minPauseInput) minPauseInput.value = 1000;
+        if (retainPauseInput) retainPauseInput.value = 350;
+        if (customControls) customControls.style.display = 'none';
+      } else if (mode === 'aggressive') {
+        if (minPauseInput) minPauseInput.value = 350;
+        if (retainPauseInput) retainPauseInput.value = 150;
+        if (customControls) customControls.style.display = 'none';
+      } else if (mode === 'custom') {
+        if (customControls) customControls.style.display = 'flex';
+      } else {
+        // balanced
+        if (minPauseInput) minPauseInput.value = 500;
+        if (retainPauseInput) retainPauseInput.value = 250;
+        if (customControls) customControls.style.display = 'none';
+      }
+      syncEditingSettingsToProject();
+      updateSilenceDurationEstimate();
+    });
+  }
+
+  if (minPauseInput) minPauseInput.addEventListener('input', () => {
+    syncEditingSettingsToProject();
+    updateSilenceDurationEstimate();
+  });
+  if (retainPauseInput) retainPauseInput.addEventListener('input', () => {
+    syncEditingSettingsToProject();
+    updateSilenceDurationEstimate();
+  });
+  if (protectAudioCheck) protectAudioCheck.addEventListener('change', () => {
+    syncEditingSettingsToProject();
+    updateSilenceDurationEstimate();
+  });
+
+  if (hookDurationSelect) hookDurationSelect.addEventListener('change', () => {
+    syncEditingSettingsToProject();
+    generateManualHandoffPrompt();
+  });
+  if (replayHookCheck) replayHookCheck.addEventListener('change', syncEditingSettingsToProject);
+  if (autoHookCheck) autoHookCheck.addEventListener('change', syncEditingSettingsToProject);
+
+  if (censorStyleSelect) {
+    censorStyleSelect.addEventListener('change', () => {
+      const newStyle = censorStyleSelect.value;
+      if (state.currentProject && state.currentProject.clips) {
+        state.currentProject.clips.forEach(clip => {
+          if (clip.edit_plan) {
+            const allWords = (state.currentTranscript?.segments || []).flatMap(s => s.words || []);
+            const clipWords = allWords.filter(w => w.end_ms > clip.start_ms && w.start_ms < clip.end_ms);
+            if (typeof remapTranscriptWords === 'function') {
+              clip.remapped_words = remapTranscriptWords(
+                clipWords,
+                clip.edit_plan,
+                activeCensorWords,
+                newStyle
+              );
+            }
+          }
+        });
+      }
+      syncEditingSettingsToProject();
+      handleVideoTimeUpdate();
+    });
+  }
+  if (censorSoundSelect) censorSoundSelect.addEventListener('change', syncEditingSettingsToProject);
+
+  // Censor Words Modal & Tags
+  function renderCensorWordTags() {
+    if (!tagListContainer) return;
+    tagListContainer.innerHTML = '';
+    activeCensorWords.forEach((w, idx) => {
+      const pill = document.createElement('span');
+      pill.className = 'censor-tag-pill';
+      pill.innerHTML = `<span>${escapeHtml(w)}</span><button type="button" class="censor-tag-remove" data-idx="${idx}" title="Remove word">&times;</button>`;
+      tagListContainer.appendChild(pill);
+    });
+    if (countBadge) countBadge.textContent = `${activeCensorWords.length} words active`;
+  }
+
+  function addCensorWord(word) {
+    const clean = (word || '').trim().toLowerCase();
+    if (!clean) return;
+    if (!activeCensorWords.includes(clean)) {
+      activeCensorWords.push(clean);
+      renderCensorWordTags();
+      syncEditingSettingsToProject();
+      if (inputNewWord) inputNewWord.value = '';
+    }
+  }
+
+  if (tagListContainer) {
+    tagListContainer.addEventListener('click', (e) => {
+      const btn = e.target.closest('.censor-tag-remove');
+      if (btn) {
+        const idx = parseInt(btn.dataset.idx, 10);
+        if (!isNaN(idx) && idx >= 0 && idx < activeCensorWords.length) {
+          activeCensorWords.splice(idx, 1);
+          renderCensorWordTags();
+          syncEditingSettingsToProject();
+        }
+      }
+    });
+  }
+
+  if (btnAddWord && inputNewWord) {
+    btnAddWord.addEventListener('click', () => addCensorWord(inputNewWord.value));
+    inputNewWord.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addCensorWord(inputNewWord.value);
+      }
+    });
+  }
+
+  if (btnResetDefaults) {
+    btnResetDefaults.addEventListener('click', () => {
+      activeCensorWords = [...defaultCensorWords];
+      renderCensorWordTags();
+      syncEditingSettingsToProject();
+      showToast('Censor words reset to defaults.', 'info');
+    });
+  }
+
+  if (linkOpenWords) {
+    linkOpenWords.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeAllPopovers();
+      if (modalCensor) {
+        renderCensorWordTags();
+        modalCensor.style.display = 'flex';
+        if (inputNewWord) inputNewWord.focus();
+      }
+    });
+  }
+
+  function closeModal() {
+    if (modalCensor) modalCensor.style.display = 'none';
+  }
+
+  if (btnCloseModalX) btnCloseModalX.addEventListener('click', closeModal);
+  if (btnDoneModal) btnDoneModal.addEventListener('click', closeModal);
+  if (modalCensor) {
+    modalCensor.addEventListener('click', (e) => {
+      if (e.target === modalCensor) closeModal();
+    });
+  }
 }
 
