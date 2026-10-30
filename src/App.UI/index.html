@@ -3159,10 +3159,27 @@
   </div>
 
   <!-- Scripts -->
-    <!-- ==================== IN-APP OTA UPDATE MODAL (States 2 & 3) ==================== -->
+    <!-- ==================== IN-APP OTA UPDATE MODAL (States 1, 2 & 3) ==================== -->
   <div class="update-modal-backdrop" id="modal-update-dialog" style="display: none;">
     <div class="update-modal-card">
       
+      <!-- STATE 1: Update Available Modal Popup -->
+      <div id="update-stage-available" class="update-stage" style="display: none;">
+        <div class="update-modal-icon-wrap" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35);">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+        </div>
+        <h3 class="update-modal-title" id="update-available-modal-title">Clipxton Update Available!</h3>
+        <p class="update-modal-subtitle" id="update-available-modal-desc">A new version is available with new features and performance improvements.</p>
+        <div style="display: flex; justify-content: center; gap: 12px; margin-top: 24px;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-modal-update-later" style="padding: 7px 18px;">Later</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-modal-update-now" style="background: var(--accent-gradient); padding: 7px 20px;">⚡ Update Now</button>
+        </div>
+      </div>
+
       <!-- STATE 2: In-Progress Downloading & Installing -->
       <div id="update-stage-downloading" class="update-stage">
         <div class="update-modal-icon-wrap rotating">

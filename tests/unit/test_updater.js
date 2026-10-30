@@ -659,3 +659,35 @@ test('18. Release Pipeline - validates all required artifacts exist before publi
   // Cleanup
   try { fs.rmSync(tempDist, { recursive: true, force: true }); } catch (_) {}
 });
+
+test('19. URL Resolution & Online Auto-Popup Contracts - prevents Invalid URL and triggers update modal', () => {
+  const { updateManager } = require('../../src/App.UI/updater/updateManager');
+
+  // 1. Resolve relative filename to full GitHub releases URL
+  const resolved = updateManager._resolveDownloadUrl('Clipxton-2.0.0-Portable.exe', '2.0.0');
+  assert.strictEqual(resolved, 'https://github.com/jarifansathaorko/clipxton-releases/releases/download/v2.0.0/Clipxton-2.0.0-Portable.exe');
+  assert.doesNotThrow(() => new URL(resolved));
+
+  // 2. Preserve already-qualified HTTPS URLs
+  const fullUrl = 'https://custom-cdn.example.com/builds/Clipxton.exe';
+  assert.strictEqual(updateManager._resolveDownloadUrl(fullUrl, '2.0.0'), fullUrl);
+
+  // 3. Fallback resolution when rawUrl is null
+  const fallbackResolved = updateManager._resolveDownloadUrl(null, '2.0.0', 'Clipxton-2.0.0-Portable.exe');
+  assert.strictEqual(fallbackResolved, 'https://github.com/jarifansathaorko/clipxton-releases/releases/download/v2.0.0/Clipxton-2.0.0-Portable.exe');
+
+  // 4. Verify UI HTML contracts for Update Available Modal Popup
+  const htmlPath = path.join(__dirname, '../../src/App.UI/index.html');
+  const jsPath = path.join(__dirname, '../../src/App.UI/renderer.js');
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  const js = fs.readFileSync(jsPath, 'utf8');
+
+  assert(html.includes('id="update-stage-available"'), 'index.html must have update-stage-available');
+  assert(html.includes('id="btn-modal-update-now"'), 'index.html must have btn-modal-update-now');
+  assert(html.includes('id="btn-modal-update-later"'), 'index.html must have btn-modal-update-later');
+
+  // 5. Verify renderer binds online event and auto-check trigger
+  assert(js.includes("window.addEventListener('online'"), 'renderer.js must listen for online event');
+  assert(js.includes('btnModalUpdateNow'), 'renderer.js must wire modal Update Now button');
+  assert(js.includes('btnModalUpdateLater'), 'renderer.js must wire modal Later button');
+});

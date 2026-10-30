@@ -7123,6 +7123,7 @@ async function handleDeactivateDevice() {
 let currentAppVersion = '2.0.0';
 
 let updateBannerDismissedVersion = null;
+let updatePopupDismissedVersion = null;
 
 async function initUpdater() {
   const versionBadge = document.getElementById('app-version-badge');
@@ -7216,6 +7217,32 @@ async function initUpdater() {
     });
   }
 
+  // State 1 Modal: Update Now & Later buttons
+  const btnModalUpdateNow = document.getElementById('btn-modal-update-now');
+  const btnModalUpdateLater = document.getElementById('btn-modal-update-later');
+
+  if (btnModalUpdateNow) {
+    btnModalUpdateNow.addEventListener('click', async () => {
+      openUpdateModal('downloading');
+      try {
+        if (window.api && window.api.downloadUpdate) {
+          await window.api.downloadUpdate();
+        }
+      } catch (err) {
+        openUpdateModal('error', err.message);
+      }
+    });
+  }
+
+  if (btnModalUpdateLater) {
+    btnModalUpdateLater.addEventListener('click', () => {
+      if (modal) modal.style.display = 'none';
+      if (window._latestAvailableVersion) {
+        updatePopupDismissedVersion = window._latestAvailableVersion;
+      }
+    });
+  }
+
   if (btnCheck) {
     btnCheck.addEventListener('click', async () => {
       showToast('Checking for updates...', 'info', 3000);
@@ -7274,10 +7301,30 @@ async function initUpdater() {
       }).catch(() => {});
     }
   }
+
+  // Automatic online update check triggers
+  if (navigator.onLine && window.api && window.api.checkForUpdates) {
+    setTimeout(() => {
+      window.api.checkForUpdates(false).catch(() => {});
+    }, 1500);
+  }
+
+  window.addEventListener('online', () => {
+    if (window.api && window.api.checkForUpdates) {
+      window.api.checkForUpdates(false).catch(() => {});
+    }
+  });
+
+  setInterval(() => {
+    if (navigator.onLine && window.api && window.api.checkForUpdates) {
+      window.api.checkForUpdates(false).catch(() => {});
+    }
+  }, 15 * 60 * 1000);
 }
 
 function openUpdateModal(stage, errorMsg = '') {
   const modal = document.getElementById('modal-update-dialog');
+  const stageAvailable = document.getElementById('update-stage-available');
   const stageDownloading = document.getElementById('update-stage-downloading');
   const stageRestart = document.getElementById('update-stage-restart');
   const stageError = document.getElementById('update-stage-error');
@@ -7286,6 +7333,7 @@ function openUpdateModal(stage, errorMsg = '') {
   if (!modal) return;
   modal.style.display = 'flex';
 
+  if (stageAvailable) stageAvailable.style.display = (stage === 'available') ? 'flex' : 'none';
   if (stageDownloading) stageDownloading.style.display = (stage === 'downloading') ? 'flex' : 'none';
   if (stageRestart) stageRestart.style.display = (stage === 'restart') ? 'flex' : 'none';
   if (stageError) {
@@ -7308,7 +7356,7 @@ function renderUpdateStatus(status) {
   const banner = document.getElementById('update-notification-banner');
   const bannerDesc = document.getElementById('update-banner-desc');
 
-  // Modal elements (States 2 & 3)
+  // Modal elements (States 1, 2 & 3)
   const modal = document.getElementById('modal-update-dialog');
   const modalProgressMsg = document.getElementById('update-modal-progress-msg');
   const modalProgressPct = document.getElementById('update-modal-progress-pct');
@@ -7338,6 +7386,18 @@ function renderUpdateStatus(status) {
       if (!state.isTranscribing && !state.isExporting) {
         banner.style.display = 'flex';
         if (bannerDesc) bannerDesc.textContent = `Version ${status.availableVersion} is ready to install.`;
+      }
+    }
+
+    // Show Update Modal Popup on screen if not dismissed for this version
+    const modalAvailableTitle = document.getElementById('update-available-modal-title');
+    const modalAvailableDesc = document.getElementById('update-available-modal-desc');
+    if (modalAvailableTitle) modalAvailableTitle.textContent = `Clipxton v${status.availableVersion} Available!`;
+    if (modalAvailableDesc) modalAvailableDesc.textContent = `Version ${status.availableVersion} is ready to download and install.`;
+
+    if (modal && updatePopupDismissedVersion !== status.availableVersion) {
+      if (!state.isTranscribing && !state.isExporting && modal.style.display !== 'flex') {
+        openUpdateModal('available');
       }
     }
   } else if (status.status === 'downloading') {
