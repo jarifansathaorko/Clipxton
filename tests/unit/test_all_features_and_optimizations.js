@@ -485,7 +485,7 @@ test('15. Interactive Movable & Resizable Overlays and On-Screen Text Customizat
 
 test('16. 1:1 True WYSIWYG Export Parity: Accurate Subtitle Sizing, Preset Forwarding & Balanced Title Wrapping Contract', () => {
   // 1. Font size live control priority contract
-  assert(js.includes("fontSize = deckSize || settingsSize || s.subtitle_style?.font_size || 24;"),
+  assert(js.includes("deckSize || settingsSize || s.subtitle_style?.font_size"),
     'getEffectiveExportSettings must prioritize live subtitle-size-select dropdown over hardcoded defaults');
   assert(js.includes("font_size: fontSize,"),
     'Export settings must assign font_size directly from chosen fontSize');

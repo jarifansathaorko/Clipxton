@@ -59,8 +59,14 @@ from ai_service import (
 )
 from video_processor import (
     detect_hardware_acceleration,
-    export_clip
+    export_clip,
+    generate_preview_proxy
 )
+from timeline_engine import (
+    build_edit_plan,
+    is_word_censored
+)
+from silence_detector import detect_silence_regions
 from project_manager import (
     init_database,
     save_project,
@@ -196,7 +202,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "status": "ok",
                 "service": "AI Clipper Worker",
-                "version": "1.3.6",
+                "version": "2.0.0",
                 "ffmpeg_available": bool(ffmpeg_path and os.path.exists(ffmpeg_path)),
                 "ffmpeg_path": ffmpeg_path or "",
                 "hardware_acceleration": hw
@@ -386,6 +392,10 @@ class WorkerHandler(BaseHTTPRequestHandler):
 
                 single_prompt = body.get("single_prompt", True)
                 custom_style = body.get("custom_style")
+                hook_to_context = bool(body.get("hook_to_context", body.get("hook_to_context_enabled", False)))
+                remove_silences = bool(body.get("remove_silences", body.get("remove_silences_enabled", False)))
+                auto_censor = bool(body.get("auto_censor", body.get("auto_censor_enabled", False)))
+
                 transcript = TranscriptData.model_validate(raw_transcript)
                 packet = create_manual_handoff_packet(
                     transcript=transcript,
@@ -395,9 +405,122 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     max_duration_sec=max_dur,
                     chunk_index=chunk_index,
                     single_prompt=single_prompt,
-                    custom_style=custom_style
+                    custom_style=custom_style,
+                    hook_to_context=hook_to_context,
+                    remove_silences=remove_silences,
+                    auto_censor=auto_censor
                 )
                 self._send_json({"packet": packet, "success": True})
+
+            elif path == "/api/edit/detect-silences":
+                video_path = body.get("video_path")
+                if not video_path:
+                    return self._send_error("video_path is required", 400, "ERR_INP_MISSING")
+                clip_start_ms = int(body.get("clip_start_ms", 0))
+                clip_end_ms = int(body.get("clip_end_ms", 0))
+                sensitivity = body.get("sensitivity", "balanced")
+                min_pause_ms = body.get("min_pause_ms")
+                retained_pause_ms = body.get("retained_pause_ms")
+                protect_non_speech = bool(body.get("protect_non_speech", True))
+                transcript_words = body.get("transcript_words")
+
+                result = detect_silence_regions(
+                    video_or_wav_path=video_path,
+                    clip_start_ms=clip_start_ms,
+                    clip_end_ms=clip_end_ms,
+                    sensitivity=sensitivity,
+                    min_pause_ms=int(min_pause_ms) if min_pause_ms is not None else None,
+                    retained_pause_ms=int(retained_pause_ms) if retained_pause_ms is not None else None,
+                    protect_non_speech=protect_non_speech,
+                    transcript_words=transcript_words
+                )
+                self._send_json({"result": result, "success": True})
+
+            elif path == "/api/edit/build-plan":
+                clip_data = body.get("clip", {})
+                settings_data = body.get("settings", {})
+                detected_silences = body.get("detected_silences")
+                censor_words = body.get("censor_words")
+                transcript_data = body.get("transcript")
+
+                clip = NormalizedClip.model_validate(clip_data)
+                settings = ProjectSettings.model_validate(settings_data)
+
+                censor_matches = None
+                if settings.auto_censor_enabled and transcript_data:
+                    transcript = TranscriptData.model_validate(transcript_data)
+                    c_words = censor_words or settings.censor_words
+                    censor_matches = []
+                    for seg in transcript.segments:
+                        if seg.end_ms > clip.start_ms and seg.start_ms < clip.end_ms:
+                            for w in seg.words:
+                                if w.end_ms > clip.start_ms and w.start_ms < clip.end_ms:
+                                    if is_word_censored(w.word, c_words):
+                                        censor_matches.append((w.start_ms, w.end_ms, w.word))
+
+                plan = build_edit_plan(
+                    clip_id=clip.id,
+                    start_ms=clip.start_ms,
+                    end_ms=clip.end_ms,
+                    settings=settings,
+                    hook_start_ms=clip.hook_start_ms,
+                    hook_end_ms=clip.hook_end_ms,
+                    detected_silences=detected_silences or clip.detected_silences,
+                    censored_words_matches=censor_matches,
+                    custom_replay_hook=clip.replay_hook_in_context
+                )
+                self._send_json({"plan": plan.model_dump(), "success": True})
+
+            elif path == "/api/edit/preview":
+                source_media = MediaMetadata.model_validate(body.get("source_media"))
+                clip = NormalizedClip.model_validate(body.get("clip"))
+                transcript = TranscriptData.model_validate(body.get("transcript")) if body.get("transcript") else None
+                settings = ProjectSettings.model_validate(body.get("settings", {}))
+                project_id = body.get("project_id", "default_proj")
+
+                temp_preview_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects", project_id, "previews"))
+                os.makedirs(temp_preview_dir, exist_ok=True)
+                clean_clip_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(clip.id))
+                preview_output_path = os.path.join(temp_preview_dir, f"{clean_clip_id}_preview.mp4")
+
+                censor_matches = None
+                if settings.auto_censor_enabled and transcript and transcript.segments:
+                    c_words = settings.censor_words
+                    censor_matches = []
+                    for seg in transcript.segments:
+                        if seg.end_ms > clip.start_ms and seg.start_ms < clip.end_ms:
+                            for w in seg.words:
+                                if w.end_ms > clip.start_ms and w.start_ms < clip.end_ms:
+                                    if is_word_censored(w.word, c_words):
+                                        censor_matches.append((w.start_ms, w.end_ms, w.word))
+
+                edit_plan = build_edit_plan(
+                    clip_id=clip.id,
+                    start_ms=clip.start_ms,
+                    end_ms=clip.end_ms,
+                    settings=settings,
+                    hook_start_ms=clip.hook_start_ms,
+                    hook_end_ms=clip.hook_end_ms,
+                    detected_silences=clip.detected_silences,
+                    censored_words_matches=censor_matches,
+                    custom_replay_hook=clip.replay_hook_in_context
+                )
+
+                rendered_path = generate_preview_proxy(
+                    source_media=source_media,
+                    clip=clip,
+                    edit_plan=edit_plan,
+                    transcript=transcript,
+                    settings=settings,
+                    preview_output_path=preview_output_path
+                )
+
+                self._send_json({
+                    "preview_path": rendered_path,
+                    "duration_ms": edit_plan.output_duration_ms,
+                    "segments_count": len(edit_plan.segments),
+                    "success": True
+                })
 
             elif path == "/api/ai/validate":
                 raw_text = body.get("raw_text", "")

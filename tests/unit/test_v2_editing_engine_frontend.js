@@ -1,0 +1,214 @@
+/**
+ * Clipxton V2 — AI-Assisted Editing Engine Frontend & Contract Tests
+ * Tests HTML markup, CSS styling, timelineEngine.js algorithms, and renderer.js integration
+ */
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const htmlPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'index.html');
+const cssPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'styles.css');
+const jsPath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'renderer.js');
+const timelineEnginePath = path.join(__dirname, '..', '..', 'src', 'App.UI', 'timelineEngine.js');
+
+const html = fs.readFileSync(htmlPath, 'utf8');
+const css = fs.readFileSync(cssPath, 'utf8');
+const js = fs.readFileSync(jsPath, 'utf8');
+const timelineEngine = require(timelineEnginePath);
+
+test('1. HTML Structure — Editing Options Section & 3 Independent Toggles', () => {
+  // Container & Section
+  assert(html.includes('id="editing-options-container"'), 'Missing id="editing-options-container"');
+  assert(html.includes('class="editing-toggles-row"'), 'Missing class="editing-toggles-row"');
+
+  // Feature A: Remove Silences
+  assert(html.includes('id="toggle-remove-silences"'), 'Missing toggle-remove-silences checkbox');
+  assert(html.includes('id="btn-silence-settings"'), 'Missing btn-silence-settings button');
+  assert(html.includes('id="popover-silence-settings"'), 'Missing popover-silence-settings popover');
+  assert(html.includes('id="silence-sensitivity-select"'), 'Missing silence-sensitivity-select');
+  assert(html.includes('id="silence-min-pause-input"'), 'Missing silence-min-pause-input');
+  assert(html.includes('id="silence-retain-pause-input"'), 'Missing silence-retain-pause-input');
+  assert(html.includes('id="check-silence-protect-non-speech"'), 'Missing check-silence-protect-non-speech');
+  assert(html.includes('id="silence-estimate-box"'), 'Missing silence-estimate-box');
+  assert(html.includes('id="silence-est-orig"'), 'Missing silence-est-orig');
+  assert(html.includes('id="silence-est-removed"'), 'Missing silence-est-removed');
+  assert(html.includes('id="silence-est-final"'), 'Missing silence-est-final');
+
+  // Feature B: Hook to Context
+  assert(html.includes('id="toggle-hook-context"'), 'Missing toggle-hook-context checkbox');
+  assert(html.includes('id="btn-hook-settings"'), 'Missing btn-hook-settings button');
+  assert(html.includes('id="popover-hook-settings"'), 'Missing popover-hook-settings popover');
+  assert(html.includes('id="hook-duration-select"'), 'Missing hook-duration-select');
+  assert(html.includes('id="check-replay-hook-in-context"'), 'Missing check-replay-hook-in-context');
+  assert(html.includes('id="check-auto-hook-selection"'), 'Missing check-auto-hook-selection');
+
+  // Feature C: Auto-Censor (Exact match to screenshot media_1793372775869_d59ecd5c.png)
+  assert(html.includes('id="toggle-auto-censor"'), 'Missing toggle-auto-censor checkbox');
+  assert(html.includes('id="btn-censor-settings"'), 'Missing btn-censor-settings button');
+  assert(html.includes('id="popover-censor-settings"'), 'Missing popover-censor-settings popover');
+  assert(html.includes('id="link-open-censor-words"'), 'Missing link-open-censor-words ("Edit word >")');
+  assert(html.includes('id="censor-text-style-select"'), 'Missing censor-text-style-select');
+  assert(html.includes('id="censor-sound-effect-select"'), 'Missing censor-sound-effect-select');
+
+  // Censor Word List Modal
+  assert(html.includes('id="modal-censor-words"'), 'Missing modal-censor-words modal backdrop');
+  assert(html.includes('id="input-new-censor-word"'), 'Missing input-new-censor-word input');
+  assert(html.includes('id="btn-add-censor-word"'), 'Missing btn-add-censor-word button');
+  assert(html.includes('id="censor-words-tag-list"'), 'Missing censor-words-tag-list container');
+  assert(html.includes('id="btn-reset-censor-defaults"'), 'Missing btn-reset-censor-defaults button');
+  assert(html.includes('id="btn-done-censor-words"'), 'Missing btn-done-censor-words button');
+
+  // Script include for client timeline engine
+  assert(html.includes('<script src="timelineEngine.js"></script>'), 'Missing timelineEngine.js script inclusion');
+});
+
+test('2. CSS Styling — Dark Theme & White Cream Theme Contracts', () => {
+  // Core styling classes
+  assert(css.includes('.editing-options-container'), 'Missing .editing-options-container in CSS');
+  assert(css.includes('.editing-toggles-row'), 'Missing .editing-toggles-row in CSS');
+  assert(css.includes('.editing-toggle-group'), 'Missing .editing-toggle-group in CSS');
+  assert(css.includes('.editing-popover'), 'Missing .editing-popover in CSS');
+  assert(css.includes('.censor-reference-popover'), 'Missing .censor-reference-popover in CSS');
+  assert(css.includes('.btn-popover-link'), 'Missing .btn-popover-link in CSS');
+  assert(css.includes('.popover-pill-item'), 'Missing .popover-pill-item in CSS');
+  assert(css.includes('.popover-clean-select'), 'Missing .popover-clean-select in CSS');
+  assert(css.includes('.silence-estimate-box'), 'Missing .silence-estimate-box in CSS');
+
+  // Modal styling classes
+  assert(css.includes('.modal-backdrop-censor'), 'Missing .modal-backdrop-censor in CSS');
+  assert(css.includes('.modal-censor-dialog'), 'Missing .modal-censor-dialog in CSS');
+  assert(css.includes('.censor-tag-pill'), 'Missing .censor-tag-pill in CSS');
+  assert(css.includes('.censor-tag-remove'), 'Missing .censor-tag-remove in CSS');
+
+  // White Cream Theme overrides
+  assert(css.includes('[data-theme="white_cream"] .editing-options-container'), 'Missing white_cream override for editing options');
+  assert(css.includes('[data-theme="white_cream"] .editing-popover'), 'Missing white_cream override for popovers');
+  assert(css.includes('[data-theme="white_cream"] .modal-censor-dialog'), 'Missing white_cream override for censor modal');
+});
+
+test('3. JavaScript Functions — Setup, Sync & Export Contracts', () => {
+  assert(js.includes('function setupEditingOptions()'), 'Missing setupEditingOptions()');
+  assert(js.includes('function updateSilenceDurationEstimate()'), 'Missing updateSilenceDurationEstimate()');
+  assert(js.includes('function generatePreviewForClip('), 'Missing generatePreviewForClip()');
+  assert(js.includes('setupEditingOptions()'), 'setupEditingOptions() must be called in init');
+
+  // Export settings integration
+  assert(js.includes('s.remove_silences_enabled = toggleSilences'), 'Export settings must forward remove_silences_enabled');
+  assert(js.includes('s.hook_to_context_enabled = toggleHook'), 'Export settings must forward hook_to_context_enabled');
+  assert(js.includes('s.auto_censor_enabled = toggleCensor'), 'Export settings must forward auto_censor_enabled');
+  assert(js.includes('s.censor_words ='), 'Export settings must forward censor_words');
+
+  // Manual packet integration
+  assert(js.includes('hook_to_context: toggleHook ? toggleHook.checked : false'), 'Manual packet must include hook_to_context');
+  assert(js.includes('remove_silences: toggleSilences ? toggleSilences.checked : false'), 'Manual packet must include remove_silences');
+  assert(js.includes('auto_censor: toggleCensor ? toggleCensor.checked : false'), 'Manual packet must include auto_censor');
+});
+
+test('4. Timeline Engine — Word Censoring Style Rules', () => {
+  const { styleCensoredWord, isWordCensored } = timelineEngine;
+
+  assert.strictEqual(styleCensoredWord('fuck', 'f_star_k'), 'f**k');
+  assert.strictEqual(styleCensoredWord('Fuck', 'f_star_k'), 'F**k');
+  assert.strictEqual(styleCensoredWord('bitch', 'f_stars'), 'b****');
+  assert.strictEqual(styleCensoredWord('shit', 'bleep'), '[BLEEP]');
+  assert.strictEqual(styleCensoredWord('asshole', 'stars'), '*******');
+  assert.strictEqual(styleCensoredWord('damn', 'original'), 'damn');
+  assert.strictEqual(styleCensoredWord('fucking!', 'f_star_k'), 'f*****g!');
+
+  const censorList = ['fuck', 'bitch', 'holy shit'];
+  assert.strictEqual(isWordCensored('fuck', censorList), true);
+  assert.strictEqual(isWordCensored('Fuck,', censorList), true);
+  assert.strictEqual(isWordCensored('bitch', censorList), true);
+  assert.strictEqual(isWordCensored('hello', censorList), false);
+  assert.strictEqual(isWordCensored('Holy shit', censorList), true);
+});
+
+test('5. Timeline Engine — Silence Slicing & Hook-to-Context Plan Generation', () => {
+  const { sliceIntervalsExcludingSilences, buildClientEditPlan, mapSourceTimeToOutput, mapOutputTimeToSource } = timelineEngine;
+
+  // Slicing an interval [1000, 5000] with a silence [2000, 3000] and retainedPauseMs = 200
+  const silences = [{ start_ms: 2000, end_ms: 3000 }];
+  // Effective cut removes [2100, 2900] -> preserved parts: [1000, 2100], [2900, 5000]
+  const slices = sliceIntervalsExcludingSilences(1000, 5000, silences, 500, 200);
+  assert.strictEqual(slices.length, 2);
+  assert.strictEqual(slices[0].start_ms, 1000);
+  assert.strictEqual(slices[0].end_ms, 2100);
+  assert.strictEqual(slices[1].start_ms, 2900);
+  assert.strictEqual(slices[1].end_ms, 5000);
+
+  // Hook to context plan
+  // Clip: 10000ms - 20000ms (10s), Hook: 15000ms - 18000ms (3s)
+  const planWithReplay = buildClientEditPlan({
+    clipStartMs: 10000,
+    clipEndMs: 20000,
+    hookStartMs: 15000,
+    hookEndMs: 18000,
+    replayHookInContext: true,
+    silences: []
+  });
+  // Total duration: 3000 (hook) + 10000 (context) = 13000ms
+  assert.strictEqual(planWithReplay.totalDurationMs, 13000);
+  assert.strictEqual(planWithReplay.segments.length, 2);
+  assert.strictEqual(planWithReplay.segments[0].role, 'hook');
+  assert.strictEqual(planWithReplay.segments[1].role, 'context');
+
+  // Mapping test: Output 1000ms is in hook -> source = 15000 + 1000 = 16000ms
+  assert.strictEqual(mapOutputTimeToSource(1000, planWithReplay), 16000);
+  // Source 12000ms is in context -> output = 3000 (hook) + (12000 - 10000) = 5000ms
+  assert.strictEqual(mapSourceTimeToOutput(12000, planWithReplay), 5000);
+
+  // Plan without hook replay:
+  // Hook is played, then context plays 10000-15000 and 18000-20000 without repeating hook
+  const planNoReplay = buildClientEditPlan({
+    clipStartMs: 10000,
+    clipEndMs: 20000,
+    hookStartMs: 15000,
+    hookEndMs: 18000,
+    replayHookInContext: false,
+    silences: []
+  });
+  // Total duration: 3000 (hook) + 5000 (pre-hook context) + 2000 (post-hook context) = 10000ms
+  assert.strictEqual(planNoReplay.totalDurationMs, 10000);
+  assert.strictEqual(planNoReplay.segments.length, 3);
+  assert.strictEqual(planNoReplay.segments[0].role, 'hook');
+  assert.strictEqual(planNoReplay.segments[1].role, 'context_pre_hook');
+  assert.strictEqual(planNoReplay.segments[2].role, 'context_post_hook');
+});
+
+test('6. Timeline Engine — Transcript Word Remapping with Censor Style', () => {
+  const { buildClientEditPlan, remapTranscriptWords } = timelineEngine;
+
+  const plan = buildClientEditPlan({
+    clipStartMs: 1000,
+    clipEndMs: 6000,
+    hookStartMs: 4000,
+    hookEndMs: 5000,
+    replayHookInContext: true,
+    silences: []
+  });
+
+  const words = [
+    { word: 'This', start_ms: 1000, end_ms: 1500 },
+    { word: 'is', start_ms: 1600, end_ms: 2000 },
+    { word: 'fucking', start_ms: 4100, end_ms: 4800 },
+    { word: 'awesome', start_ms: 5100, end_ms: 5800 }
+  ];
+
+  const remapped = remapTranscriptWords(words, plan, ['fucking'], 'f_star_k');
+
+  // Because replay is true, the hook word "fucking" appears in the hook segment AND in the context segment!
+  const censoredInstances = remapped.filter(w => w.is_censored);
+  assert.strictEqual(censoredInstances.length, 2, 'Censored word should appear in hook segment and context segment');
+  assert.strictEqual(censoredInstances[0].word, 'f*****g');
+  assert.strictEqual(censoredInstances[1].word, 'f*****g');
+  assert.strictEqual(censoredInstances[0].role, 'hook');
+  assert.strictEqual(censoredInstances[1].role, 'context');
+  // In the hook segment, its output timestamp starts at 4100 - 4000 = 100ms
+  assert.strictEqual(censoredInstances[0].start_ms, 100);
+  assert.strictEqual(censoredInstances[0].end_ms, 800);
+  // In the context segment, its output timestamp is offset by the 1000ms hook duration: 1000 + (4100 - 1000) = 4100ms
+  assert.strictEqual(censoredInstances[1].start_ms, 4100);
+  assert.strictEqual(censoredInstances[1].end_ms, 4800);
+});

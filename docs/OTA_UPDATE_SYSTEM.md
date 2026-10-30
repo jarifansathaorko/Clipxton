@@ -196,7 +196,7 @@ To release a new version of Clipxton:
 
 1. Update the version number in `src/App.UI/package.json`:
    ```json
-   "version": "1.3.6"
+   "version": "2.0.0"
    ```
 2. Build and verify locally (optional but recommended):
    ```powershell
@@ -205,10 +205,10 @@ To release a new version of Clipxton:
 3. Commit and tag:
    ```bash
    git add src/App.UI/package.json
-   git commit -m "chore: bump version to 1.3.6"
-   git tag v1.3.6
+   git commit -m "chore: bump version to 2.0.0"
+   git tag v2.0.0
    git push origin master
-   git push origin v1.3.6
+   git push origin v2.0.0
    ```
 4. GitHub Actions will execute the release workflow, publish to the private repository, and replicate to the public `clipxton-releases` repository.
 

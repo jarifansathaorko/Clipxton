@@ -94,7 +94,6 @@ const settingsElements = [
   'settings-footer-banner',
   'btn-save-all-settings-bottom',
   'btn-reset-all-settings',
-  'subtitle-size-select',
   'display-utilities-dir',
   'utilities-storage-status-tag'
 ];
@@ -226,16 +225,21 @@ console.log('✓ Brand logo constraints & Intel Arc modal verified');
 // 9b. Verify Manual Transcription Start, Custom Genre Input, Subtitle Font Size Scaling, and Layout Overflow Fixes
 assert(html.includes('id="btn-start-transcription"'), 'index.html must include btn-start-transcription');
 assert(html.includes('id="custom-genre-input"'), 'index.html must include custom-genre-input');
-assert(html.includes('class="export-options-row export-options-row-top"'), 'index.html must include export-options-row-top');
-assert(html.includes('class="export-options-row-bottom"'), 'index.html must include export-options-row-bottom');
+assert(html.includes('id="deck-apply-all-row"'), 'index.html must include deck-apply-all-row');
+assert(html.includes('id="toggle-apply-all-clips"'), 'index.html must include toggle-apply-all-clips');
 
 assert(css.includes('--sub-font-size'), 'styles.css must use --sub-font-size for preview subtitle text');
-assert(css.includes('.export-options-row-bottom'), 'styles.css must style .export-options-row-bottom');
+assert(css.includes('.deck-apply-all-row'), 'styles.css must style .deck-apply-all-row');
 assert(css.includes('.toast-container') && css.includes('top: 68px'), 'styles.css must position .toast-container at top to avoid covering action buttons');
 
 assert(js.includes('resetTranscriptBoxToPrompt'), 'renderer.js must implement resetTranscriptBoxToPrompt');
 assert(js.includes("setProperty('--sub-font-size'"), 'renderer.js must set --sub-font-size on font size change');
-console.log('✓ Manual transcription start, custom genre input, and subtitle scaling contracts verified');
+assert(js.includes('function applySubtitleFontSize('), 'renderer.js must implement applySubtitleFontSize');
+assert(js.includes('function updateSubtitleSizeSelectDropdown('), 'renderer.js must implement updateSubtitleSizeSelectDropdown');
+assert(js.includes('function resetSubtitleFontSize('), 'renderer.js must implement resetSubtitleFontSize');
+assert(css.includes('.subtitle-overlay-box.is-resizing'), 'styles.css must style .subtitle-overlay-box.is-resizing');
+assert(css.includes('.subtitle-resize-handle::after'), 'styles.css must provide expanded hit area via .subtitle-resize-handle::after');
+console.log('✓ Manual transcription start, custom genre input, and interactive subtitle resizing contracts verified');
 
 // 10. Verify HTML DOM Tag Nesting & Layout Integrity
 const openDivs = (html.match(/<div(\s+[^>]*)?>/g) || []).length;
@@ -321,7 +325,7 @@ const onscreenTextElements = [
   'onscreen-text-display',
   'onscreen-text-input',
   'onscreen-text-resize-handle',
-  'check-burn-in-title',
+  'adv-title-burn-in',
 ];
 onscreenTextElements.forEach(id => {
   assert(html.includes(`id="${id}"`), `Missing on-screen title hook element: ${id}`);
@@ -395,8 +399,62 @@ assert(js.includes('renameAiKey'), 'renderer.js / preload.js must support rename
 console.log('✓ Dedicated Added API Keys section, custom naming, and live status contracts verified');
 
 // 17. Verify Electron Builder Bundle Configuration includes AI modules
-const pkgJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+const pkgJsonPath = fs.existsSync(path.join(__dirname, 'package.json')) ? path.join(__dirname, 'package.json') : 'package.json';
+const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
 assert(Array.isArray(pkgJson.build?.files) && pkgJson.build.files.includes('ai/**/*'), 'package.json build.files must include "ai/**/*"');
 console.log('✓ Electron builder package files include AI modules verified');
+
+// 18. Verify 3 Advanced Tool Buttons, Overlay Sidebar, and Interactive Logo Overlay Contracts
+const advDeckElements = [
+  'btn-open-advanced-subtitles',
+  'btn-open-advanced-title',
+  'btn-open-advanced-logo',
+  'advanced-editor-sidebar',
+  'btn-adv-close-header',
+  'btn-adv-close-x',
+  'btn-adv-close-footer',
+  'btn-adv-save-apply',
+  'adv-tab-subtitles',
+  'adv-tab-title',
+  'adv-tab-logo',
+  'adv-pane-subtitles',
+  'adv-pane-title',
+  'adv-pane-logo',
+  'logo-overlay',
+  'logo-drag-badge',
+  'logo-overlay-img',
+  'logo-resize-handle',
+  'btn-adv-add-logo',
+  'adv-logo-size-slider',
+  'adv-logo-opacity-slider',
+  'adv-sub-width-slider',
+  'adv-sub-width-val',
+  'adv-sub-stroke-slider',
+  'adv-sub-color-picker',
+  'adv-sub-highlight-picker',
+  'adv-sub-stroke-picker'
+];
+advDeckElements.forEach(id => {
+  assert(html.includes(`id="${id}"`), `Missing advanced editor / logo element: ${id}`);
+});
+assert(css.includes('.deck-customizer-buttons-row'), 'styles.css must style .deck-customizer-buttons-row');
+assert(css.includes('.btn-deck-tool'), 'styles.css must style .btn-deck-tool');
+assert(css.includes('.advanced-editor-sidebar'), 'styles.css must style .advanced-editor-sidebar');
+assert(css.includes('.logo-overlay-box'), 'styles.css must style .logo-overlay-box');
+assert(css.includes('.logo-resize-handle'), 'styles.css must style .logo-resize-handle');
+assert(js.includes('function setupAdvancedSidebar('), 'renderer.js must implement setupAdvancedSidebar');
+assert(js.includes('function openAdvancedSidebar('), 'renderer.js must implement openAdvancedSidebar');
+assert(js.includes('function closeAdvancedSidebar('), 'renderer.js must implement closeAdvancedSidebar');
+assert(js.includes('function applySubtitleCustomStyleLive('), 'renderer.js must implement applySubtitleCustomStyleLive');
+assert(js.includes('function saveAdvancedOverlaySettings('), 'renderer.js must implement saveAdvancedOverlaySettings');
+assert(js.includes('function setupLogoOverlayControls('), 'renderer.js must implement setupLogoOverlayControls');
+assert(js.includes('function updateLogoOverlayForActiveClip('), 'renderer.js must implement updateLogoOverlayForActiveClip');
+assert(html.includes('id="toggle-apply-all-clips"'), 'index.html must include #toggle-apply-all-clips');
+assert(html.includes('id="deck-apply-all-row"'), 'index.html must include #deck-apply-all-row');
+assert(css.includes('.deck-apply-all-row'), 'styles.css must style .deck-apply-all-row');
+assert(css.includes('.deck-switch'), 'styles.css must style .deck-switch');
+assert(css.includes('.deck-slider'), 'styles.css must style .deck-slider');
+assert(js.includes('function syncActiveClipStylesToAllClips('), 'renderer.js must implement syncActiveClipStylesToAllClips');
+console.log('✓ Advanced 3-button customizer, overlapping sidebar drawer, and interactive logo contracts verified');
 
 console.log('All UI structure assertions passed successfully!');

@@ -233,7 +233,9 @@ async function main() {
     const possibleFiles = [
         `Clipxton-${version}-Portable.exe`,
         'latest.yml',
-        'SHA256SUMS.txt'
+        'SHA256SUMS.txt',
+        'ota-manifest.json',
+        `Clipxton-${version}-ui-patch.zip`
     ];
 
     const assets = [];
@@ -250,20 +252,37 @@ async function main() {
     const token = getGitHubToken();
     console.log(`GitHub token verified.`);
 
-    const releaseName = `Clipxton v${version} — Windows x64 Production Release`;
-    const releaseBody = `## Clipxton v${version} — Production Release
+    const releaseName = `Clipxton v${version} — AI-Assisted Editing Engine Release`;
+    const releaseBody = `## Clipxton v${version} — AI-Assisted Editing Engine Release
 
-### Features & Highlights
-- **AI-Powered Subtitles & Video Clipper**: Local speech recognition powered by faster-whisper with Word-Level timestamps.
-- **Smart Face Tracking & Auto-Framing**: Dynamic vertical (9:16) video cropping for YouTube Shorts, Instagram Reels, and TikTok.
-- **On-Screen Title Hook & Text Burn-in**: Movable, editable, and 2D resizable title box with responsive font scaling and video burn-in.
-- **Custom Caption Styling**: Professional presets (MrBeast, Neon Pulse, Clean Corporate, Minimal) with word highlights and emojis.
-- **Hybrid Online/Offline Licensing**: Ed25519 cryptographic signatures and Cloudflare Workers/D1 activation backend.
-- **Automatic OTA Updates**: Seamless in-app portable updates with SHA-512 cryptographic verification and live progress dialog.
-- **Standalone Portable Edition**: Self-contained single-executable for zero-install instant execution on any Windows machine.
+### What's New in Clipxton V2:
+- **AI-Assisted Editing Engine**: Introduces three independent, composable editing capabilities directly integrated into the clip-generation and preview workflow.
+- **Feature A — Remove Silences**:
+  - Silero VAD local speech analysis combined with RMS audio energy detection to preserve non-speech audio (music, laughter, sound effects).
+  - Whisper word-boundary protection guarantees spoken words and trailing plosives are never cut off.
+  - Three tuned presets (Light, Balanced, Aggressive) with configurable retained pause padding and natural breathing room.
+- **Feature B — Hook to Context**:
+  - Schema 2.0 AI prompt handoff identifies compelling 2–4s hook moments inside selected clips.
+  - Reorders playback to present the hook teaser first, then smoothly transitions to the full contextual story.
+  - Interactive preview player with manual hook boundary adjustments and configurable context replay.
+- **Feature C — Auto-Censor**:
+  - Automatically censors targeted profanity while preserving 100% of video frames, speaking turns, and timing.
+  - Supports configurable audio treatments: calibrated 1000Hz sine wave **Beep** or silent **Mute** with smooth millisecond ducking.
+  - Flexible caption text styling (\`F**k\`, \`F***\`, \`[BLEEP]\`, \`****\`, or original).
+  - Custom censor dictionary management with instant search and preview.
+- **Unified Edit Decision Timeline**:
+  - Deterministic time-remapping pipeline across client UI (\`timelineEngine.js\`) and Python worker (\`timeline_engine.py\`).
+  - Seamless word-level subtitle alignment, interactive preview scrub, and FFmpeg multi-segment export.
+
+### Additional Features & Capabilities
+- **Local Speech Recognition**: Faster-whisper base.en and large-v3 turbo models with GPU acceleration and OpenVINO support.
+- **Dynamic Vertical Auto-Framing**: 9:16 vertical crop with face tracking for TikTok, YouTube Shorts, and Instagram Reels.
+- **Custom Caption Styling**: Professional presets (TikTok Pop, Neon Pulse, Clean Corporate, Minimal) with word highlights.
+- **Standalone Portable Architecture**: Zero installation required; single standalone executable on Windows x64.
+- **OTA Updates & Hybrid Licensing**: Cryptographic Ed25519 offline validation and automated in-app OTA updates.
 
 ### Release Artifacts & Checksums
-Refer to \`SHA256SUMS.txt\` for SHA-256 verification hashes of all released executable binaries.
+Refer to \`SHA256SUMS.txt\` for cryptographic SHA-256 verification hashes of all released binaries.
 
 ### Usage Instructions
 - Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation required.

@@ -23,6 +23,8 @@ datas = [
 binaries = []
 hiddenimports = [
     "models",
+    "timeline_engine",
+    "silence_detector",
     "media_probe",
     "audio_extractor",
     "transcription",
