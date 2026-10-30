@@ -47,6 +47,7 @@ class UpdateManager {
     this.activeRequest = null;
     this.isManualCheck = false;
     this._downloadLock = false;
+    this._retryScheduled = false;
 
     this.state = {
       status: 'idle', // idle | checking | available | not-available | downloading | downloaded | error
@@ -447,6 +448,19 @@ class UpdateManager {
   }
 
   /**
+   * Safely resolve raw artifact URL to a valid, fully-qualified HTTPS download URL.
+   * Prevents relative filename TypeError: Invalid URL in Node https.get.
+   */
+  _resolveDownloadUrl(rawUrl, version, fallbackFilename) {
+    if (rawUrl && (rawUrl.startsWith('http://') || rawUrl.startsWith('https://'))) {
+      return rawUrl;
+    }
+    const cleanVer = (version || this.state.availableVersion || 'latest').replace(/^v/, '');
+    const filename = rawUrl ? path.basename(rawUrl) : (fallbackFilename || `Clipxton-${cleanVer}-Portable.exe`);
+    return `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${cleanVer}/${filename}`;
+  }
+
+  /**
    * Decide which update path to take based on the OTA manifest and current version.
    * @param {object} manifest - Parsed OTA manifest
    * @param {string} currentVersion
@@ -455,12 +469,15 @@ class UpdateManager {
   _selectUpdatePath(manifest, currentVersion) {
     if (!manifest) return null;
 
+    const cleanVer = (manifest.version || 'latest').replace(/^v/, '');
+    const exeUrl = this._resolveDownloadUrl(manifest.fullExe && manifest.fullExe.url, cleanVer);
+
     // Force full update if current version is older than minVersion
     if (manifest.minVersion && this._isNewerVersion(manifest.minVersion, currentVersion)) {
       this.log('info', `Forced full update: current v${currentVersion} < minVersion v${manifest.minVersion}`);
       return {
         type: 'full-exe',
-        url: manifest.fullExe.url,
+        url: exeUrl,
         hash: manifest.fullExe.sha512 || manifest.fullExe.sha256 || null
       };
     }
@@ -478,7 +495,7 @@ class UpdateManager {
       this.log('info', `UI-only patch available for v${uiComp.version}`);
       return {
         type: 'ui-patch',
-        url: uiComp.patchUrl,
+        url: this._resolveDownloadUrl(uiComp.patchUrl, cleanVer),
         hash: uiComp.patchSha256 || uiComp.sha256 || null
       };
     }
@@ -487,7 +504,7 @@ class UpdateManager {
     this.log('info', 'Full EXE update path selected.');
     return {
       type: 'full-exe',
-      url: manifest.fullExe.url,
+      url: exeUrl,
       hash: manifest.fullExe.sha512 || manifest.fullExe.sha256 || null
     };
   }
@@ -497,9 +514,7 @@ class UpdateManager {
    * @param {{ url: string, hash: string|null }} patchInfo
    */
   async _downloadAndApplyUiPatch(patchInfo) {
-    const resolvedUrl = (patchInfo.url.startsWith('http://') || patchInfo.url.startsWith('https://'))
-      ? patchInfo.url
-      : `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${this.state.availableVersion || 'latest'}/${patchInfo.url}`;
+    const resolvedUrl = this._resolveDownloadUrl(patchInfo.url, this.state.availableVersion);
     this.log('info', `Downloading UI patch from: ${resolvedUrl}`);
 
     const tempDir = path.join(app.getPath('temp'), 'clipxton-update');
@@ -646,6 +661,13 @@ class UpdateManager {
       this.state.status = 'error';
       this.state.error = errorMsg;
       this._notifyRenderer();
+      if (!isManual && !this._retryScheduled) {
+        this._retryScheduled = true;
+        setTimeout(() => {
+          this._retryScheduled = false;
+          this.checkForUpdates(false).catch(() => {});
+        }, 15000);
+      }
       return { success: false, error: errorMsg };
     }
   }
@@ -678,10 +700,12 @@ class UpdateManager {
 
         // Populate artifact info from fullExe for fallback compatibility
         if (otaManifest.fullExe) {
-          this.state.artifactUrl = otaManifest.fullExe.url;
+          const cleanVer = (otaManifest.version || 'latest').replace(/^v/, '');
+          const rawUrl = otaManifest.fullExe.url;
+          this.state.artifactFilename = path.basename(rawUrl || `Clipxton-${cleanVer}-Portable.exe`);
+          this.state.artifactUrl = this._resolveDownloadUrl(rawUrl, cleanVer, this.state.artifactFilename);
           this.state.artifactSha512 = otaManifest.fullExe.sha512 || null;
           this.state.artifactSize = otaManifest.fullExe.size || 0;
-          this.state.artifactFilename = path.basename(otaManifest.fullExe.url);
         }
 
         // Store OTA manifest for downloadUpdate() to use
@@ -830,7 +854,7 @@ class UpdateManager {
         const targetPath = path.join(tempDir, fileName);
         this.state.downloadedFilePath = targetPath;
 
-        const downloadUrl = this.state.artifactUrl || `https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/${fileName}`;
+        const downloadUrl = this._resolveDownloadUrl(this.state.artifactUrl, this.state.availableVersion, fileName);
         this.log('info', `Streaming update package from: ${downloadUrl}`);
 
         const fileStream = fs.createWriteStream(targetPath);

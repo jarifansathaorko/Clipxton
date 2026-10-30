@@ -1020,12 +1020,20 @@ app.whenReady().then(async () => {
     updateManager.checkForUpdates(false).catch(err => {
       console.log('[Main] Startup update check notice:', err.message);
     });
-  }, 4000);
+  }, 1500);
 
-  // Periodic background update check every 4 hours
+  if (mainWindow && mainWindow.webContents) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      setTimeout(() => {
+        updateManager.checkForUpdates(false).catch(() => {});
+      }, 1000);
+    });
+  }
+
+  // Periodic background update check every 30 minutes
   setInterval(() => {
     updateManager.checkForUpdates(false).catch(() => {});
-  }, 4 * 60 * 60 * 1000);
+  }, 30 * 60 * 1000);
 
   // Concurrently ensure worker is running in parallel
   workerReadyPromise = ensureWorkerRunning();
