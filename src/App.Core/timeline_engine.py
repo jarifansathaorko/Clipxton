@@ -7,10 +7,12 @@ All calculations use integer milliseconds (ms).
 """
 
 from typing import List, Dict, Any, Optional, Tuple, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
+from pydantic.alias_generators import to_camel
 import re
 
 class OutputSegment(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
     segment_index: int
     role: str  # "hook", "context"
     source_start_ms: int
@@ -23,20 +25,22 @@ class OutputSegment(BaseModel):
         return self.output_end_ms - self.output_start_ms
 
 class AudioEffect(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
     type: str  # "beep", "mute"
     output_start_ms: int
     output_end_ms: int
-    source_start_ms: int
-    source_end_ms: int
-    word: str
+    source_start_ms: int = 0
+    source_end_ms: int = 0
+    word: str = ""
 
     @property
     def duration_ms(self) -> int:
         return self.output_end_ms - self.output_start_ms
 
 class EditPlan(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
     schema_version: str = "2.0"
-    clip_id: str
+    clip_id: str = ""
     source_start_ms: int
     source_end_ms: int
     output_duration_ms: int

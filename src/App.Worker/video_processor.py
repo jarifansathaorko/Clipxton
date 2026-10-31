@@ -1094,6 +1094,7 @@ def export_clip(
     Renders and exports a single clip with aspect ratio reframing,
     optional burned-in subtitles, and hardware acceleration.
     """
+    output_dir = os.path.abspath(output_dir)
     os.makedirs(output_dir, exist_ok=True)
 
     title_slug = re.sub(r"[^\w\s-]", "", clip.title).strip().replace(" ", "_")[:35]
@@ -1103,13 +1104,13 @@ def export_clip(
     # FFmpeg filter syntax. Keep a readable, filesystem-safe identifier.
     clip_id_slug = re.sub(r"[^A-Za-z0-9_-]", "_", str(clip.id)).strip("_")[:80] or "clip"
     output_filename = f"{clip_id_slug}_{title_slug}.mp4"
-    output_path = os.path.join(output_dir, output_filename)
+    output_path = os.path.abspath(os.path.join(output_dir, output_filename))
 
     # Preserve previous exports instead of silently replacing them.
     suffix = 2
     while os.path.exists(output_path):
         output_filename = f"{clip_id_slug}_{title_slug}_{suffix}.mp4"
-        output_path = os.path.join(output_dir, output_filename)
+        output_path = os.path.abspath(os.path.join(output_dir, output_filename))
         suffix += 1
 
     start_sec = clip.start_ms / 1000.0
@@ -1119,29 +1120,45 @@ def export_clip(
     if duration_sec <= 0:
         raise ValueError(f"ERR_EXPORT_INVALID_DURATION: Clip duration must be > 0 (got {duration_sec}s)")
 
-    has_editing = (
-        getattr(settings, "hook_to_context_enabled", False) or
-        getattr(settings, "remove_silences_enabled", False) or
-        getattr(settings, "auto_censor_enabled", False) or
-        getattr(clip, "hook_start_ms", None) is not None or
-        getattr(clip, "detected_silences", None) is not None or
-        getattr(clip, "edit_plan", None) is not None
+    is_hook_active = bool(
+        getattr(settings, "hook_to_context_enabled", False) and
+        getattr(clip, "hook_start_ms", None) is not None and
+        getattr(clip, "hook_end_ms", None) is not None and
+        (min(clip.end_ms, clip.hook_end_ms) - max(clip.start_ms, clip.hook_start_ms)) >= 1000
     )
+    is_silence_active = bool(
+        getattr(settings, "remove_silences_enabled", False) and
+        bool(getattr(clip, "detected_silences", None))
+    )
+    is_censor_active = bool(getattr(settings, "auto_censor_enabled", False))
+
+    edit_plan = None
+    if getattr(clip, "edit_plan", None):
+        if isinstance(clip.edit_plan, EditPlan):
+            edit_plan = clip.edit_plan
+        elif isinstance(clip.edit_plan, dict):
+            try:
+                edit_plan = EditPlan.model_validate(clip.edit_plan)
+            except Exception:
+                edit_plan = None
+
+    if edit_plan:
+        is_stale = (
+            edit_plan.source_start_ms != clip.start_ms or
+            edit_plan.source_end_ms != clip.end_ms or
+            edit_plan.hook_enabled != is_hook_active or
+            edit_plan.silence_removal_enabled != is_silence_active or
+            edit_plan.censor_enabled != is_censor_active
+        )
+        if is_stale:
+            edit_plan = None
+
+    has_editing = is_hook_active or is_silence_active or is_censor_active or (edit_plan is not None and len(edit_plan.segments) > 1)
 
     if has_editing:
-        edit_plan = None
-        if getattr(clip, "edit_plan", None):
-            if isinstance(clip.edit_plan, EditPlan):
-                edit_plan = clip.edit_plan
-            elif isinstance(clip.edit_plan, dict):
-                try:
-                    edit_plan = EditPlan.model_validate(clip.edit_plan)
-                except Exception:
-                    edit_plan = None
-
         if not edit_plan:
             censor_matches = None
-            if getattr(settings, "auto_censor_enabled", False) and transcript and transcript.segments:
+            if is_censor_active and transcript and transcript.segments:
                 c_words = getattr(settings, "censor_words", None) or ["fuck", "shit", "bitch", "asshole", "damn", "crap"]
                 censor_matches = []
                 for seg in transcript.segments:
@@ -1465,6 +1482,7 @@ def render_edit_plan(
     Unified rendering engine for both fast preview proxies and full-quality export.
     Consistently executes Silence Removal, Hook to Context, and Auto-Censor audio effects.
     """
+    output_path = os.path.abspath(output_path)
     output_dir = os.path.dirname(output_path)
     os.makedirs(output_dir, exist_ok=True)
     output_filename = os.path.basename(output_path)
@@ -1560,22 +1578,29 @@ def render_edit_plan(
     # Group edit plan segments into contiguous or proximate source clusters
     # This enables fast input seeking (-ss ... -to ... -i) per cluster, preventing FFmpeg
     # from scanning through hours of video from frame 0 and reducing export time by up to 500x.
-    sorted_segs = sorted(edit_plan.segments, key=lambda s: s.source_start_ms)
+    sorted_segs = sorted(edit_plan.segments, key=lambda s: (s.source_start_ms, s.source_end_ms))
     clusters = []
+    cluster_spans = []  # tracks [min_source_start_ms, max_source_end_ms] for each cluster
+
     for s in sorted_segs:
         if not clusters:
             clusters.append([s])
+            cluster_spans.append([s.source_start_ms, s.source_end_ms])
         else:
-            prev_end = clusters[-1][-1].source_end_ms
-            if s.source_start_ms - prev_end <= 3000:
+            curr_span = cluster_spans[-1]
+            if s.source_start_ms <= curr_span[1] + 3000:
                 clusters[-1].append(s)
+                curr_span[1] = max(curr_span[1], s.source_end_ms)
+                curr_span[0] = min(curr_span[0], s.source_start_ms)
             else:
                 clusters.append([s])
+                cluster_spans.append([s.source_start_ms, s.source_end_ms])
 
     cluster_info = {}
     for c_idx, cl in enumerate(clusters):
-        c_start = cl[0].source_start_ms / 1000.0
-        c_end = cl[-1].source_end_ms / 1000.0
+        span = cluster_spans[c_idx]
+        c_start = span[0] / 1000.0
+        c_end = span[1] / 1000.0
         for s in cl:
             cluster_info[id(s)] = (c_idx, c_start, c_end)
 
@@ -1684,12 +1709,18 @@ def render_edit_plan(
         cmd.extend(["-hwaccel", decoder_hwaccel])
 
     # Fast input seek per cluster: prevents decoding unneeded video hours before the clip
-    for cl in clusters:
-        cl_start = cl[0].source_start_ms / 1000.0
-        cl_end = cl[-1].source_end_ms / 1000.0
+    for c_idx, cl in enumerate(clusters):
+        span = cluster_spans[c_idx]
+        cl_start = span[0] / 1000.0
+        cl_end = span[1] / 1000.0
+        # Add 1.0s safety buffer to cl_end so FFmpeg demuxer doesn't cut off frames or samples
+        # right before trim/atrim filter rel_se (the trim filter precisely enforces the cutoff)
+        cl_end_seek = cl_end + 1.0
+        if getattr(source_media, "duration_ms", 0) > 0:
+            cl_end_seek = min(source_media.duration_ms / 1000.0, cl_end_seek)
         cmd.extend([
             "-ss", f"{cl_start:.3f}",
-            "-to", f"{cl_end:.3f}",
+            "-to", f"{cl_end_seek:.3f}",
             "-i", source_media.file_path
         ])
 
@@ -1729,6 +1760,57 @@ def render_edit_plan(
         progress_callback=progress_callback,
         startupinfo=startupinfo
     )
+
+    # Fallback to CPU if hardware encoder fails during render
+    if retcode != 0 and encoder != "libx264" and not is_preview:
+        if is_export_cancelled():
+            raise RuntimeError("Export cancelled by user.")
+        if progress_callback:
+            progress_callback(25.0, f"{encoder} failed, falling back to CPU encoder (libx264)...")
+
+        # Strip format=nv12 from filter parts for CPU libx264 compatibility
+        cpu_filter_parts = [p.replace(",format=nv12", "") for p in filter_parts]
+        cpu_complex_filter = ";".join(cpu_filter_parts)
+
+        cmd_fallback = [ffmpeg_bin, "-y"]
+        for c_idx, cl in enumerate(clusters):
+            span = cluster_spans[c_idx]
+            cl_start = span[0] / 1000.0
+            cl_end = span[1] / 1000.0
+            cl_end_seek = cl_end + 1.0
+            if getattr(source_media, "duration_ms", 0) > 0:
+                cl_end_seek = min(source_media.duration_ms / 1000.0, cl_end_seek)
+            cmd_fallback.extend([
+                "-ss", f"{cl_start:.3f}",
+                "-to", f"{cl_end_seek:.3f}",
+                "-i", source_media.file_path
+            ])
+        logical_cores = os.cpu_count() or 4
+        cmd_fallback.extend([
+            "-filter_complex", cpu_complex_filter,
+            "-map", "[outv]",
+            "-map", "[outa]",
+            "-c:v", "libx264",
+            "-preset", "medium",
+            "-crf", "22",
+            "-threads", str(max(1, min(16, logical_cores - 1))),
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-ac", "2",
+            "-ar", "48000",
+            "-movflags", "+faststart",
+            "-progress", "pipe:1",
+            "-nostats",
+            output_path
+        ])
+        retcode, last_stderr = _run_ffmpeg_export_process(
+            cmd=cmd_fallback,
+            cwd=output_dir,
+            duration_sec=total_out_dur_sec,
+            clip_title=clip.title,
+            progress_callback=progress_callback,
+            startupinfo=startupinfo
+        )
 
     if ass_filename:
         temp_ass_path = os.path.join(output_dir, ass_filename)
