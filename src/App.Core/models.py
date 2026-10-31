@@ -206,7 +206,7 @@ class ProjectSettings(BaseModel):
     censor_boundary_pad_ms: int = 40
 
 class ProjectManifest(BaseModel):
-    version: str = "2.0.2"
+    version: str = "2.0.3"
     project_id: str
     name: str
     created_at: str = Field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))

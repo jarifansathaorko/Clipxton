@@ -116,13 +116,17 @@ function buildClientEditPlan(arg1, arg2 = {}, arg3 = null, arg4 = null) {
       hook_end_ms: arg1.hookEndMs ?? arg1.hook_end_ms,
       detected_silences: arg1.silences ?? arg1.detected_silences ?? []
     };
+    const hasSilencesPassed = Array.isArray(arg1.silences) && arg1.silences.length > 0;
+    const silencesEnabled = arg1.removeSilences !== undefined ? !!arg1.removeSilences : (arg1.remove_silences_enabled !== undefined ? !!arg1.remove_silences_enabled : hasSilencesPassed);
+    const hookEnabledPassed = arg1.hookToContextEnabled !== undefined ? !!arg1.hookToContextEnabled : (arg1.hook_to_context_enabled !== undefined ? !!arg1.hook_to_context_enabled : (arg1.hookStartMs !== undefined && arg1.hookStartMs !== null));
+
     settings = {
-      remove_silences_enabled: (arg1.silences && arg1.silences.length > 0) || !!arg1.removeSilences,
-      silence_min_pause_ms: arg1.minPauseMs ?? 500,
-      silence_retained_pause_ms: arg1.retainedPauseMs ?? 250,
-      hook_to_context_enabled: arg1.hookStartMs !== undefined && arg1.hookStartMs !== null,
-      replay_hook_in_context: arg1.replayHookInContext ?? true,
-      auto_censor_enabled: !!arg1.autoCensor
+      remove_silences_enabled: silencesEnabled,
+      silence_min_pause_ms: arg1.minPauseMs ?? arg1.silence_min_pause_ms ?? 500,
+      silence_retained_pause_ms: arg1.retainedPauseMs ?? arg1.silence_retained_pause_ms ?? 250,
+      hook_to_context_enabled: hookEnabledPassed,
+      replay_hook_in_context: arg1.replayHookInContext ?? arg1.replay_hook_in_context ?? true,
+      auto_censor_enabled: !!(arg1.autoCensor ?? arg1.auto_censor_enabled)
     };
     detectedSilences = clip.detected_silences;
     customReplayHook = arg1.replayHookInContext ?? null;

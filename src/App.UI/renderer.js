@@ -3103,7 +3103,7 @@ async function loadVideoFile(filePath) {
     state.videoLoaded = true;
     updateGeneratorNavVisibility();
     state.currentProject = {
-      version: '2.0.2',
+      version: '2.0.3',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -3952,18 +3952,21 @@ function renderClipsDeck() {
     card.dataset.clipId = clip.id;
 
     const durSec = (clip.end_ms - clip.start_ms) / 1000.0;
+    const planDurMs = clip.edit_plan ? (clip.edit_plan.outputDurationMs || clip.edit_plan.output_duration_ms) : null;
+    const effDurSec = (planDurMs && planDurMs > 0) ? (planDurMs / 1000.0) : durSec;
     const scoreVal = Math.round((clip.score > 1 ? clip.score : clip.score * 100) || 85);
     const captionText = (clip.custom_subtitle_text !== undefined && clip.custom_subtitle_text !== null)
       ? clip.custom_subtitle_text
       : getClipTranscriptText(clip);
 
     const isAccepted = clip.status === 'accepted' || clip.status === 'edited';
+    const hookInfo = getClipHookInfo(clip);
 
     card.innerHTML = `
       <div class="clip-card-header">
         <input type="checkbox" class="checkbox-clip" ${isAccepted ? 'checked' : ''} title="Include in batch export">
         <div class="clip-thumb-box">
-          <span class="clip-thumb-badge">${Math.round(durSec)}s</span>
+          <span class="clip-thumb-badge">${Math.round(effDurSec)}s</span>
         </div>
         <input type="text" class="clip-title-input" value="${clip.title}">
         <span class="score-badge">${scoreVal}</span>
@@ -3971,9 +3974,10 @@ function renderClipsDeck() {
 
       <div class="clip-meta-row">
         <span class="clip-meta-pill">⏱ ${formatShortTime(clip.start_ms)} - ${formatShortTime(clip.end_ms)}</span>
-        <span class="clip-meta-pill">Duration: ${durSec.toFixed(1)}s</span>
-        ${(clip.hook_start_ms !== undefined && clip.hook_end_ms !== undefined && clip.hook_end_ms > clip.hook_start_ms) ? `
-          <span class="clip-meta-pill" style="color: #c084fc; border-color: rgba(192, 132, 252, 0.35); background: rgba(192, 132, 252, 0.08);">🎣 Hook: ${formatShortTime(clip.hook_start_ms)} - ${formatShortTime(clip.hook_end_ms)}</span>
+        <span class="clip-meta-pill">Duration: ${effDurSec.toFixed(1)}s</span>
+        ${(Math.abs(effDurSec - durSec) >= 0.5) ? `<span class="clip-meta-pill" style="opacity:0.75;" title="Original selected span">Base: ${durSec.toFixed(1)}s</span>` : ''}
+        ${hookInfo ? `
+          <span class="clip-meta-pill" style="color: #c084fc; border-color: rgba(192, 132, 252, 0.35); background: rgba(192, 132, 252, 0.08);">🎣 Hook: ${formatShortTime(hookInfo.hookStartMs)} - ${formatShortTime(hookInfo.hookEndMs)}</span>
         ` : ''}
       </div>
 
@@ -4105,6 +4109,9 @@ function updateExportCounts() {
 
 function getClipHookInfo(clip) {
   if (!clip) return null;
+  const isHookEnabled = document.getElementById('toggle-hook-context')?.checked ?? (state.currentProject?.settings?.hook_to_context_enabled ?? false);
+  if (!isHookEnabled) return null;
+
   // If edit_plan has a valid hook segment
   if (clip.edit_plan && clip.edit_plan.hookEnabled && Array.isArray(clip.edit_plan.segments)) {
     const hookSeg = clip.edit_plan.segments.find(s => s.role === 'hook');
@@ -4129,6 +4136,57 @@ function getClipHookInfo(clip) {
     };
   }
   return null;
+}
+
+function rebuildClipEditPlan(clip) {
+  if (!clip) return;
+  const isHookEnabled = document.getElementById('toggle-hook-context')?.checked ?? (state.currentProject?.settings?.hook_to_context_enabled ?? false);
+  const isSilencesEnabled = document.getElementById('toggle-remove-silences')?.checked ?? (state.currentProject?.settings?.remove_silences_enabled ?? false);
+  const isCensorEnabled = document.getElementById('toggle-auto-censor')?.checked ?? (state.currentProject?.settings?.auto_censor_enabled ?? false);
+  const replayHook = document.getElementById('check-replay-hook-in-context')?.checked ?? (state.currentProject?.settings?.replay_hook_in_context ?? true);
+  const censorSound = document.getElementById('censor-sound-effect-select')?.value || (state.currentProject?.settings?.censor_sound_effect || 'beep');
+  const minPause = parseInt(document.getElementById('silence-min-pause-input')?.value, 10) || (state.currentProject?.settings?.silence_min_pause_ms || 500);
+  const retainPause = parseInt(document.getElementById('silence-retain-pause-input')?.value, 10) || (state.currentProject?.settings?.silence_retained_pause_ms || 250);
+  const censorStyle = document.getElementById('censor-text-style-select')?.value || (state.currentProject?.settings?.censor_caption_style || 'f_star_k');
+
+  const hasHook = Boolean(isHookEnabled && clip.hook_start_ms !== undefined && clip.hook_start_ms !== null && clip.hook_end_ms > clip.hook_start_ms && (Math.min(clip.end_ms, clip.hook_end_ms) - Math.max(clip.start_ms, clip.hook_start_ms) >= 1000));
+  const hasSilences = Boolean(isSilencesEnabled && clip.detected_silences && clip.detected_silences.length > 0);
+  const hasCensor = Boolean(isCensorEnabled);
+
+  if (!hasHook && !hasSilences && !hasCensor) {
+    clip.edit_plan = null;
+    clip.remapped_words = null;
+    return;
+  }
+
+  if (typeof buildClientEditPlan === 'function') {
+    clip.edit_plan = buildClientEditPlan({
+      clipStartMs: clip.start_ms,
+      clipEndMs: clip.end_ms,
+      hookStartMs: hasHook ? clip.hook_start_ms : null,
+      hookEndMs: hasHook ? clip.hook_end_ms : null,
+      hookToContextEnabled: hasHook,
+      replayHookInContext: replayHook,
+      removeSilences: hasSilences,
+      minPauseMs: minPause,
+      retainedPauseMs: retainPause,
+      silences: hasSilences ? (clip.detected_silences || []) : [],
+      censorIntervals: clip.censored_intervals || [],
+      censorSoundEffect: censorSound,
+      autoCensor: hasCensor
+    });
+
+    if (typeof remapTranscriptWords === 'function' && state.currentTranscript?.segments) {
+      const allWords = state.currentTranscript.segments.flatMap(s => s.words || []);
+      const clipWords = allWords.filter(w => w.end_ms > clip.start_ms && w.start_ms < clip.end_ms);
+      clip.remapped_words = remapTranscriptWords(
+        clipWords,
+        clip.edit_plan,
+        hasCensor ? (activeCensorWords || []) : [],
+        censorStyle
+      );
+    }
+  }
 }
 
 function updateHookPreviewBadge() {
@@ -4162,26 +4220,20 @@ function selectClip(clipId) {
   const clip = getActiveClip();
   if (!clip) return;
 
-  // Auto-generate client edit_plan if clip has hook or silences but no plan yet
-  if (!clip.edit_plan && typeof buildClientEditPlan === 'function') {
-    const hasHook = (clip.hook_start_ms !== undefined && clip.hook_start_ms !== null && clip.hook_end_ms > clip.hook_start_ms);
-    const hasSilences = (clip.detected_silences && clip.detected_silences.length > 0);
-    if (hasHook || hasSilences) {
-      clip.edit_plan = buildClientEditPlan({
-        clipStartMs: clip.start_ms,
-        clipEndMs: clip.end_ms,
-        hookStartMs: clip.hook_start_ms,
-        hookEndMs: clip.hook_end_ms,
-        replayHookInContext: state.currentProject?.settings?.replay_hook_in_context ?? true,
-        silences: clip.detected_silences || [],
-        censorIntervals: clip.censored_intervals || []
-      });
-      if (typeof remapTranscriptWords === 'function' && state.currentTranscript?.segments) {
-        const allWords = state.currentTranscript.segments.flatMap(s => s.words || []);
-        const clipWords = allWords.filter(w => w.end_ms > clip.start_ms && w.start_ms < clip.end_ms);
-        clip.remapped_words = remapTranscriptWords(clipWords, clip.edit_plan);
-      }
-    }
+  const isHookEnabled = document.getElementById('toggle-hook-context')?.checked ?? (state.currentProject?.settings?.hook_to_context_enabled ?? false);
+  const isSilencesEnabled = document.getElementById('toggle-remove-silences')?.checked ?? (state.currentProject?.settings?.remove_silences_enabled ?? false);
+  const isCensorEnabled = document.getElementById('toggle-auto-censor')?.checked ?? (state.currentProject?.settings?.auto_censor_enabled ?? false);
+
+  const planIsStale = clip.edit_plan && (
+    (clip.edit_plan.sourceStartMs !== clip.start_ms) ||
+    (clip.edit_plan.sourceEndMs !== clip.end_ms) ||
+    (Boolean(clip.edit_plan.hookEnabled) !== isHookEnabled) ||
+    (Boolean(clip.edit_plan.silenceRemovalEnabled) !== isSilencesEnabled) ||
+    (Boolean(clip.edit_plan.censorEnabled) !== isCensorEnabled)
+  );
+
+  if ((!clip.edit_plan && (isHookEnabled || isSilencesEnabled || isCensorEnabled)) || planIsStale) {
+    rebuildClipEditPlan(clip);
   }
 
   document.querySelectorAll('.clip-card').forEach(c => {
@@ -4314,6 +4366,7 @@ function setClipInPoint() {
   }
   clip.start_ms = curMs;
   clip.status = 'edited';
+  rebuildClipEditPlan(clip);
   syncTimelineSlidersWithActiveClip();
   renderClipsDeck();
   debouncedSaveProject();
@@ -4330,6 +4383,7 @@ function setClipOutPoint() {
   }
   clip.end_ms = curMs;
   clip.status = 'edited';
+  rebuildClipEditPlan(clip);
   syncTimelineSlidersWithActiveClip();
   renderClipsDeck();
   debouncedSaveProject();
@@ -4342,6 +4396,7 @@ function restoreAiBoundaries() {
   clip.start_ms = clip.original_start_ms;
   clip.end_ms = clip.original_end_ms;
   clip.status = 'accepted';
+  rebuildClipEditPlan(clip);
   syncTimelineSlidersWithActiveClip();
   renderClipsDeck();
   debouncedSaveProject();
@@ -5371,6 +5426,9 @@ async function exportSingleClip(clip) {
 
   try {
     const activeSettings = getEffectiveExportSettings(clip);
+    if (typeof rebuildClipEditPlan === 'function') {
+      rebuildClipEditPlan(clip);
+    }
     const gpuMode = (activeSettings.gpu_acceleration || 'auto').toUpperCase();
     updateBottomBar({
       title: `Exporting "${clip.title}"`,
@@ -5504,6 +5562,9 @@ async function handleExportAllAcceptedClips() {
 
       try {
         const batchSettings = getEffectiveExportSettings(clip);
+        if (typeof rebuildClipEditPlan === 'function') {
+          rebuildClipEditPlan(clip);
+        }
         const gpuMode = (batchSettings.gpu_acceleration || 'auto').toUpperCase();
         updateBottomBar({
           title: `Exporting Clip ${i + 1} of ${accepted.length}`,
@@ -7326,7 +7387,7 @@ async function handleDeactivateDevice() {
 }
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '2.0.2';
+let currentAppVersion = '2.0.3';
 
 let updateBannerDismissedVersion = null;
 let updatePopupDismissedVersion = null;
@@ -11952,6 +12013,11 @@ function setupEditingOptions() {
     if (chk) {
       chk.addEventListener('change', () => {
         syncEditingSettingsToProject();
+        if (state.currentProject && Array.isArray(state.currentProject.clips)) {
+          state.currentProject.clips.forEach(c => rebuildClipEditPlan(c));
+          renderClipsDeck();
+          syncTimelineSlidersWithActiveClip();
+        }
         if (state.currentTranscript && state.currentTranscript.segments) {
           generateManualHandoffPrompt();
         }
@@ -12001,7 +12067,16 @@ function setupEditingOptions() {
     syncEditingSettingsToProject();
     generateManualHandoffPrompt();
   });
-  if (replayHookCheck) replayHookCheck.addEventListener('change', syncEditingSettingsToProject);
+  if (replayHookCheck) {
+    replayHookCheck.addEventListener('change', () => {
+      syncEditingSettingsToProject();
+      if (state.currentProject && Array.isArray(state.currentProject.clips)) {
+        state.currentProject.clips.forEach(c => rebuildClipEditPlan(c));
+        renderClipsDeck();
+        syncTimelineSlidersWithActiveClip();
+      }
+    });
+  }
   if (autoHookCheck) autoHookCheck.addEventListener('change', syncEditingSettingsToProject);
 
   if (censorStyleSelect) {
