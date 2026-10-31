@@ -51,7 +51,7 @@ class UpdateManager {
 
     this.state = {
       status: 'idle', // idle | checking | available | not-available | downloading | downloaded | error
-      currentVersion: app.getVersion(),
+      currentVersion: this.getActiveVersion(),
       availableVersion: null,
       releaseNotes: null,
       releaseDate: null,
@@ -64,11 +64,26 @@ class UpdateManager {
       error: null,
       isPortable: this.isPortableBuild(),
       lastCheckTime: null,
-      downloadedViaAutoUpdater: false
+      downloadedViaAutoUpdater: false,
+      uiPatchStaged: false
     };
 
     this.logFile = null;
     this._initLogging();
+  }
+
+  getActiveVersion() {
+    try {
+      const userData = app.getPath('userData');
+      const manifestFile = path.join(userData, 'runtime-ui', 'current', 'runtime-ui-manifest.json');
+      if (fs.existsSync(manifestFile)) {
+        const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+        if (manifest && manifest.version && this._isNewerVersion(manifest.version, app.getVersion())) {
+          return manifest.version;
+        }
+      }
+    } catch (_) {}
+    return app.getVersion();
   }
 
   _initLogging() {
@@ -293,7 +308,7 @@ class UpdateManager {
     ipcMain.handle('updater:cancelDownload', () => this.cancelDownload());
     ipcMain.handle('updater:quitAndInstall', () => this.quitAndInstall());
     ipcMain.handle('updater:getStatus', () => this.getStatus());
-    ipcMain.handle('updater:getVersion', () => app.getVersion());
+    ipcMain.handle('updater:getVersion', () => this.getActiveVersion());
   }
 
   _notifyRenderer() {
@@ -477,8 +492,10 @@ class UpdateManager {
       this.log('info', `Forced full update: current v${currentVersion} < minVersion v${manifest.minVersion}`);
       return {
         type: 'full-exe',
+        version: manifest.version,
         url: exeUrl,
-        hash: manifest.fullExe.sha512 || manifest.fullExe.sha256 || null
+        hash: manifest.fullExe.sha512 || manifest.fullExe.sha256 || null,
+        size: (manifest.fullExe && manifest.fullExe.size) || 0
       };
     }
 
@@ -486,17 +503,29 @@ class UpdateManager {
     const workerComp = manifest.components && manifest.components.worker;
     const ffmpegComp = manifest.components && manifest.components.ffmpeg;
 
-    // Check if only UI changed and a patch URL is available
-    const uiChanged = uiComp && uiComp.version && this._isNewerVersion(uiComp.version, currentVersion);
-    const workerChanged = workerComp && workerComp.version && this._isNewerVersion(workerComp.version, currentVersion);
-    const ffmpegChanged = ffmpegComp && ffmpegComp.version && this._isNewerVersion(ffmpegComp.version, currentVersion);
+    // Check if worker requires binary upgrade
+    const workerNeedsUpdate = Boolean(
+      (workerComp && workerComp.changed === true) ||
+      (workerComp && workerComp.minRequiredVersion && this._isNewerVersion(workerComp.minRequiredVersion, currentVersion)) ||
+      (workerComp && workerComp.changed !== false && workerComp.version && this._isNewerVersion(workerComp.version, currentVersion))
+    );
 
-    if (uiChanged && !workerChanged && !ffmpegChanged && uiComp.patchUrl) {
+    // FFmpeg is a static utility (v7.1); it only needs update if explicitly flagged as changed or incompatible
+    const ffmpegNeedsUpdate = Boolean(
+      (ffmpegComp && ffmpegComp.changed === true) ||
+      (ffmpegComp && ffmpegComp.minRequiredVersion && this._isNewerVersion(ffmpegComp.minRequiredVersion, currentVersion))
+    );
+
+    const uiNeedsUpdate = Boolean(uiComp && uiComp.version && this._isNewerVersion(uiComp.version, currentVersion));
+
+    if (uiNeedsUpdate && !workerNeedsUpdate && !ffmpegNeedsUpdate && uiComp.patchUrl) {
       this.log('info', `UI-only patch available for v${uiComp.version}`);
       return {
         type: 'ui-patch',
+        version: uiComp.version,
         url: this._resolveDownloadUrl(uiComp.patchUrl, cleanVer),
-        hash: uiComp.patchSha256 || uiComp.sha256 || null
+        hash: uiComp.patchSha256 || uiComp.sha256 || null,
+        size: uiComp.patchSize || 0
       };
     }
 
@@ -504,8 +533,10 @@ class UpdateManager {
     this.log('info', 'Full EXE update path selected.');
     return {
       type: 'full-exe',
+      version: manifest.version,
       url: exeUrl,
-      hash: manifest.fullExe.sha512 || manifest.fullExe.sha256 || null
+      hash: manifest.fullExe.sha512 || manifest.fullExe.sha256 || null,
+      size: (manifest.fullExe && manifest.fullExe.size) || 0
     };
   }
 
@@ -521,7 +552,15 @@ class UpdateManager {
     if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
 
     const patchPath = path.join(tempDir, 'ui-patch.zip');
-    const stagingDir = path.join(app.getPath('userData'), 'update-staging');
+    const userData = app.getPath('userData');
+    const runtimeUiDir = path.join(userData, 'runtime-ui');
+    const stagingDir = path.join(runtimeUiDir, 'staging');
+    const currentDir = path.join(runtimeUiDir, 'current');
+
+    let totalBytes = patchInfo.size || 0;
+    let transferredBytes = 0;
+    let lastProgressTime = Date.now();
+    let lastTransferred = 0;
 
     // Download the patch zip
     await new Promise((resolve, reject) => {
@@ -543,7 +582,36 @@ class UpdateManager {
             fileStream.close();
             return reject(new Error(`UI patch server returned HTTP ${res.statusCode}`));
           }
-          res.on('data', chunk => { fileStream.write(chunk); hash.update(chunk); });
+
+          const headerLen = parseInt(res.headers['content-length'], 10);
+          if (headerLen && !isNaN(headerLen)) {
+            totalBytes = headerLen;
+          }
+
+          res.on('data', chunk => {
+            fileStream.write(chunk);
+            hash.update(chunk);
+            transferredBytes += chunk.length;
+
+            const now = Date.now();
+            if (now - lastProgressTime >= 200 || (totalBytes > 0 && transferredBytes >= totalBytes)) {
+              const elapsedSec = (now - lastProgressTime) / 1000;
+              const bytesDiff = transferredBytes - lastTransferred;
+              const speed = elapsedSec > 0 ? Math.round(bytesDiff / elapsedSec) : 0;
+              const percent = totalBytes > 0 ? Math.min(100, Math.round((transferredBytes / totalBytes) * 100)) : 50;
+
+              this.state.downloadProgress = {
+                percent,
+                bytesPerSecond: speed,
+                transferred: transferredBytes,
+                total: totalBytes
+              };
+              lastProgressTime = now;
+              lastTransferred = transferredBytes;
+              this._notifyRenderer();
+            }
+          });
+
           res.on('end', () => {
             fileStream.end(() => {
               if (patchInfo.hash) {
@@ -558,55 +626,108 @@ class UpdateManager {
           });
           res.on('error', (err) => { fileStream.close(); reject(err); });
         });
+        this.activeRequest = req;
         req.on('error', (err) => { fileStream.close(); reject(err); });
       };
       getWithRedirect(resolvedUrl);
     });
 
-    this.log('info', 'UI patch downloaded and verified. Extracting to staging area...');
+    this.activeRequest = null;
+    this.log('info', 'UI patch downloaded and verified. Extracting into runtime-ui staging...');
 
-    // Extract zip to staging directory using PowerShell (built-in on Windows)
-    if (!fs.existsSync(stagingDir)) fs.mkdirSync(stagingDir, { recursive: true });
-    const filesDir = path.join(stagingDir, 'files');
-    if (!fs.existsSync(filesDir)) fs.mkdirSync(filesDir, { recursive: true });
+    // Clean and prepare staging directory
+    try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch (_) {}
+    fs.mkdirSync(stagingDir, { recursive: true });
 
     try {
       execFileSync('powershell.exe', [
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `Expand-Archive -Path '${patchPath}' -DestinationPath '${filesDir}' -Force`
+        `Expand-Archive -Path '${patchPath}' -DestinationPath '${stagingDir}' -Force`
       ], { timeout: 30000 });
     } catch (extractErr) {
       throw new Error(`Failed to extract UI patch: ${extractErr.message}`);
     }
 
-    // Write a patch manifest so init() knows what to apply
-    const extractedFiles = [];
-    const collectFiles = (dir, base) => {
-      for (const entry of fs.readdirSync(dir)) {
-        const full = path.join(dir, entry);
-        const rel = base ? base + '/' + entry : entry;
-        if (fs.statSync(full).isDirectory()) {
-          collectFiles(full, rel);
-        } else {
-          extractedFiles.push(rel);
+    // Verify core UI files exist
+    const requiredFiles = ['index.html', 'renderer.js', 'styles.css'];
+    for (const reqFile of requiredFiles) {
+      if (!fs.existsSync(path.join(stagingDir, reqFile))) {
+        throw new Error(`Corrupted UI patch: missing ${reqFile}`);
+      }
+    }
+
+    // Validate JavaScript syntax using Node vm
+    const vm = require('vm');
+    for (const jsFile of ['renderer.js', 'timelineEngine.js']) {
+      const jsPath = path.join(stagingDir, jsFile);
+      if (fs.existsSync(jsPath)) {
+        const code = fs.readFileSync(jsPath, 'utf8');
+        try {
+          new vm.Script(code);
+        } catch (syntaxErr) {
+          throw new Error(`UI patch syntax validation failed on ${jsFile}: ${syntaxErr.message}`);
         }
       }
-    };
-    collectFiles(filesDir, '');
+    }
 
+    // Ensure assets directory exists in staging
+    const stagingAssets = path.join(stagingDir, 'assets');
+    const bundledAssets = path.resolve(__dirname, '..', 'assets');
+    if (!fs.existsSync(stagingAssets) && fs.existsSync(bundledAssets)) {
+      try {
+        if (typeof fs.cpSync === 'function') {
+          fs.cpSync(bundledAssets, stagingAssets, { recursive: true });
+        }
+      } catch (assetErr) {
+        this.log('warn', `Could not copy bundled assets to runtime staging: ${assetErr.message}`);
+      }
+    }
+
+    // Write runtime-ui-manifest.json
+    const patchVersion = patchInfo.version || this.state.availableVersion || 'latest';
     fs.writeFileSync(
-      path.join(stagingDir, 'patch-manifest.json'),
-      JSON.stringify({ version: this.state.availableVersion, files: extractedFiles, stagedAt: new Date().toISOString() }),
+      path.join(stagingDir, 'runtime-ui-manifest.json'),
+      JSON.stringify({
+        version: patchVersion,
+        installedAt: new Date().toISOString(),
+        patchUrl: resolvedUrl,
+        patchSha256: patchInfo.hash
+      }, null, 2),
       'utf8'
     );
+
+    // Atomically swap staging to current
+    if (!fs.existsSync(runtimeUiDir)) fs.mkdirSync(runtimeUiDir, { recursive: true });
+    const backupDir = path.join(runtimeUiDir, 'backup');
+    try { fs.rmSync(backupDir, { recursive: true, force: true }); } catch (_) {}
+    if (fs.existsSync(currentDir)) {
+      try {
+        fs.renameSync(currentDir, backupDir);
+      } catch (_) {
+        fs.rmSync(currentDir, { recursive: true, force: true });
+      }
+    }
+    fs.renameSync(stagingDir, currentDir);
+    try { fs.rmSync(backupDir, { recursive: true, force: true }); } catch (_) {}
 
     // Clean up temp zip
     try { fs.unlinkSync(patchPath); } catch (_) {}
 
-    this.log('info', `UI patch staged (${extractedFiles.length} files). Restart Clipxton to apply.`);
-    return { success: true, staged: true, message: 'UI patch staged. Restart Clipxton to apply the update.' };
+    this.state.uiPatchStaged = true;
+    this.state.status = 'downloaded';
+    this.state.downloadProgress = { percent: 100, transferred: totalBytes, total: totalBytes };
+    this.log('info', `Dynamic Runtime UI patch v${patchVersion} staged successfully into ${currentDir}. Ready to apply.`);
+    this._notifyRenderer();
+
+    return {
+      success: true,
+      staged: true,
+      uiPatch: true,
+      version: patchVersion,
+      message: 'UI patch installed in runtime cache. Restart Clipxton to apply.'
+    };
   }
 
   async _checkUpdatesViaDirectManifest(isManual = false) {
@@ -808,10 +929,9 @@ class UpdateManager {
         const updatePath = this._selectUpdatePath(this._pendingOtaManifest, this.state.currentVersion);
         if (updatePath && updatePath.type === 'ui-patch') {
           try {
+            this.state.artifactFilename = path.basename(updatePath.url);
+            this.state.artifactSize = updatePath.size || 0;
             const result = await this._downloadAndApplyUiPatch(updatePath);
-            this.state.status = 'downloaded';
-            this.state.downloadProgress = { percent: 100 };
-            this._notifyRenderer();
             return result;
           } catch (patchErr) {
             this.log('warn', `UI patch download failed: ${patchErr.message}. Falling back to full EXE.`);
@@ -1243,6 +1363,26 @@ WshShell.Run cmd, 0, False
       } catch (e) {
         this.log('warn', `Error during pre-install worker cleanup: ${e.message}`);
       }
+    }
+
+    // 0. Dynamic Runtime UI Patch: instantly relaunch application with runtime UI loader
+    if (this.state.uiPatchStaged) {
+      this.log('info', 'UI patch staged. Relaunching application with runtime UI loader...');
+      const execPath = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+      try {
+        app.relaunch({ execPath });
+      } catch (relaunchErr) {
+        this.log('warn', `app.relaunch failed: ${relaunchErr.message}`);
+      }
+      setTimeout(() => {
+        try {
+          if (typeof app.exit === 'function') app.exit(0);
+          else app.quit();
+        } catch (_) {
+          process.exit(0);
+        }
+      }, 250);
+      return { success: true, restarted: true, uiPatch: true };
     }
 
     // 1. Installed build downloaded via autoUpdater

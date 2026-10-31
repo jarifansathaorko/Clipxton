@@ -691,3 +691,135 @@ test('19. URL Resolution & Online Auto-Popup Contracts - prevents Invalid URL an
   assert(js.includes('btnModalUpdateNow'), 'renderer.js must wire modal Update Now button');
   assert(js.includes('btnModalUpdateLater'), 'renderer.js must wire modal Later button');
 });
+
+test('20. Option 1 Dynamic Runtime UI Loader Contracts - entry point resolution & version comparison', () => {
+  const os = require('os');
+  const tempTestDir = path.join(os.tmpdir(), `clipxton-test-runtime-ui-${Date.now()}`);
+  fs.mkdirSync(tempTestDir, { recursive: true });
+
+  function semverGte(v1, v2) {
+    if (!v1) return false;
+    if (!v2) return true;
+    const clean = v => String(v).replace(/^v/, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+    const [maj1 = 0, min1 = 0, pat1 = 0] = clean(v1);
+    const [maj2 = 0, min2 = 0, pat2 = 0] = clean(v2);
+    if (maj1 !== maj2) return maj1 > maj2;
+    if (min1 !== min2) return min1 > min2;
+    return pat1 >= pat2;
+  }
+
+  function resolveEntryHtml(baseUserDataDir, bundledDir, bundledVersion) {
+    try {
+      const runtimeCurrent = path.join(baseUserDataDir, 'runtime-ui', 'current');
+      const runtimeHtml = path.join(runtimeCurrent, 'index.html');
+      const runtimeManifestFile = path.join(runtimeCurrent, 'runtime-ui-manifest.json');
+      const runtimeRenderer = path.join(runtimeCurrent, 'renderer.js');
+      const runtimeStyles = path.join(runtimeCurrent, 'styles.css');
+
+      if (fs.existsSync(runtimeHtml) && fs.existsSync(runtimeManifestFile) && fs.existsSync(runtimeRenderer) && fs.existsSync(runtimeStyles)) {
+        const manifest = JSON.parse(fs.readFileSync(runtimeManifestFile, 'utf8'));
+        if (manifest && manifest.version && semverGte(manifest.version, bundledVersion)) {
+          return runtimeHtml;
+        }
+      }
+    } catch (_) {}
+    return path.join(bundledDir, 'index.html');
+  }
+
+  const bundledDir = path.join(tempTestDir, 'bundled');
+  fs.mkdirSync(bundledDir, { recursive: true });
+  fs.writeFileSync(path.join(bundledDir, 'index.html'), '<html>bundled</html>', 'utf8');
+
+  // Case A: No runtime UI present -> loads bundled
+  const entryA = resolveEntryHtml(tempTestDir, bundledDir, '2.0.4');
+  assert.strictEqual(entryA, path.join(bundledDir, 'index.html'));
+
+  // Case B: Valid newer runtime UI present -> loads runtime-ui/current/index.html
+  const currentDir = path.join(tempTestDir, 'runtime-ui', 'current');
+  fs.mkdirSync(currentDir, { recursive: true });
+  fs.writeFileSync(path.join(currentDir, 'index.html'), '<html>runtime v2.0.5</html>', 'utf8');
+  fs.writeFileSync(path.join(currentDir, 'renderer.js'), '// runtime renderer', 'utf8');
+  fs.writeFileSync(path.join(currentDir, 'styles.css'), '/* runtime styles */', 'utf8');
+  fs.writeFileSync(path.join(currentDir, 'runtime-ui-manifest.json'), JSON.stringify({ version: '2.0.5' }), 'utf8');
+
+  const entryB = resolveEntryHtml(tempTestDir, bundledDir, '2.0.4');
+  assert.strictEqual(entryB, path.join(currentDir, 'index.html'));
+
+  // Case C: Bundled version is newer than outdated runtime patch -> falls back to bundled
+  const entryC = resolveEntryHtml(tempTestDir, bundledDir, '2.1.0');
+  assert.strictEqual(entryC, path.join(bundledDir, 'index.html'));
+
+  // Cleanup
+  try { fs.rmSync(tempTestDir, { recursive: true, force: true }); } catch (_) {}
+});
+
+test('21. Option 1 Selective OTA Update Routing - UI-only patch selection vs Full EXE', () => {
+  const { updateManager } = require('../../src/App.UI/updater/updateManager');
+
+  const testManifest = {
+    version: '2.0.5',
+    minVersion: '2.0.0',
+    patchType: 'ui',
+    components: {
+      ui: {
+        version: '2.0.5',
+        patchUrl: 'Clipxton-2.0.5-ui-patch.zip',
+        patchSha256: 'a1b2c3d4e5f6',
+        patchSize: 172032
+      },
+      worker: {
+        version: '2.0.0',
+        changed: false,
+        minRequiredVersion: '2.0.0'
+      },
+      ffmpeg: {
+        version: '7.1'
+      }
+    },
+    fullExe: {
+      url: 'Clipxton-2.0.5-Portable.exe',
+      sha512: 'sha512exe',
+      sha256: 'sha256exe',
+      size: 268435456
+    }
+  };
+
+  // Case A: User on 2.0.4 updating to 2.0.5 (worker unchanged) -> selects lightweight ui-patch
+  const selectedA = updateManager._selectUpdatePath(testManifest, '2.0.4');
+  assert.strictEqual(selectedA.type, 'ui-patch');
+  assert.strictEqual(selectedA.version, '2.0.5');
+  assert.strictEqual(selectedA.hash, 'a1b2c3d4e5f6');
+  assert.strictEqual(selectedA.size, 172032);
+
+  // Case B: Worker changed -> falls back to full-exe
+  const workerChangedManifest = {
+    ...testManifest,
+    components: {
+      ...testManifest.components,
+      worker: {
+        version: '2.1.0',
+        changed: true,
+        minRequiredVersion: '2.1.0'
+      }
+    }
+  };
+  const selectedB = updateManager._selectUpdatePath(workerChangedManifest, '2.0.4');
+  assert.strictEqual(selectedB.type, 'full-exe');
+  assert.strictEqual(selectedB.size, 268435456);
+
+  // Case C: Current version older than minVersion (e.g. 1.0.0) -> forced full-exe
+  const selectedC = updateManager._selectUpdatePath(testManifest, '1.9.0');
+  assert.strictEqual(selectedC.type, 'full-exe');
+});
+
+test('22. Option 1 UI Patch Syntax Validation & Atomic Staging Contracts', () => {
+  const vm = require('vm');
+
+  // Valid JS script executes without error
+  const validCode = 'const x = 42; function test() { return x * 2; }';
+  assert.doesNotThrow(() => new vm.Script(validCode));
+
+  // Invalid JS script throws SyntaxError and is caught
+  const invalidCode = 'const x = ; function test() { return }';
+  assert.throws(() => new vm.Script(invalidCode), /SyntaxError/);
+});

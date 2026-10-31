@@ -45,6 +45,7 @@ const UI_FILES = [
   'styles.css',
   'index.html',
   'timelineEngine.js',
+  'package.json',
 ];
 
 const missingFiles = UI_FILES.filter(f => !fs.existsSync(path.join(uiDir, f)));
