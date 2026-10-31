@@ -157,6 +157,13 @@ class SubtitleConfig(BaseModel):
     title_pos_x_percent: Optional[float] = 0.5
     title_pos_y_percent: Optional[float] = 0.18
 
+    @field_validator("stroke_width", mode="before")
+    @classmethod
+    def default_stroke_width(cls, v):
+        if v is None:
+            return 4
+        return v
+
 class ProjectSettings(BaseModel):
     aspect_ratio: str = "9:16"  # "9:16", "16:9", "1:1"
     resolution: str = "1080p"   # "1080p", "720p", "source"
@@ -199,7 +206,7 @@ class ProjectSettings(BaseModel):
     censor_boundary_pad_ms: int = 40
 
 class ProjectManifest(BaseModel):
-    version: str = "2.0.1"
+    version: str = "2.0.2"
     project_id: str
     name: str
     created_at: str = Field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))

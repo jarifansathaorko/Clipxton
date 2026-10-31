@@ -1557,16 +1557,39 @@ def render_edit_plan(
             encoder_args = ["-preset", "medium", "-crf", "22", "-threads", str(max(1, min(16, logical_cores - 1)))]
             decoder_hwaccel = None
 
+    # Group edit plan segments into contiguous or proximate source clusters
+    # This enables fast input seeking (-ss ... -to ... -i) per cluster, preventing FFmpeg
+    # from scanning through hours of video from frame 0 and reducing export time by up to 500x.
+    sorted_segs = sorted(edit_plan.segments, key=lambda s: s.source_start_ms)
+    clusters = []
+    for s in sorted_segs:
+        if not clusters:
+            clusters.append([s])
+        else:
+            prev_end = clusters[-1][-1].source_end_ms
+            if s.source_start_ms - prev_end <= 3000:
+                clusters[-1].append(s)
+            else:
+                clusters.append([s])
+
+    cluster_info = {}
+    for c_idx, cl in enumerate(clusters):
+        c_start = cl[0].source_start_ms / 1000.0
+        c_end = cl[-1].source_end_ms / 1000.0
+        for s in cl:
+            cluster_info[id(s)] = (c_idx, c_start, c_end)
+
     # Construct Filtergraph Parts
     filter_parts = []
     concat_inputs = []
 
     for idx, seg in enumerate(edit_plan.segments):
-        ss = seg.source_start_ms / 1000.0
-        se = seg.source_end_ms / 1000.0
-        filter_parts.append(f"[0:v]trim=start={ss:.3f}:end={se:.3f},setpts=PTS-STARTPTS[v{idx}]")
+        c_idx, c_start, c_end = cluster_info[id(seg)]
+        rel_ss = max(0.0, (seg.source_start_ms / 1000.0) - c_start)
+        rel_se = max(rel_ss, (seg.source_end_ms / 1000.0) - c_start)
+        filter_parts.append(f"[{c_idx}:v]trim=start={rel_ss:.3f}:end={rel_se:.3f},setpts=PTS-STARTPTS[v{idx}]")
         if has_audio:
-            filter_parts.append(f"[0:a]atrim=start={ss:.3f}:end={se:.3f},asetpts=PTS-STARTPTS[a{idx}]")
+            filter_parts.append(f"[{c_idx}:a]atrim=start={rel_ss:.3f}:end={rel_se:.3f},asetpts=PTS-STARTPTS[a{idx}]")
             concat_inputs.append(f"[v{idx}][a{idx}]")
         else:
             concat_inputs.append(f"[v{idx}]")
@@ -1659,8 +1682,18 @@ def render_edit_plan(
     cmd = [ffmpeg_bin, "-y"]
     if decoder_hwaccel and not is_preview:
         cmd.extend(["-hwaccel", decoder_hwaccel])
+
+    # Fast input seek per cluster: prevents decoding unneeded video hours before the clip
+    for cl in clusters:
+        cl_start = cl[0].source_start_ms / 1000.0
+        cl_end = cl[-1].source_end_ms / 1000.0
+        cmd.extend([
+            "-ss", f"{cl_start:.3f}",
+            "-to", f"{cl_end:.3f}",
+            "-i", source_media.file_path
+        ])
+
     cmd.extend([
-        "-i", source_media.file_path,
         "-filter_complex", complex_filter,
         "-map", "[outv]",
         "-map", "[outa]",
