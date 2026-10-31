@@ -22,12 +22,18 @@ const uiDir    = path.join(rootDir, 'src', 'App.UI');
 
 // ─── CLI argument parsing ─────────────────────────────────────────────────────
 const args = process.argv.slice(2);
-let minVersion  = '1.0.0';
-let fromVersion = null;
+let minVersion       = '1.0.0';
+let fromVersion      = null;
+let workerVersion    = null;
+let workerChangedArg = null;
+let minWorkerVersion = '2.0.0';
 
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === '--min-version'  && args[i + 1]) { minVersion  = args[++i]; }
-  if (args[i] === '--from-version' && args[i + 1]) { fromVersion = args[++i]; }
+  if (args[i] === '--min-version'        && args[i + 1]) { minVersion       = args[++i]; }
+  if (args[i] === '--from-version'       && args[i + 1]) { fromVersion      = args[++i]; }
+  if (args[i] === '--worker-version'     && args[i + 1]) { workerVersion    = args[++i]; }
+  if (args[i] === '--worker-changed'     && args[i + 1]) { workerChangedArg = args[++i] === 'true'; }
+  if (args[i] === '--min-worker-version' && args[i + 1]) { minWorkerVersion = args[++i]; }
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -171,10 +177,66 @@ if (uiPatchInfo) {
   }
 }
 
+// ─── Step 7b: Determine worker changed status ────────────────────────────────
+let workerChanged = workerChangedArg;
+if (workerChanged === null) {
+  // Check build/worker-version.txt first
+  const workerVersionFile = path.join(rootDir, 'build', 'worker-version.txt');
+  if (fs.existsSync(workerVersionFile)) {
+    const fileVer = readTextSafe(workerVersionFile);
+    if (fileVer) {
+      workerVersion = fileVer;
+      workerChanged = workerVersion === version;
+      console.log(`[INFO]  Worker version from build/worker-version.txt: ${workerVersion} (changed: ${workerChanged})`);
+    }
+  }
+}
+
+if (workerChanged === null) {
+  // Automatic git detection between latest tag and HEAD
+  const { execSync } = require('child_process');
+  try {
+    const latestTag = execSync('git describe --tags --abbrev=0', { encoding: 'utf8' }).trim();
+    const diffFiles = execSync(`git diff ${latestTag}..HEAD --name-only src/App.Worker/ src/App.Core/`, { encoding: 'utf8' }).trim();
+    if (!diffFiles) {
+      workerChanged = false;
+      workerVersion = workerVersion || '2.0.0';
+      console.log(`[INFO]  No worker/core changes detected against ${latestTag}. UI patch enabled.`);
+    } else {
+      // Check if diff is only version numbers
+      const fullDiff = execSync(`git diff ${latestTag}..HEAD -U0 src/App.Worker/ src/App.Core/`, { encoding: 'utf8' });
+      const substantiveLines = fullDiff.split(/\r?\n/).filter(line => {
+        if (!line.startsWith('+') && !line.startsWith('-')) return false;
+        if (line.startsWith('+++') || line.startsWith('---')) return false;
+        return !line.includes('__version__') && !line.includes('WORKER_VERSION') && !line.includes('version =');
+      });
+      if (substantiveLines.length === 0) {
+        workerChanged = false;
+        workerVersion = workerVersion || '2.0.0';
+        console.log(`[INFO]  Worker diff against ${latestTag} only contains version strings. UI patch enabled.`);
+      } else {
+        workerChanged = true;
+        workerVersion = version;
+        console.log(`[INFO]  Substantive worker/core changes detected. Full update required.`);
+      }
+    }
+  } catch (err) {
+    console.log(`[INFO]  Git diff check unavailable (${err.message}). Defaulting to worker unchanged (2.0.0).`);
+    workerChanged = false;
+    workerVersion = workerVersion || '2.0.0';
+  }
+}
+
+if (!workerVersion) {
+  workerVersion = workerChanged ? version : '2.0.0';
+}
+
 const workerComponent = {
-  version : version,
-  sha256  : exeSha256,
-  size    : exeSize,
+  version            : workerVersion,
+  changed            : Boolean(workerChanged),
+  minRequiredVersion : minWorkerVersion,
+  sha256             : exeSha256,
+  size               : exeSize,
 };
 if (workerInfo) {
   workerComponent.packageUrl    = workerInfo.packageUrl;
@@ -188,6 +250,7 @@ const manifest = {
   channel       : 'stable',
   releaseDate   : releaseDate,
   minVersion    : minVersion,
+  patchType     : (uiPatchInfo && !workerChanged) ? 'ui' : 'full',
   releaseNotes  : releaseNotes,
   components    : {
     ui     : uiComponent,
@@ -241,6 +304,7 @@ console.log(`  Channel  : stable`);
 console.log(`  minVer   : ${minVersion}`);
 console.log(`  EXE size : ${(exeSize / 1024 / 1024).toFixed(2)} MB`);
 console.log(`  UI patch : ${uiPatchInfo ? uiPatchFilename : 'not included'}`);
-console.log(`  Worker   : ${workerInfo ? workerFilename : 'not included'}`);
+console.log(`  Worker   : ${workerVersion} (changed: ${workerChanged})`);
+console.log(`  PatchType: ${manifest.patchType}`);
 console.log(`  FFmpeg   : ${ffmpegVersion}`);
 console.log('');

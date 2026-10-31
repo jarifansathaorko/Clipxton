@@ -252,39 +252,26 @@ async function main() {
     const token = getGitHubToken();
     console.log(`GitHub token verified.`);
 
-    const releaseName = `Clipxton v${version} — Stage Editing Options Toolbar & Hook-to-Context Preservation`;
-    const releaseBody = `## Clipxton v${version} — Stage Editing Options Toolbar & Hook-to-Context Preservation
+    const releaseName = `Clipxton v${version} — Dynamic Runtime UI Loader for Lightweight OTA Updates`;
+    const releaseBody = `## Clipxton v${version} — Dynamic Runtime UI Loader for Lightweight OTA Updates
 
 ### What's New in v${version}:
-- **Stage Workspace AI Editing Options Toolbar**:
-  - Exposes the full Clipxton V2 Editing Options toolbar (\`Remove silences\`, \`Hook to context\`, \`Auto-censor\`) directly within the Stage / Clip Review workspace (Step 2) beneath the Clip Trim Boundaries card.
-  - Users can now review, configure, and toggle Hook to Context, Silence Removal, and Auto-Censor on any generated or saved project in real time without navigating back to Step 1.
-  - Popover configuration menus (Hook duration, silence sensitivity, censor text/sound treatment) seamlessly open upwards into the stage viewport.
-- **Hook-to-Context Preservation & Project Load Auto-Healing**:
-  - Fixed project load sequence in \`loadProjectById\` to restore settings, checkboxes, and editing options *prior* to rendering clip cards and selecting the active clip.
-  - Added automatic hook preservation: projects with detected clip hook intervals are automatically recognized with Hook to Context enabled, restoring purple \`🎣 Hook: mm:ss.s\` clip badges and timeline highlights.
-  - Prevented uninitialized DOM checkboxes from overriding project settings or wiping out valid multi-segment hook edit plans.
-- **Export Duration & Hardware Acceleration Improvements (from v2.0.3)**:
-  - Contiguous cluster end boundary calculation with demuxer safety buffering (+1.0s) prevents premature video truncation during complex filtergraph renders.
-  - Automatic CPU \`libx264\` fallback protection if hardware encoders (\`h264_qsv\`, \`h264_nvenc\`, \`h264_amf\`) encounter driver negotiation issues.
-  - Strict absolute path handling on export output files.
-
-### AI-Assisted Editing Engine (Clipxton V2):
-- **Feature A — Remove Silences**:
-  - Silero VAD local speech analysis combined with RMS audio energy detection to preserve non-speech audio (music, laughter, sound effects).
-  - Whisper word-boundary protection guarantees spoken words and trailing plosives are never cut off.
-  - Three tuned presets (Light, Balanced, Aggressive) with configurable retained pause padding and natural breathing room.
-- **Feature B — Hook to Context**:
-  - Schema 2.0 AI prompt handoff identifies compelling 2–4s hook moments inside selected clips.
-  - Reorders playback to present the hook teaser first, then smoothly transitions to the full contextual story.
-  - Interactive preview player with manual hook boundary adjustments and live hook intro badge.
-- **Feature C — Auto-Censor**:
-  - Automatically censors targeted profanity while preserving 100% of video frames, speaking turns, and timing.
-  - Configurable audio treatments: calibrated 1000Hz sine wave **Beep** or silent **Mute** with smooth millisecond ducking.
-  - Flexible caption text styling (\`F**k\`, \`F***\`, \`[BLEEP]\`, \`****\`, or original).
-- **Unified Edit Decision Timeline**:
-  - Deterministic time-remapping pipeline across client UI (\`timelineEngine.js\`) and Python worker (\`timeline_engine.py\`).
-  - Seamless word-level subtitle alignment, interactive preview scrub, and FFmpeg multi-segment export.
+- **Dynamic Runtime UI Patch Loader (Lightweight OTA Updates)**:
+  - Solves large download times by introducing instant ~170KB Over-The-Air (OTA) updates instead of re-downloading the entire 255MB portable executable for UI improvements and fixes.
+  - Electron dynamically boots updated UI assets (\`index.html\`, \`renderer.js\`, \`styles.css\`, \`timelineEngine.js\`) directly from the user data runtime cache (\`%APPDATA%\\Clipxton\\runtime-ui\\current\\\`).
+  - In-stream SHA-256 cryptographic verification and automated Node \`vm.Script\` JavaScript syntax validation ensure corrupt or partial patch downloads are rejected before staging.
+  - Automated Fail-Safe Rollback: If runtime UI fails to load for any reason, Clipxton catches the load failure, purges the runtime cache, and safely falls back to the bundled UI.
+  - Instant Relaunch: Applying UI patches relaunches the app directly in ~1.5 seconds without slow external binary swapping scripts.
+- **OTA Update Path Routing & Component Detection Fixes**:
+  - Fixed component version comparison logic in \`_selectUpdatePath\`.
+  - Resolved static FFmpeg version comparison (v7.1 vs app semver) that previously triggered full 255MB fallback downloads.
+  - Decoupled worker versioning in \`generate_ota_manifest.js\` so UI-only releases properly deliver \`ui-patch\` (~170KB) packages to users.
+- **Stage Workspace AI Editing Options & Hook Preservation (from v2.0.4)**:
+  - Full Clipxton V2 Editing Options toolbar (\`Remove silences\`, \`Hook to context\`, \`Auto-censor\`) directly within the Stage / Clip Review workspace (Step 2).
+  - Preserved hook-to-context playback on project load with automatic hook detection and auto-healing.
+- **Export Engine Reliability (from v2.0.3)**:
+  - Contiguous cluster end boundary calculation with safety buffering prevents premature export truncation.
+  - Automatic CPU fallback protection for hardware encoders.
 
 ### Release Artifacts & Checksums
 Refer to \`SHA256SUMS.txt\` for cryptographic SHA-256 verification hashes of all released binaries.

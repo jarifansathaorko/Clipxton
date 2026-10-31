@@ -407,6 +407,42 @@ function setupApplicationMenu() {
   }
 }
 
+function semverGte(v1, v2) {
+  if (!v1) return false;
+  if (!v2) return true;
+  const clean = v => String(v).replace(/^v/, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+  const [maj1 = 0, min1 = 0, pat1 = 0] = clean(v1);
+  const [maj2 = 0, min2 = 0, pat2 = 0] = clean(v2);
+  if (maj1 !== maj2) return maj1 > maj2;
+  if (min1 !== min2) return min1 > min2;
+  return pat1 >= pat2;
+}
+
+function getRuntimeUiEntryHtml() {
+  try {
+    const userData = app.getPath('userData');
+    const runtimeCurrent = path.join(userData, 'runtime-ui', 'current');
+    const runtimeHtml = path.join(runtimeCurrent, 'index.html');
+    const runtimeManifestFile = path.join(runtimeCurrent, 'runtime-ui-manifest.json');
+    const runtimeRenderer = path.join(runtimeCurrent, 'renderer.js');
+    const runtimeStyles = path.join(runtimeCurrent, 'styles.css');
+
+    if (fs.existsSync(runtimeHtml) && fs.existsSync(runtimeManifestFile) && fs.existsSync(runtimeRenderer) && fs.existsSync(runtimeStyles)) {
+      const manifest = JSON.parse(fs.readFileSync(runtimeManifestFile, 'utf8'));
+      const bundledVersion = app.getVersion();
+      if (manifest && manifest.version && semverGte(manifest.version, bundledVersion)) {
+        console.log(`[Main] Loading Dynamic Runtime UI v${manifest.version} from ${runtimeHtml}`);
+        return runtimeHtml;
+      } else {
+        console.log(`[Main] Bundled UI (v${bundledVersion}) is newer than runtime patch (v${manifest ? manifest.version : 'unknown'}). Loading bundled UI.`);
+      }
+    }
+  } catch (err) {
+    console.warn('[Main] Error evaluating runtime UI entry point:', err.message);
+  }
+  return path.join(__dirname, 'index.html');
+}
+
 function createWindow() {
   const iconPath = path.join(__dirname, 'assets', 'branding', 'clipxton.ico');
   const windowConfig = {
@@ -453,7 +489,8 @@ function createWindow() {
     createTray();
   }
 
-  mainWindow.loadFile(path.join(__dirname, 'index.html'));
+  const entryHtml = getRuntimeUiEntryHtml();
+  mainWindow.loadFile(entryHtml);
 
   mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
     console.log(`[Renderer ${sourceId}:${line}] ${message}`);
@@ -461,8 +498,19 @@ function createWindow() {
   mainWindow.webContents.on('render-process-gone', (event, details) => {
     console.error('[Main] Renderer process gone:', details);
   });
-  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
-    console.error('[Main] Failed to load:', errorCode, errorDescription);
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
+    console.error('[Main] Failed to load:', errorCode, errorDescription, validatedURL);
+    try {
+      const userData = app.getPath('userData');
+      const runtimeUiDir = path.join(userData, 'runtime-ui');
+      if (validatedURL && validatedURL.toLowerCase().includes('runtime-ui')) {
+        console.warn('[Main] Runtime UI failed to load. Purging runtime UI and reverting to bundled UI...');
+        fs.rmSync(runtimeUiDir, { recursive: true, force: true });
+        mainWindow.loadFile(path.join(__dirname, 'index.html'));
+      }
+    } catch (e) {
+      console.error('[Main] Error handling did-fail-load recovery:', e.message);
+    }
   });
 
   mainWindow.once('ready-to-show', () => {
