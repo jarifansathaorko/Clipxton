@@ -273,3 +273,22 @@ test('8. Compact "Apply to all" and "Export SRT" Toggle Buttons Contracts', () =
   // 4. Export settings integration
   assert(js.includes('state.exportSrt !== undefined'), 'getEffectiveExportSettings must respect state.exportSrt');
 });
+
+test('9. Stage Workspace Editing Options Slot & Multi-Step Dynamic Relocation', () => {
+  // 1. Slots defined in index.html for Step 1 (Generation) and Step 2 (Stage / Clip Review)
+  assert(html.includes('id="step1-editing-options-slot"'), 'index.html must include step1-editing-options-slot');
+  assert(html.includes('id="stage-editing-options-slot"'), 'index.html must include stage-editing-options-slot');
+
+  // 2. CSS styles for stage slot
+  assert(css.includes('.stage-editing-options-slot'), 'styles.css must style .stage-editing-options-slot');
+  assert(css.includes('.stage-editing-options-slot .editing-options-container'), 'styles.css must style editing-options-container inside stage slot');
+  assert(css.includes('.stage-editing-options-slot .editing-popover'), 'styles.css must adjust popover direction for stage slot');
+
+  // 3. Dynamic relocation in renderGeneratorSubviews
+  assert(js.includes("editingOptions && step1Slot && editingOptions.parentElement !== step1Slot"), 'renderGeneratorSubviews must relocate editing options to step 1');
+  assert(js.includes("editingOptions && stageSlot && editingOptions.parentElement !== stageSlot"), 'renderGeneratorSubviews must relocate editing options to stage');
+
+  // 4. Project load auto-healing & pre-render restoration contracts
+  assert(js.includes("hasAnyClipHooks && s.hook_to_context_enabled === false"), 'loadProjectById must auto-heal hook_to_context_enabled for hook-enabled projects');
+  assert(js.includes("toggleHook.checked = Boolean(s.hook_to_context_enabled)"), 'loadProjectById must restore toggleHook.checked before renderClipsDeck');
+});

@@ -534,16 +534,26 @@ function renderGeneratorSubviews() {
   const stepper = document.getElementById('generator-stepper');
   if (stepper) stepper.style.display = 'none';
 
+  const editingOptions = document.getElementById('editing-options-container');
+  const step1Slot = document.getElementById('step1-editing-options-slot');
+  const stageSlot = document.getElementById('stage-editing-options-slot');
+
   if (state.currentGenStep === 1) {
     if (deckSteps12) deckSteps12.style.display = 'grid';
     if (deckStep3) deckStep3.style.display = 'none';
     if (loadingScreen) loadingScreen.style.display = 'none';
+    if (editingOptions && step1Slot && editingOptions.parentElement !== step1Slot) {
+      step1Slot.appendChild(editingOptions);
+    }
   } else {
     if (deckSteps12) deckSteps12.style.display = 'none';
     if (deckStep3) deckStep3.style.display = 'grid';
     if (loadingScreen) loadingScreen.style.display = 'none';
     const btnBackToHandoff = document.getElementById('btn-back-to-handoff');
     if (btnBackToHandoff) btnBackToHandoff.style.display = 'none';
+    if (editingOptions && stageSlot && editingOptions.parentElement !== stageSlot) {
+      stageSlot.appendChild(editingOptions);
+    }
     updateCropOverlay();
   }
   updateExportCounts();
@@ -4109,8 +4119,18 @@ function updateExportCounts() {
 
 function getClipHookInfo(clip) {
   if (!clip) return null;
-  const isHookEnabled = document.getElementById('toggle-hook-context')?.checked ?? (state.currentProject?.settings?.hook_to_context_enabled ?? false);
-  if (!isHookEnabled) return null;
+  if (clip.hook_enabled === false) return null;
+
+  const hookToggle = document.getElementById('toggle-hook-context');
+  let isHookEnabled = false;
+
+  if (state.currentProject?.settings?.hook_to_context_enabled !== undefined) {
+    isHookEnabled = Boolean(state.currentProject.settings.hook_to_context_enabled);
+  } else if (hookToggle) {
+    isHookEnabled = hookToggle.checked;
+  } else {
+    isHookEnabled = Boolean(clip.hook_start_ms !== undefined && clip.hook_start_ms !== null);
+  }
 
   // If edit_plan has a valid hook segment
   if (clip.edit_plan && clip.edit_plan.hookEnabled && Array.isArray(clip.edit_plan.segments)) {
@@ -4124,6 +4144,9 @@ function getClipHookInfo(clip) {
       };
     }
   }
+
+  if (!isHookEnabled) return null;
+
   // Check hook_start_ms and hook_end_ms directly
   if (clip.hook_start_ms !== undefined && clip.hook_start_ms !== null &&
       clip.hook_end_ms !== undefined && clip.hook_end_ms !== null &&
@@ -4140,14 +4163,28 @@ function getClipHookInfo(clip) {
 
 function rebuildClipEditPlan(clip) {
   if (!clip) return;
-  const isHookEnabled = document.getElementById('toggle-hook-context')?.checked ?? (state.currentProject?.settings?.hook_to_context_enabled ?? false);
-  const isSilencesEnabled = document.getElementById('toggle-remove-silences')?.checked ?? (state.currentProject?.settings?.remove_silences_enabled ?? false);
-  const isCensorEnabled = document.getElementById('toggle-auto-censor')?.checked ?? (state.currentProject?.settings?.auto_censor_enabled ?? false);
-  const replayHook = document.getElementById('check-replay-hook-in-context')?.checked ?? (state.currentProject?.settings?.replay_hook_in_context ?? true);
-  const censorSound = document.getElementById('censor-sound-effect-select')?.value || (state.currentProject?.settings?.censor_sound_effect || 'beep');
-  const minPause = parseInt(document.getElementById('silence-min-pause-input')?.value, 10) || (state.currentProject?.settings?.silence_min_pause_ms || 500);
-  const retainPause = parseInt(document.getElementById('silence-retain-pause-input')?.value, 10) || (state.currentProject?.settings?.silence_retained_pause_ms || 250);
-  const censorStyle = document.getElementById('censor-text-style-select')?.value || (state.currentProject?.settings?.censor_caption_style || 'f_star_k');
+  const hookToggle = document.getElementById('toggle-hook-context');
+  const silencesToggle = document.getElementById('toggle-remove-silences');
+  const censorToggle = document.getElementById('toggle-auto-censor');
+  const s = state.currentProject?.settings || {};
+
+  const isHookEnabled = (s.hook_to_context_enabled !== undefined)
+    ? Boolean(s.hook_to_context_enabled)
+    : (hookToggle ? hookToggle.checked : Boolean(clip.hook_start_ms !== undefined && clip.hook_start_ms !== null));
+
+  const isSilencesEnabled = (s.remove_silences_enabled !== undefined)
+    ? Boolean(s.remove_silences_enabled)
+    : (silencesToggle ? silencesToggle.checked : false);
+
+  const isCensorEnabled = (s.auto_censor_enabled !== undefined)
+    ? Boolean(s.auto_censor_enabled)
+    : (censorToggle ? censorToggle.checked : false);
+
+  const replayHook = document.getElementById('check-replay-hook-in-context')?.checked ?? (s.replay_hook_in_context ?? true);
+  const censorSound = document.getElementById('censor-sound-effect-select')?.value || (s.censor_sound_effect || 'beep');
+  const minPause = parseInt(document.getElementById('silence-min-pause-input')?.value, 10) || (s.silence_min_pause_ms || 500);
+  const retainPause = parseInt(document.getElementById('silence-retain-pause-input')?.value, 10) || (s.silence_retained_pause_ms || 250);
+  const censorStyle = document.getElementById('censor-text-style-select')?.value || (s.censor_caption_style || 'f_star_k');
 
   const hasHook = Boolean(isHookEnabled && clip.hook_start_ms !== undefined && clip.hook_start_ms !== null && clip.hook_end_ms > clip.hook_start_ms && (Math.min(clip.end_ms, clip.hook_end_ms) - Math.max(clip.start_ms, clip.hook_start_ms) >= 1000));
   const hasSilences = Boolean(isSilencesEnabled && clip.detected_silences && clip.detected_silences.length > 0);
@@ -4220,9 +4257,22 @@ function selectClip(clipId) {
   const clip = getActiveClip();
   if (!clip) return;
 
-  const isHookEnabled = document.getElementById('toggle-hook-context')?.checked ?? (state.currentProject?.settings?.hook_to_context_enabled ?? false);
-  const isSilencesEnabled = document.getElementById('toggle-remove-silences')?.checked ?? (state.currentProject?.settings?.remove_silences_enabled ?? false);
-  const isCensorEnabled = document.getElementById('toggle-auto-censor')?.checked ?? (state.currentProject?.settings?.auto_censor_enabled ?? false);
+  const hookToggle = document.getElementById('toggle-hook-context');
+  const silencesToggle = document.getElementById('toggle-remove-silences');
+  const censorToggle = document.getElementById('toggle-auto-censor');
+  const s = state.currentProject?.settings || {};
+
+  const isHookEnabled = (s.hook_to_context_enabled !== undefined)
+    ? Boolean(s.hook_to_context_enabled)
+    : (hookToggle ? hookToggle.checked : Boolean(clip.hook_start_ms !== undefined && clip.hook_start_ms !== null));
+
+  const isSilencesEnabled = (s.remove_silences_enabled !== undefined)
+    ? Boolean(s.remove_silences_enabled)
+    : (silencesToggle ? silencesToggle.checked : false);
+
+  const isCensorEnabled = (s.auto_censor_enabled !== undefined)
+    ? Boolean(s.auto_censor_enabled)
+    : (censorToggle ? censorToggle.checked : false);
 
   const planIsStale = clip.edit_plan && (
     (clip.edit_plan.sourceStartMs !== clip.start_ms) ||
@@ -6065,18 +6115,19 @@ async function loadProjectById(id) {
       resetTranscriptBoxToPrompt();
     }
 
-    renderClipsDeck();
-    switchView('view-generator');
-
-    if (state.currentProject.clips && state.currentProject.clips.length > 0) {
-      setGeneratorStep(2);
-      selectClip(state.currentProject.clips[0].id);
-    } else {
-      setGeneratorStep(1);
-    }
-
     if (state.currentProject && state.currentProject.settings) {
-      const subStyle = state.currentProject.settings.subtitle_style || {};
+      const s = state.currentProject.settings;
+      const clips = state.currentProject.clips || [];
+
+      // Auto-heal hook_to_context_enabled if project clips have valid hook intervals
+      const hasAnyClipHooks = clips.some(c => c.hook_start_ms !== undefined && c.hook_start_ms !== null && c.hook_end_ms > c.hook_start_ms);
+      if (s.hook_to_context_enabled === undefined || (hasAnyClipHooks && s.hook_to_context_enabled === false && !state.currentProject._userExplicitlyDisabledHook)) {
+        if (hasAnyClipHooks) {
+          s.hook_to_context_enabled = true;
+        }
+      }
+
+      const subStyle = s.subtitle_style || {};
       const presetKey = subStyle.preset || 'tiktok_pop';
       const deckPreset = document.getElementById('preset-select');
       const settingsPreset = document.getElementById('settings-preset-select');
@@ -6104,7 +6155,7 @@ async function loadProjectById(id) {
       const btnExportSrt = document.getElementById('btn-toggle-export-srt');
       if (btnExportSrt) btnExportSrt.classList.toggle('active', isSrt);
 
-      state.applyToAllClips = !!state.currentProject.settings.apply_to_all_clips;
+      state.applyToAllClips = !!s.apply_to_all_clips;
       const toggleApplyAll = document.getElementById('toggle-apply-all-clips');
       if (toggleApplyAll) toggleApplyAll.checked = state.applyToAllClips;
       const btnApplyAll = document.getElementById('btn-toggle-apply-all');
@@ -6112,16 +6163,15 @@ async function loadProjectById(id) {
 
       applySubtitlePresetStyle();
 
-      if (state.currentProject.settings.custom_style !== undefined) {
-        const momentVal = state.currentProject.settings.custom_style || '';
+      if (s.custom_style !== undefined) {
+        const momentVal = s.custom_style || '';
         const momentEl = document.getElementById('deck-clip-moment-input');
         const customGenreEl = document.getElementById('custom-genre-input');
         if (momentEl) momentEl.value = momentVal;
         if (customGenreEl) customGenreEl.value = momentVal;
       }
 
-      // Restore Clipxton V2 Editing Options
-      const s = state.currentProject.settings;
+      // Restore Clipxton V2 Editing Options BEFORE rendering
       const toggleSilences = document.getElementById('toggle-remove-silences');
       const toggleHook = document.getElementById('toggle-hook-context');
       const toggleCensor = document.getElementById('toggle-auto-censor');
@@ -6160,6 +6210,23 @@ async function loadProjectById(id) {
       if (Array.isArray(s.censor_words) && s.censor_words.length > 0) {
         activeCensorWords = [...s.censor_words];
       }
+
+      // Rebuild missing or stale edit plans
+      clips.forEach(c => {
+        if (!c.edit_plan && (s.hook_to_context_enabled || s.remove_silences_enabled || s.auto_censor_enabled)) {
+          rebuildClipEditPlan(c);
+        }
+      });
+    }
+
+    renderClipsDeck();
+    switchView('view-generator');
+
+    if (state.currentProject.clips && state.currentProject.clips.length > 0) {
+      setGeneratorStep(2);
+      selectClip(state.currentProject.clips[0].id);
+    } else {
+      setGeneratorStep(1);
     }
 
     updateBottomBar({ title: 'Project Loaded', detail: state.currentProject.name, status: 'online' });
@@ -12012,11 +12079,15 @@ function setupEditingOptions() {
   [toggleSilences, toggleHook, toggleCensor].forEach(chk => {
     if (chk) {
       chk.addEventListener('change', () => {
+        if (chk === toggleHook && state.currentProject) {
+          state.currentProject._userExplicitlyDisabledHook = !chk.checked;
+        }
         syncEditingSettingsToProject();
         if (state.currentProject && Array.isArray(state.currentProject.clips)) {
           state.currentProject.clips.forEach(c => rebuildClipEditPlan(c));
           renderClipsDeck();
           syncTimelineSlidersWithActiveClip();
+          updateHookPreviewBadge();
         }
         if (state.currentTranscript && state.currentTranscript.segments) {
           generateManualHandoffPrompt();
