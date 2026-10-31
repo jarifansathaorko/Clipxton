@@ -933,8 +933,8 @@ function loadPreferences() {
     if (prefs.whisper_model) {
       state.preferredWhisperModel = prefs.whisper_model;
       const prefWhisperEl = document.getElementById('setting-whisper-model');
-      if (modelSelect && modelSelect.options.length > 0 && Array.from(modelSelect.options).some(o => o.value === prefs.whisper_model)) {
-        modelSelect.value = prefs.whisper_model;
+      if (prefWhisperEl && prefWhisperEl.options && prefWhisperEl.options.length > 0 && Array.from(prefWhisperEl.options).some(o => o.value === prefs.whisper_model)) {
+        prefWhisperEl.value = prefs.whisper_model;
       }
     }
     if (prefs.default_genre && document.getElementById('setting-default-genre')) {
@@ -3103,7 +3103,7 @@ async function loadVideoFile(filePath) {
     state.videoLoaded = true;
     updateGeneratorNavVisibility();
     state.currentProject = {
-      version: '2.0.1',
+      version: '2.0.2',
       project_id: `proj_${Date.now()}`,
       name: projectName,
       created_at: new Date().toISOString(),
@@ -3766,18 +3766,23 @@ async function fetchAndDisplayChunk(chunkIdx) {
       censor_words: (typeof activeCensorWords !== 'undefined' && activeCensorWords.length > 0) ? activeCensorWords : undefined
     });
 
-    const packet = packetRes.packet;
-    document.getElementById('packet-preview-box').textContent = packet.packet_text;
-    state.totalChunks = packet.total_chunks || 1;
-    state.currentChunkIndex = (packet.current_chunk || 1) - 1;
+    const packet = packetRes?.packet;
+    const previewBox = document.getElementById('packet-preview-box');
+    if (previewBox && packet) {
+      previewBox.textContent = packet.packet_text || '';
+    }
+    state.totalChunks = packet?.total_chunks || 1;
+    state.currentChunkIndex = (packet?.current_chunk || 1) - 1;
 
     const chunkControls = document.getElementById('packet-chunk-controls');
     const chunkInfoLabel = document.getElementById('chunk-info-label');
-    if (state.totalChunks > 1) {
-      chunkControls.style.display = 'flex';
-      chunkInfoLabel.textContent = `Part ${state.currentChunkIndex + 1} of ${state.totalChunks}`;
-    } else {
-      chunkControls.style.display = 'none';
+    if (chunkControls) {
+      if (state.totalChunks > 1) {
+        chunkControls.style.display = 'flex';
+        if (chunkInfoLabel) chunkInfoLabel.textContent = `Part ${state.currentChunkIndex + 1} of ${state.totalChunks}`;
+      } else {
+        chunkControls.style.display = 'none';
+      }
     }
   } catch (err) {
     log('error', `Failed to generate prompt packet: ${err.message}`);
@@ -5208,7 +5213,13 @@ function getEffectiveExportSettings() {
     primary_color: activeClip?.subtitle_primary_color || s.subtitle_style?.primary_color || (isCustomMode ? customSub.color : presetObj.primary_color) || '#FFFFFF',
     highlight_color: activeClip?.subtitle_highlight_color || s.subtitle_style?.highlight_color || (isCustomMode ? customSub.highlightColor : presetObj.highlight_color) || '#FFE600',
     stroke_color: activeClip?.subtitle_stroke_color || s.subtitle_style?.stroke_color || (isCustomMode ? customSub.outlineColor : presetObj.stroke_color) || '#000000',
-    stroke_width: (activeClip?.subtitle_stroke_width !== undefined) ? activeClip.subtitle_stroke_width : ((s.subtitle_style?.stroke_width !== undefined) ? s.subtitle_style.stroke_width : ((isCustomMode && customSub.outlineWidth !== undefined) ? customSub.outlineWidth : (presetObj.stroke_width ?? 3))),
+    stroke_width: (activeClip?.subtitle_stroke_width !== undefined && activeClip?.subtitle_stroke_width !== null)
+      ? Number(activeClip.subtitle_stroke_width)
+      : ((s.subtitle_style?.stroke_width !== undefined && s.subtitle_style?.stroke_width !== null)
+        ? Number(s.subtitle_style.stroke_width)
+        : ((isCustomMode && customSub.outlineWidth !== undefined && customSub.outlineWidth !== null)
+          ? Number(customSub.outlineWidth)
+          : (presetObj.stroke_width ?? 3))),
     background_box: (activeClip?.subtitle_background_box !== undefined) ? activeClip.subtitle_background_box : ((s.subtitle_style?.background_box !== undefined) ? s.subtitle_style.background_box : (presetKey === 'boxed_badge')),
     shadow: (activeClip?.subtitle_shadow !== undefined) ? activeClip.subtitle_shadow : ((s.subtitle_style?.shadow !== undefined) ? s.subtitle_style.shadow : true),
     position: (activeClip?.subtitle_pos_x_percent !== undefined && activeClip?.subtitle_pos_y_percent !== undefined) ? 'custom' : (s.subtitle_style?.position || (isCustomMode ? ((customSub.pos && customSub.pos.includes('center')) ? 'center' : ((customSub.pos && customSub.pos.includes('top')) ? 'top' : 'bottom')) : (presetObj.position || 'bottom'))),
@@ -5308,6 +5319,11 @@ function getEffectiveExportSettings() {
   s.crop_mode = getActiveCropMode();
   s.aspect_ratio = state.currentProject.settings.aspect_ratio || '9:16';
   s.crop_x_percent = (state.currentProject.settings.crop_x_percent !== undefined) ? state.currentProject.settings.crop_x_percent : 0.5;
+
+  const liveGpuSetting = document.getElementById('setting-gpu')?.value;
+  s.gpu_acceleration = liveGpuSetting || state.currentProject.settings.gpu_acceleration || 'auto';
+  state.currentProject.settings.gpu_acceleration = s.gpu_acceleration;
+
   state.currentProject.settings.crop_mode = s.crop_mode;
   state.currentProject.settings.subtitle_style = Object.assign({}, s.subtitle_style);
   return s;
@@ -5355,6 +5371,14 @@ async function exportSingleClip(clip) {
 
   try {
     const activeSettings = getEffectiveExportSettings(clip);
+    const gpuMode = (activeSettings.gpu_acceleration || 'auto').toUpperCase();
+    updateBottomBar({
+      title: `Exporting "${clip.title}"`,
+      detail: `Initializing encoding via ${gpuMode}...`,
+      percent: 5,
+      status: 'busy',
+      showCancel: true
+    });
     const res = await window.api.exportClip({
       source_media: state.currentProject.source_media,
       clip: clip,
@@ -5480,6 +5504,14 @@ async function handleExportAllAcceptedClips() {
 
       try {
         const batchSettings = getEffectiveExportSettings(clip);
+        const gpuMode = (batchSettings.gpu_acceleration || 'auto').toUpperCase();
+        updateBottomBar({
+          title: `Exporting Clip ${i + 1} of ${accepted.length}`,
+          detail: `Starting "${clip.title}" via ${gpuMode}...`,
+          percent: pct,
+          status: 'busy',
+          showCancel: true
+        });
         const res = await window.api.exportClip({
           source_media: state.currentProject.source_media,
           clip: clip,
@@ -7209,7 +7241,6 @@ async function loadAndRenderLicense() {
     // Button visibility
     if (btnValidateNow) btnValidateNow.style.display = (license.mode === 'online_key') ? 'inline-block' : 'none';
     if (btnDeactivateDevice) btnDeactivateDevice.style.display = (license.mode === 'online_key' && license.isValid) ? 'inline-block' : 'none';
-    if (btnDeactivateOffline) btnDeactivateOffline.style.display = (license.mode === 'offline_file' && license.isValid) ? 'inline-block' : 'none';
 
     // Features
     if (featuresContainer) {
@@ -7295,7 +7326,7 @@ async function handleDeactivateDevice() {
 }
 
 // ==================== APPLICATION AUTO-UPDATER CONTROLLER ====================
-let currentAppVersion = '2.0.1';
+let currentAppVersion = '2.0.2';
 
 let updateBannerDismissedVersion = null;
 let updatePopupDismissedVersion = null;

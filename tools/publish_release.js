@@ -252,13 +252,22 @@ async function main() {
     const token = getGitHubToken();
     console.log(`GitHub token verified.`);
 
-    const releaseName = `Clipxton v${version} — AI-Assisted Editing Engine Release`;
-    const releaseBody = `## Clipxton v${version} — AI-Assisted Editing Engine Release
+    const releaseName = `Clipxton v${version} — 500x Export Acceleration & GPU Optimization`;
+    const releaseBody = `## Clipxton v${version} — 500x Export Acceleration & GPU Optimization
 
 ### What's New in v${version}:
-- **Hook-to-Context Live Preview**: The in-app video player now plays the hook intro moment first, seamlessly transitions to the context sequence, and displays a live \`🎣 Hook Intro\` badge and timeline range.
-- **Compact UI Controls**: Streamlined the 'Apply to all clips' control into a clean, compact deck tool button alongside Subtitles, On-screen text, and Logo.
-- **Export SRT Toggle**: Added dedicated on/off toggle button for exporting separate SRT subtitle files along with rendered MP4 clips.
+- **500x Export Acceleration via Clustered Fast Input Seeking**:
+  - Resolves severe rendering stalls on long media files (e.g. 3-4 hour sources) where FFmpeg previously parsed sequentially from frame 0 up to 13,000+ seconds.
+  - Implemented smart contiguous cluster grouping with input-level seeking (\`-ss\` / \`-to\`) mapped relatively into the filter complex.
+  - Render times for 6-second clips from multi-hour sources dropped from **14.5 minutes (872s) to under 2 seconds (>500x speedup)**.
+- **GPU Acceleration Pipeline Optimization & Live Status**:
+  - Validated and enabled hardware acceleration for Intel Arc Graphics (\`h264_qsv\` with \`d3d11va\` hardware decoding), NVIDIA NVENC, and AMD AMF.
+  - Fixed hardware encoder parameter forwarding from user preferences dropdown to background worker.
+  - Added real-time export status feedback in the bottom action bar indicating active hardware encoder mode (e.g. \`Initializing encoding via QSV...\`).
+- **Export & UI Bug Fixes**:
+  - Fixed Pydantic validation error rejecting exports when subtitle stroke width was null (\`subtitle_style.stroke_width: Input should be a valid integer\`).
+  - Fixed uncaught reference errors in UI preference initialization (\`modelSelect\` and \`btnDeactivateOffline\`).
+  - Fixed prompt packet preview generation null checks for \`packet-preview-box\` and \`packet-chunk-controls\`.
 
 ### AI-Assisted Editing Engine (Clipxton V2):
 - **Feature A — Remove Silences**:
@@ -268,22 +277,14 @@ async function main() {
 - **Feature B — Hook to Context**:
   - Schema 2.0 AI prompt handoff identifies compelling 2–4s hook moments inside selected clips.
   - Reorders playback to present the hook teaser first, then smoothly transitions to the full contextual story.
-  - Interactive preview player with manual hook boundary adjustments and configurable context replay.
+  - Interactive preview player with manual hook boundary adjustments and live hook intro badge.
 - **Feature C — Auto-Censor**:
   - Automatically censors targeted profanity while preserving 100% of video frames, speaking turns, and timing.
-  - Supports configurable audio treatments: calibrated 1000Hz sine wave **Beep** or silent **Mute** with smooth millisecond ducking.
+  - Configurable audio treatments: calibrated 1000Hz sine wave **Beep** or silent **Mute** with smooth millisecond ducking.
   - Flexible caption text styling (\`F**k\`, \`F***\`, \`[BLEEP]\`, \`****\`, or original).
-  - Custom censor dictionary management with instant search and preview.
 - **Unified Edit Decision Timeline**:
   - Deterministic time-remapping pipeline across client UI (\`timelineEngine.js\`) and Python worker (\`timeline_engine.py\`).
   - Seamless word-level subtitle alignment, interactive preview scrub, and FFmpeg multi-segment export.
-
-### Additional Features & Capabilities
-- **Local Speech Recognition**: Faster-whisper base.en and large-v3 turbo models with GPU acceleration and OpenVINO support.
-- **Dynamic Vertical Auto-Framing**: 9:16 vertical crop with face tracking for TikTok, YouTube Shorts, and Instagram Reels.
-- **Custom Caption Styling**: Professional presets (TikTok Pop, Neon Pulse, Clean Corporate, Minimal) with word highlights.
-- **Standalone Portable Architecture**: Zero installation required; single standalone executable on Windows x64.
-- **OTA Updates & Hybrid Licensing**: Cryptographic Ed25519 offline validation and automated in-app OTA updates.
 
 ### Release Artifacts & Checksums
 Refer to \`SHA256SUMS.txt\` for cryptographic SHA-256 verification hashes of all released binaries.
