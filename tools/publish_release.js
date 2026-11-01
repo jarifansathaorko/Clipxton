@@ -252,32 +252,30 @@ async function main() {
     const token = getGitHubToken();
     console.log(`GitHub token verified.`);
 
-    const releaseName = `Clipxton v${version} — Dynamic Runtime UI Loader for Lightweight OTA Updates`;
-    const releaseBody = `## Clipxton v${version} — Dynamic Runtime UI Loader for Lightweight OTA Updates
+    const releaseName = `Clipxton v${version} — Copy for All Style-Only Sync & OTA Release`;
+    const releaseBody = `## Clipxton v${version} — Copy for All Style-Only Sync & OTA Release
 
 ### What's New in v${version}:
-- **Dynamic Runtime UI Patch Loader (Lightweight OTA Updates)**:
-  - Solves large download times by introducing instant ~170KB Over-The-Air (OTA) updates instead of re-downloading the entire 255MB portable executable for UI improvements and fixes.
-  - Electron dynamically boots updated UI assets (\`index.html\`, \`renderer.js\`, \`styles.css\`, \`timelineEngine.js\`) directly from the user data runtime cache (\`%APPDATA%\\Clipxton\\runtime-ui\\current\\\`).
-  - In-stream SHA-256 cryptographic verification and automated Node \`vm.Script\` JavaScript syntax validation ensure corrupt or partial patch downloads are rejected before staging.
-  - Automated Fail-Safe Rollback: If runtime UI fails to load for any reason, Clipxton catches the load failure, purges the runtime cache, and safely falls back to the bundled UI.
-  - Instant Relaunch: Applying UI patches relaunches the app directly in ~1.5 seconds without slow external binary swapping scripts.
-- **OTA Update Path Routing & Component Detection Fixes**:
-  - Fixed component version comparison logic in \`_selectUpdatePath\`.
-  - Resolved static FFmpeg version comparison (v7.1 vs app semver) that previously triggered full 255MB fallback downloads.
-  - Decoupled worker versioning in \`generate_ota_manifest.js\` so UI-only releases properly deliver \`ui-patch\` (~170KB) packages to users.
-- **Stage Workspace AI Editing Options & Hook Preservation (from v2.0.4)**:
-  - Full Clipxton V2 Editing Options toolbar (\`Remove silences\`, \`Hook to context\`, \`Auto-censor\`) directly within the Stage / Clip Review workspace (Step 2).
-  - Preserved hook-to-context playback on project load with automatic hook detection and auto-healing.
-- **Export Engine Reliability (from v2.0.3)**:
-  - Contiguous cluster end boundary calculation with safety buffering prevents premature export truncation.
-  - Automatic CPU fallback protection for hardware encoders.
+- **"Copy for all" Editing Style Synchronization**:
+  - Renamed "Apply to all" to "Copy for all" with updated tooltips and toasts to clearly communicate behavior.
+  - Fixed style synchronization so clicking "Copy for all" strictly copies editing styles (resizing, fonts, colors, stroke width, bounding box width, XY coordinates) to all clips.
+  - Guaranteed that on-screen text, titles, custom captions, and subtitle transcript text are NEVER copied or overwritten across clips.
+- **Batch Export DOM Preview Isolation**:
+  - Fixed visual line wrapping in export settings generation to eliminate cross-clip title pollution.
+  - Non-active clips wrap their unique title texts independently without inheriting the live preview DOM text from the active player clip.
+- **Seamless Lightweight OTA UI Patch (~170 KB)**:
+  - Packaged and delivered via the dynamic runtime UI patch loader (\`Clipxton-${version}-ui-patch.zip\`).
+  - Existing users running Clipxton automatically download and apply the patch over the air in ~1-2 seconds without redownloading the 260 MB application.
+- **Release Automation & CI Hardening**:
+  - Upgraded workflow pipeline to Node 22 for native in-memory SQLite support.
+  - Hardened automated test battery to support headless CI runner environments.
 
 ### Release Artifacts & Checksums
 Refer to \`SHA256SUMS.txt\` for cryptographic SHA-256 verification hashes of all released binaries.
 
 ### Usage Instructions
-- Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation required.
+- Existing users: The app will automatically prompt or apply the lightweight ~170KB OTA update.
+- New users: Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation required.
 `;
 
     // 1. Publish to public distribution repository
