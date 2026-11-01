@@ -5363,8 +5363,20 @@ function getEffectiveExportSettings() {
     if (activeClip.on_screen_text_pos_x_percent === undefined) activeClip.on_screen_text_pos_x_percent = titlePosX;
     if (activeClip.on_screen_text_pos_y_percent === undefined) activeClip.on_screen_text_pos_y_percent = titlePosY;
     if (activeClip.on_screen_text_width_percent === undefined) activeClip.on_screen_text_width_percent = titleWidthPct;
-    const visualWrapped = getOnscreenTextVisualLines();
-    if (visualWrapped) activeClip.on_screen_text_wrapped = visualWrapped;
+    // ONLY compute visual line wrapping from live DOM preview if the target clip IS the currently rendered active clip!
+    // Never copy or apply the live DOM text/wrapped lines to any other clip during batch or single export.
+    if (activeClip.id === state.activeClipId) {
+      const activeText = (activeClip.on_screen_text || activeClip.title || '').trim();
+      const domText = (document.getElementById('onscreen-text-display')?.textContent || '').trim();
+      if (activeText && domText && activeText === domText) {
+        const visualWrapped = getOnscreenTextVisualLines();
+        if (visualWrapped) activeClip.on_screen_text_wrapped = visualWrapped;
+      } else {
+        delete activeClip.on_screen_text_wrapped;
+      }
+    } else {
+      delete activeClip.on_screen_text_wrapped;
+    }
   }
 
   // Logo overlay export parameters
@@ -9311,7 +9323,7 @@ function syncActiveClipStylesToAllClips() {
     if (activeClip.subtitle_pos_x_percent !== undefined) clip.subtitle_pos_x_percent = activeClip.subtitle_pos_x_percent;
     if (activeClip.subtitle_pos_y_percent !== undefined) clip.subtitle_pos_y_percent = activeClip.subtitle_pos_y_percent;
 
-    // 2. On-Screen Text Styling & Position (Keep clip's unique text intact!)
+    // 2. On-Screen Text Styling & Position (Keep clip's unique text and captions intact!)
     clip.on_screen_text_enabled = activeClip.on_screen_text_enabled;
     clip.on_screen_text_font_family = activeClip.on_screen_text_font_family;
     clip.on_screen_text_font_size = activeClip.on_screen_text_font_size;
@@ -9322,6 +9334,9 @@ function syncActiveClipStylesToAllClips() {
     clip.on_screen_text_width_percent = activeClip.on_screen_text_width_percent;
     if (activeClip.on_screen_text_pos_x_percent !== undefined) clip.on_screen_text_pos_x_percent = activeClip.on_screen_text_pos_x_percent;
     if (activeClip.on_screen_text_pos_y_percent !== undefined) clip.on_screen_text_pos_y_percent = activeClip.on_screen_text_pos_y_percent;
+
+    // Never copy on-screen text, titles, or captions — clear any stale cross-clip wrapped text
+    delete clip.on_screen_text_wrapped;
 
     // 3. Logo Styling & Position
     clip.logo_path = activeClip.logo_path;
@@ -9992,7 +10007,7 @@ function setupAdvancedSidebar() {
     updateApplyAllButtonUI();
     if (state.applyToAllClips) {
       syncActiveClipStylesToAllClips();
-      showToast('✓ Applied styling to all clips', 'success', 2000);
+      showToast('✓ Copied styling to all clips (fonts & resizing only)', 'success', 2000);
     } else {
       showToast('Independent clip editing enabled', 'info', 2000);
     }
