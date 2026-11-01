@@ -208,7 +208,7 @@ if (workerChanged === null) {
       const substantiveLines = fullDiff.split(/\r?\n/).filter(line => {
         if (!line.startsWith('+') && !line.startsWith('-')) return false;
         if (line.startsWith('+++') || line.startsWith('---')) return false;
-        return !line.includes('__version__') && !line.includes('WORKER_VERSION') && !line.includes('version =');
+        return !line.includes('__version__') && !line.includes('WORKER_VERSION') && !line.includes('version =') && !line.includes('"version"') && !line.includes('version:');
       });
       if (substantiveLines.length === 0) {
         workerChanged = false;

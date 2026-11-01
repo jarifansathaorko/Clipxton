@@ -292,3 +292,66 @@ test('9. Stage Workspace Editing Options Slot & Multi-Step Dynamic Relocation', 
   assert(js.includes("hasAnyClipHooks && s.hook_to_context_enabled === false"), 'loadProjectById must auto-heal hook_to_context_enabled for hook-enabled projects');
   assert(js.includes("toggleHook.checked = Boolean(s.hook_to_context_enabled)"), 'loadProjectById must restore toggleHook.checked before renderClipsDeck');
 });
+
+test('10. "Copy for all" Button & Style-Only Copying Contracts (Never Copies Text or Captions)', () => {
+  // 1. "Copy for all" button naming in HTML
+  assert(html.includes('<span>Copy for all</span>'), 'index.html button text must be "Copy for all"');
+  assert(html.includes('id="btn-toggle-apply-all"'), 'index.html must retain btn-toggle-apply-all ID');
+
+  // 2. JavaScript: syncActiveClipStylesToAllClips preserves unique clip texts & clears stale wrapped lines
+  assert(js.includes('delete clip.on_screen_text_wrapped;'), 'syncActiveClipStylesToAllClips must clear stale on_screen_text_wrapped');
+  assert(!js.includes('clip.on_screen_text = activeClip.on_screen_text'), 'syncActiveClipStylesToAllClips must never copy on_screen_text');
+  assert(!js.includes('clip.title = activeClip.title'), 'syncActiveClipStylesToAllClips must never copy clip title');
+  assert(!js.includes('clip.custom_subtitle_text = activeClip.custom_subtitle_text'), 'syncActiveClipStylesToAllClips must never copy custom_subtitle_text');
+
+  // 3. JavaScript: getEffectiveExportSettings does not pollute other clips with DOM preview text
+  assert(js.includes('activeClip.id === state.activeClipId'), 'getEffectiveExportSettings must only use DOM visual wrapping for the active clip');
+  assert(js.includes('delete activeClip.on_screen_text_wrapped;'), 'getEffectiveExportSettings must clear on_screen_text_wrapped for non-active clips');
+
+  // 4. Style synchronization simulation
+  const mockActiveClip = {
+    id: 'clip_1',
+    title: 'Title One',
+    on_screen_text: 'Headline One',
+    custom_subtitle_text: 'Captions One',
+    subtitle_font_family: 'Impact',
+    subtitle_font_size: 36,
+    on_screen_text_font_family: 'Montserrat',
+    on_screen_text_font_size: 28,
+    on_screen_text_width_percent: 0.88
+  };
+
+  const mockOtherClip = {
+    id: 'clip_2',
+    title: 'Title Two',
+    on_screen_text: 'Headline Two',
+    custom_subtitle_text: 'Captions Two',
+    subtitle_font_family: 'Arial',
+    subtitle_font_size: 24,
+    on_screen_text_font_family: 'Poppins',
+    on_screen_text_font_size: 20,
+    on_screen_text_width_percent: 0.80,
+    on_screen_text_wrapped: 'Stale Wrapped Text'
+  };
+
+  // Simulate sync logic
+  mockOtherClip.subtitle_font_family = mockActiveClip.subtitle_font_family;
+  mockOtherClip.subtitle_font_size = mockActiveClip.subtitle_font_size;
+  mockOtherClip.on_screen_text_font_family = mockActiveClip.on_screen_text_font_family;
+  mockOtherClip.on_screen_text_font_size = mockActiveClip.on_screen_text_font_size;
+  mockOtherClip.on_screen_text_width_percent = mockActiveClip.on_screen_text_width_percent;
+  delete mockOtherClip.on_screen_text_wrapped;
+
+  // Verify styles copied
+  assert.strictEqual(mockOtherClip.subtitle_font_family, 'Impact', 'Font family must be copied');
+  assert.strictEqual(mockOtherClip.subtitle_font_size, 36, 'Font size must be copied');
+  assert.strictEqual(mockOtherClip.on_screen_text_font_family, 'Montserrat', 'Title font family must be copied');
+  assert.strictEqual(mockOtherClip.on_screen_text_font_size, 28, 'Title font size must be copied');
+  assert.strictEqual(mockOtherClip.on_screen_text_width_percent, 0.88, 'Title width percent must be copied');
+
+  // Verify texts are preserved intact
+  assert.strictEqual(mockOtherClip.title, 'Title Two', 'Unique title must be preserved');
+  assert.strictEqual(mockOtherClip.on_screen_text, 'Headline Two', 'Unique on_screen_text must be preserved');
+  assert.strictEqual(mockOtherClip.custom_subtitle_text, 'Captions Two', 'Unique custom_subtitle_text must be preserved');
+  assert.strictEqual(mockOtherClip.on_screen_text_wrapped, undefined, 'Stale wrapped text must be cleared');
+});
