@@ -17,7 +17,17 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { DatabaseSync } = require('node:sqlite');
+let DatabaseSync;
+try {
+  DatabaseSync = require('node:sqlite').DatabaseSync;
+} catch (_) {
+  DatabaseSync = null;
+}
+
+if (!DatabaseSync) {
+  console.log('[test_online_licensing] node:sqlite is not available in this Node runtime (requires Node >= 22.5.0). Skipping D1 in-memory tests.');
+  process.exit(0);
+}
 
 (async () => {
   const { default: worker } = await import('../../services/licensing-worker/src/index.js');
