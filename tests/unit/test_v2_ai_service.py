@@ -106,3 +106,36 @@ def test_prompt_packet_editing_options():
     assert "Auto-Censor: ENABLED" in text
     assert "Schema 2.0" in text
     assert "edit_plan" in text
+
+def test_claude_typographic_smart_quotes():
+    claude_json = """{
+    “schema_version”: “2.0”,
+    “clips”: [
+      {
+        “id”: 1,
+        “start_sec”: 230.0,
+        “end_sec”: 268.719,
+        “title”: “Why Buying Crypto Was Broken”,
+        “rationale”: “Ivan names the problem and ends with MoonPay’s first onramp.”,
+        “tags”: [“onramp”, “why-built”],
+        “score”: 0.88,
+        “edit_plan”: {
+          “hook”: {
+            “enabled”: true,
+            “start_sec”: 231.079,
+            “end_sec”: 233.5,
+            “reason”: “Naming the friction creates curiosity.”
+          }
+        }
+      }
+    ]
+    }"""
+    res = validate_and_normalize_ai_response(claude_json, media_duration_ms=500000)
+    assert len(res) == 1
+    assert res[0].title == "Why Buying Crypto Was Broken"
+    assert res[0].start_ms == 230000
+    assert res[0].end_ms == 268719
+    assert res[0].hook_start_ms == 231079
+    assert res[0].hook_end_ms == 233500
+    assert res[0].hook_reason == "Naming the friction creates curiosity."
+

@@ -983,14 +983,6 @@
                       </svg>
                       <span>Copy Full Prompt</span>
                     </button>
-                    <button type="button" class="btn btn-outline manual-action-btn" id="btn-open-chatgpt">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                        <polyline points="15 3 21 3 21 9"></polyline>
-                        <line x1="10" y1="14" x2="21" y2="3"></line>
-                      </svg>
-                      <span>Open Web AI in Browser</span>
-                    </button>
                   </div>
                 </div>
 
@@ -1653,6 +1645,18 @@
                 <div class="adv-sidebar-body">
                   <!-- PANE 1: SUBTITLES -->
                   <div class="adv-tab-pane active" id="adv-pane-subtitles">
+                    <!-- Enable Toggle -->
+                    <div class="adv-form-section adv-toggle-card">
+                      <div class="adv-toggle-card-info">
+                        <strong>Show Subtitles</strong>
+                        <p>Display synchronized captions and subtitles on top of the video.</p>
+                      </div>
+                      <label class="switch">
+                        <input type="checkbox" id="adv-sub-toggle-enabled" checked />
+                        <span class="slider round"></span>
+                      </label>
+                    </div>
+
                     <!-- Preset Selector -->
                     <div class="adv-form-section">
                       <label class="adv-field-label" for="adv-sub-preset">Preset Style</label>
@@ -1778,15 +1782,11 @@
                       </select>
                     </div>
 
-                    <!-- Toggles: Shadow, Burn-in -->
+                    <!-- Toggles: Shadow -->
                     <div class="adv-form-toggles">
                       <label class="adv-toggle-row">
                         <input type="checkbox" id="adv-sub-shadow" checked />
                         <span class="adv-toggle-label">Drop Shadow</span>
-                      </label>
-                      <label class="adv-toggle-row">
-                        <input type="checkbox" id="adv-sub-burn-in" checked />
-                        <span class="adv-toggle-label">Burn-In Subtitles on Export</span>
                       </label>
                     </div>
 
@@ -1903,14 +1903,6 @@
                         </div>
                         <input type="range" id="adv-title-width-slider" min="30" max="96" value="82" class="adv-range-slider" />
                       </div>
-                    </div>
-
-                    <!-- Toggles -->
-                    <div class="adv-form-toggles">
-                      <label class="adv-toggle-row">
-                        <input type="checkbox" id="adv-title-burn-in" checked />
-                        <span class="adv-toggle-label">Burn-In Title on Export</span>
-                      </label>
                     </div>
 
                     <div class="adv-form-actions">
@@ -2166,7 +2158,7 @@
                   <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <h4 style="font-size: 13px; font-weight: 600; color: var(--text-main); margin: 0;">Application Updates</h4>
-                      <span class="badge" id="app-version-badge" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 7px; border-radius: 4px;">v2.0.6</span>
+                      <span class="badge" id="app-version-badge" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.35); color: #a5b4fc; font-size: 11px; padding: 2px 7px; border-radius: 4px;">v2.0.7</span>
                     </div>
                     <span id="update-badge-status" class="score-badge status-badge" style="font-size: 10px; display: none;"></span>
                   </div>
@@ -2176,7 +2168,7 @@
 
                   <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); gap: 12px; flex-wrap: wrap;">
                     <div>
-                      <strong id="update-status-title" style="display: block; font-size: 12px; color: var(--text-main);">Current Version: v2.0.6</strong>
+                      <strong id="update-status-title" style="display: block; font-size: 12px; color: var(--text-main);">Current Version: v2.0.7</strong>
                       <span id="update-status-detail" style="font-size: 11px; color: var(--text-dim);">Release channel: Stable Windows x64</span>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center;">

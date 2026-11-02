@@ -2324,21 +2324,11 @@ function setupEventListeners() {
     if (banner) {
       banner.querySelector('span').textContent = `Using your own ${info.name.toUpperCase()} account. $0 token fees.`;
     }
-
-    const openBtn = document.getElementById('btn-open-chatgpt');
-    if (openBtn) {
-      openBtn.textContent = info.buttonText;
-      openBtn.title = info.title;
-    }
   }
 
-  // AI Provider Buttons
-  document.querySelectorAll('.ai-provider-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const provider = btn.getAttribute('data-provider');
-      updateSelectedAIProvider(provider);
-    });
-  });
+  function getSelectedAIProviderUrl() {
+    return AI_PROVIDERS[selectedAIProvider]?.url || 'https://chatgpt.com';
+  }
 
   // Copy Packet Button
   const btnCopyPacket = document.getElementById('btn-copy-packet');
@@ -2348,25 +2338,6 @@ function setupEventListeners() {
       if (box) navigator.clipboard.writeText(box.textContent);
       showToast('Copied full request packet & entire transcript to clipboard!', 'success');
     });
-  }
-
-  // External AI Provider Links
-  const btnOpenChatGPT = document.getElementById('btn-open-chatgpt');
-  if (btnOpenChatGPT) {
-    btnOpenChatGPT.addEventListener('click', () => {
-      const targetUrl = AI_PROVIDERS[selectedAIProvider]?.url || 'https://chatgpt.com';
-      window.api.openExternal(targetUrl);
-    });
-  }
-
-  const btnOpenClaude = document.getElementById('btn-open-claude');
-  if (btnOpenClaude) {
-    btnOpenClaude.addEventListener('click', () => window.api.openExternal('https://claude.ai'));
-  }
-
-  const btnOpenGemini = document.getElementById('btn-open-gemini');
-  if (btnOpenGemini) {
-    btnOpenGemini.addEventListener('click', () => window.api.openExternal('https://gemini.google.com'));
   }
 
   // Validate & Load Clips Button
@@ -2481,6 +2452,10 @@ function setupEventListeners() {
   function handleBurnInTitleChange(val) {
     if (checkBurnInTitle) checkBurnInTitle.checked = val;
     if (settingsCheckBurnInTitle) settingsCheckBurnInTitle.checked = val;
+    const advTitleToggle = document.getElementById('adv-title-toggle-enabled');
+    if (advTitleToggle) advTitleToggle.checked = val;
+    const activeClip = getActiveClip();
+    if (activeClip) activeClip.on_screen_text_enabled = val;
     if (state.currentProject && state.currentProject.settings) {
       state.currentProject.settings.burn_in_title = val;
       debouncedSaveProject();
@@ -2499,6 +2474,10 @@ function setupEventListeners() {
   function handleBurnInChange(val) {
     if (checkBurnIn) checkBurnIn.checked = val;
     if (settingsCheckBurnIn) settingsCheckBurnIn.checked = val;
+    const advSubToggle = document.getElementById('adv-sub-toggle-enabled');
+    if (advSubToggle) advSubToggle.checked = val;
+    const activeClip = getActiveClip();
+    if (activeClip) activeClip.subtitle_burn_in = val;
     if (state.currentProject && state.currentProject.settings) {
       if (!state.currentProject.settings.subtitle_style) state.currentProject.settings.subtitle_style = {};
       state.currentProject.settings.subtitle_style.burn_in = val;
@@ -3812,6 +3791,13 @@ async function handleValidateAndApplyClips() {
     return;
   }
 
+  // Sanitize smart/curly quotes & invisible spaces commonly introduced when copying from Claude or web
+  const sanitizedText = rawText
+    .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB\uFF02]/g, '"')
+    .replace(/\uFEFF/g, '')
+    .replace(/\u200B/g, '')
+    .replace(/\u00A0/g, ' ');
+
   const mediaDurMs = state.currentProject.source_media.duration_ms;
   const minDur = parseInt(document.getElementById('deck-min-dur')?.value, 10) || 
                  state.currentProject?.settings?.min_duration_sec || 
@@ -3824,7 +3810,7 @@ async function handleValidateAndApplyClips() {
 
   try {
     const res = await window.api.validateAIResponse({
-      raw_text: rawText,
+      raw_text: sanitizedText,
       media_duration_ms: mediaDurMs,
       min_duration_sec: minDur,
       max_duration_sec: maxDur
@@ -4623,6 +4609,24 @@ let _subCacheCustomText = null;
 
 function renderActiveSubtitles(curMs) {
   const activeClip = getActiveClip();
+
+  // Check if subtitles are enabled (top toggle in Subtitles pane or clip property)
+  const advSubToggle = document.getElementById('adv-sub-toggle-enabled');
+  const isSubEnabled = (activeClip?.subtitle_burn_in !== undefined && activeClip?.subtitle_burn_in !== null)
+    ? (activeClip.subtitle_burn_in !== false)
+    : (advSubToggle ? advSubToggle.checked : (state.currentProject?.settings?.subtitle_style?.burn_in !== false));
+
+  if (!isSubEnabled) {
+    if (subtitleOverlay) {
+      subtitleOverlay.style.display = 'none';
+      subtitleOverlay.classList.add('burn-in-disabled');
+    }
+    return;
+  }
+  if (subtitleOverlay) {
+    subtitleOverlay.classList.remove('burn-in-disabled');
+  }
+
   if (activeClip && activeClip.custom_subtitle_text && activeClip.custom_subtitle_text.trim() !== '') {
     if (curMs >= activeClip.start_ms && curMs <= activeClip.end_ms) {
       subtitleOverlay.style.display = 'inline-flex';
@@ -5242,19 +5246,19 @@ function getEffectiveExportSettings() {
   const s = JSON.parse(JSON.stringify(state.currentProject.settings || {}));
   const activeClip = targetClip || getActiveClip();
 
-  const advSubBurnIn = document.getElementById('adv-sub-burn-in');
+  const advSubToggle = document.getElementById('adv-sub-toggle-enabled');
   const deckBurnIn = document.getElementById('check-burn-in');
   const settingsBurnIn = document.getElementById('settings-check-burn-in');
   const isBurnIn = (activeClip?.subtitle_burn_in !== undefined && activeClip?.subtitle_burn_in !== null)
-    ? activeClip.subtitle_burn_in
-    : (advSubBurnIn ? advSubBurnIn.checked : (deckBurnIn ? deckBurnIn.checked : (settingsBurnIn ? settingsBurnIn.checked : (s.subtitle_style?.burn_in ?? true))));
+    ? (activeClip.subtitle_burn_in !== false)
+    : (advSubToggle ? advSubToggle.checked : (deckBurnIn ? deckBurnIn.checked : (settingsBurnIn ? settingsBurnIn.checked : (s.subtitle_style?.burn_in !== false))));
 
-  const advTitleBurnIn = document.getElementById('adv-title-burn-in');
+  const advTitleToggle = document.getElementById('adv-title-toggle-enabled');
   const deckBurnInTitle = document.getElementById('check-burn-in-title');
   const settingsBurnInTitle = document.getElementById('settings-check-burn-in-title');
   const isBurnInTitle = (activeClip?.on_screen_text_enabled !== undefined && activeClip?.on_screen_text_enabled !== null)
-    ? activeClip.on_screen_text_enabled
-    : (advTitleBurnIn ? advTitleBurnIn.checked : (deckBurnInTitle ? deckBurnInTitle.checked : (settingsBurnInTitle ? settingsBurnInTitle.checked : (s.burn_in_title ?? true))));
+    ? (activeClip.on_screen_text_enabled !== false)
+    : (advTitleToggle ? advTitleToggle.checked : (deckBurnInTitle ? deckBurnInTitle.checked : (settingsBurnInTitle ? settingsBurnInTitle.checked : (s.burn_in_title !== false))));
 
   const customHeadline = deckState.headlineCustom || {};
   s.burn_in_title = (customHeadline.enabled !== undefined) ? customHeadline.enabled : isBurnInTitle;
@@ -5346,6 +5350,8 @@ function getEffectiveExportSettings() {
 
   s.burn_in_title = isBurnInTitle;
   if (activeClip) {
+    activeClip.subtitle_burn_in = isBurnIn;
+    activeClip.on_screen_text_enabled = isBurnInTitle;
     if (activeClip.subtitle_preset === undefined) activeClip.subtitle_preset = presetKey;
     if (activeClip.subtitle_font_family === undefined) activeClip.subtitle_font_family = s.subtitle_style.font_family;
     if (activeClip.subtitle_font_size === undefined) activeClip.subtitle_font_size = fontSize;
@@ -8417,10 +8423,11 @@ function updateOnscreenTextForActiveClip() {
     return;
   }
 
-  // Check burn-in title toggle
-  const advTitleBurnIn = document.getElementById('adv-title-burn-in');
-  const isBurnInTitle = advTitleBurnIn ? advTitleBurnIn.checked : (state.currentProject?.settings?.burn_in_title !== false);
-  const isEnabled = (clip.on_screen_text_enabled !== false) && isBurnInTitle;
+  // Check on-screen title toggle
+  const advTitleToggle = document.getElementById('adv-title-toggle-enabled');
+  const isEnabled = (clip.on_screen_text_enabled !== undefined && clip.on_screen_text_enabled !== null)
+    ? (clip.on_screen_text_enabled !== false)
+    : (advTitleToggle ? advTitleToggle.checked : (state.currentProject?.settings?.burn_in_title !== false));
 
   if (isEnabled) {
     overlay.classList.remove('burn-in-disabled');
@@ -9065,6 +9072,7 @@ function switchAdvancedSidebarTab(tabName) {
 
 // Live Subtitle Styling Engine (Updates canvas preview immediately)
 function applySubtitleCustomStyleLive() {
+  const subToggleEl = document.getElementById('adv-sub-toggle-enabled');
   const fontEl = document.getElementById('adv-sub-font');
   const sizeSlider = document.getElementById('adv-sub-size-slider');
   const sizeVal = document.getElementById('adv-sub-size-val');
@@ -9081,8 +9089,10 @@ function applySubtitleCustomStyleLive() {
   const widthVal = document.getElementById('adv-sub-width-val');
   const bgEl = document.getElementById('adv-sub-bg');
   const shadowEl = document.getElementById('adv-sub-shadow');
-  const burnInEl = document.getElementById('adv-sub-burn-in');
   const presetEl = document.getElementById('adv-sub-preset');
+
+  const isSubEnabled = subToggleEl ? subToggleEl.checked : true;
+  const isBurnIn = isSubEnabled;
 
   const fontFamily = fontEl ? fontEl.value : 'Poppins';
   const sizePx = sizeSlider ? (parseInt(sizeSlider.value, 10) || 28) : 28;
@@ -9100,7 +9110,6 @@ function applySubtitleCustomStyleLive() {
   if (widthVal) widthVal.textContent = `${Math.round(widthPct * 100)}%`;
   const bg = bgEl ? bgEl.value : 'none';
   const hasShadow = shadowEl ? shadowEl.checked : true;
-  const isBurnIn = burnInEl ? burnInEl.checked : true;
   const presetKey = presetEl ? presetEl.value : 'tiktok_pop';
 
   // Set CSS Variables on documentElement & document.body
@@ -9131,6 +9140,9 @@ function applySubtitleCustomStyleLive() {
     subOverlay.style.fontSize = `${sizePx}px`;
     subOverlay.classList.toggle('no-shadow', !hasShadow);
     subOverlay.classList.toggle('burn-in-disabled', !isBurnIn);
+    if (!isBurnIn) {
+      subOverlay.style.display = 'none';
+    }
 
     if (bg === 'boxed') {
       subOverlay.style.background = 'rgba(0, 0, 0, 0.78)';
@@ -9199,6 +9211,9 @@ function applySubtitleCustomStyleLive() {
     clip.subtitle_burn_in = isBurnIn;
     clip.subtitle_preset = presetKey;
   }
+  if (state.currentProject?.settings?.subtitle_style) {
+    state.currentProject.settings.subtitle_style.burn_in = isBurnIn;
+  }
 
   if (state.applyToAllClips) {
     syncActiveClipStylesToAllClips();
@@ -9210,8 +9225,10 @@ function applySubtitleCustomStyleLive() {
   _subCacheActiveWordIndex = -1;
   _subCacheCustomText = null;
 
-  if (videoPlayer) {
+  if (videoPlayer && isBurnIn) {
     renderActiveSubtitles(videoPlayer.currentTime * 1000);
+  } else if (!isBurnIn && subOverlay) {
+    subOverlay.style.display = 'none';
   }
 
   // If subtitle overlay is still hidden (e.g. quiet video pause moment), show preview while customizer is open
@@ -9237,7 +9254,6 @@ function applyOnscreenTextStyleLive() {
   const strokeText = document.getElementById('adv-title-stroke-text');
   const strokeSlider = document.getElementById('adv-title-stroke-slider');
   const widthSlider = document.getElementById('adv-title-width-slider');
-  const burnInEl = document.getElementById('adv-title-burn-in');
 
   const overlay = document.getElementById('onscreen-text-overlay');
   const display = document.getElementById('onscreen-text-display');
@@ -9245,11 +9261,22 @@ function applyOnscreenTextStyleLive() {
   if (!overlay || !display) return;
 
   const isEnabled = toggleEl ? toggleEl.checked : true;
-  const isBurnIn = burnInEl ? burnInEl.checked : true;
-  const shouldShow = isEnabled && isBurnIn;
 
-  overlay.style.display = shouldShow ? 'inline-flex' : 'none';
-  overlay.classList.toggle('burn-in-disabled', !shouldShow);
+  overlay.style.display = isEnabled ? 'inline-flex' : 'none';
+  overlay.classList.toggle('burn-in-disabled', !isEnabled);
+
+  const clip = getActiveClip();
+  if (clip) {
+    clip.on_screen_text_enabled = isEnabled;
+  }
+  if (state.currentProject?.settings) {
+    state.currentProject.settings.burn_in_title = isEnabled;
+  }
+  if (state.applyToAllClips && state.currentProject?.clips) {
+    state.currentProject.clips.forEach(c => {
+      c.on_screen_text_enabled = isEnabled;
+    });
+  }
 
   const titleText = (inputEl && inputEl.value.trim()) ? inputEl.value.trim() : (getActiveClip()?.title || 'Clip Title Hook');
   display.textContent = titleText;
@@ -9282,7 +9309,6 @@ function applyOnscreenTextStyleLive() {
   display.style.webkitTextStroke = `${strokeW}px ${strokeColor}`;
   display.style.paintOrder = 'stroke fill';
 
-  const clip = getActiveClip();
   if (clip) {
     clip.on_screen_text = titleText;
     clip.on_screen_text_enabled = isEnabled;
@@ -9408,8 +9434,8 @@ function syncSidebarFromActiveClip() {
   const subShadow = document.getElementById('adv-sub-shadow');
   if (subShadow) subShadow.checked = (clip?.subtitle_shadow !== undefined) ? clip.subtitle_shadow : (subStyle.shadow !== false);
 
-  const subBurnIn = document.getElementById('adv-sub-burn-in');
-  if (subBurnIn) subBurnIn.checked = (clip?.subtitle_burn_in !== undefined) ? clip.subtitle_burn_in : (subStyle.burn_in !== false);
+  const subToggle = document.getElementById('adv-sub-toggle-enabled');
+  if (subToggle) subToggle.checked = (clip?.subtitle_burn_in !== undefined && clip?.subtitle_burn_in !== null) ? (clip.subtitle_burn_in !== false) : (subStyle.burn_in !== false);
 
   // Sync Apply-to-all toggle button & Export SRT button
   const toggleApplyAll = document.getElementById('toggle-apply-all-clips');
@@ -9440,9 +9466,8 @@ function syncSidebarFromActiveClip() {
   const titleStrokeSlider = document.getElementById('adv-title-stroke-slider');
   const titleStrokeVal = document.getElementById('adv-title-stroke-val');
   const titleCase = document.getElementById('adv-title-case');
-  const titleBurnIn = document.getElementById('adv-title-burn-in');
 
-  const isTitleOn = (clip?.on_screen_text_enabled !== undefined) ? clip.on_screen_text_enabled : true;
+  const isTitleOn = (clip?.on_screen_text_enabled !== undefined && clip?.on_screen_text_enabled !== null) ? (clip.on_screen_text_enabled !== false) : (settings.burn_in_title !== false);
   if (titleToggle) titleToggle.checked = isTitleOn;
   if (titleInput) titleInput.value = clip?.on_screen_text || clip?.title || '';
   if (titleFont) titleFont.value = clip?.on_screen_text_font_family || 'Poppins';
@@ -9468,8 +9493,6 @@ function syncSidebarFromActiveClip() {
   const curTitleStrokeW = (clip?.on_screen_text_stroke_width !== undefined) ? clip.on_screen_text_stroke_width : 2;
   if (titleStrokeSlider) titleStrokeSlider.value = curTitleStrokeW;
   if (titleStrokeVal) titleStrokeVal.textContent = `${curTitleStrokeW}px`;
-
-  if (titleBurnIn) titleBurnIn.checked = (clip?.on_screen_text_enabled !== undefined) ? clip.on_screen_text_enabled : (settings.burn_in_title !== false);
 
   // 3. LOGO TAB SYNC
   const logoPath = clip?.logo_path || settings.logo_path || null;
@@ -9503,7 +9526,7 @@ function saveAdvancedOverlaySettings() {
   const subWidthPct = subWidthInt / 100.0;
   const subBg = document.getElementById('adv-sub-bg')?.value || 'none';
   const subShadow = document.getElementById('adv-sub-shadow')?.checked ?? true;
-  const subBurnIn = document.getElementById('adv-sub-burn-in')?.checked ?? true;
+  const subBurnIn = document.getElementById('adv-sub-toggle-enabled')?.checked ?? true;
 
   sub.preset = subPreset;
   sub.font_family = subFont;
@@ -9545,9 +9568,8 @@ function saveAdvancedOverlaySettings() {
   const titleStrokeW = parseInt(document.getElementById('adv-title-stroke-slider')?.value, 10) || 2;
   const titleWidthInt = parseInt(document.getElementById('adv-title-width-slider')?.value, 10) || 82;
   const titleWidthPct = titleWidthInt / 100.0;
-  const titleBurnIn = document.getElementById('adv-title-burn-in')?.checked ?? true;
 
-  s.burn_in_title = titleBurnIn;
+  s.burn_in_title = titleEnabled;
 
   if (clip) {
     clip.on_screen_text_enabled = titleEnabled;
@@ -9737,9 +9759,9 @@ function setupAdvancedSidebar() {
   const subShadow = document.getElementById('adv-sub-shadow');
   if (subShadow) subShadow.addEventListener('change', applySubtitleCustomStyleLive);
 
-  const subBurnIn = document.getElementById('adv-sub-burn-in');
-  if (subBurnIn) {
-    subBurnIn.addEventListener('change', (e) => {
+  const subToggle = document.getElementById('adv-sub-toggle-enabled');
+  if (subToggle) {
+    subToggle.addEventListener('change', (e) => {
       const mainBurnIn = document.getElementById('check-burn-in');
       if (mainBurnIn) mainBurnIn.checked = e.target.checked;
       applySubtitleCustomStyleLive();
@@ -9781,7 +9803,13 @@ function setupAdvancedSidebar() {
 
   // ==================== ON-SCREEN TITLE LIVE EVENT LISTENERS ====================
   const titleToggle = document.getElementById('adv-title-toggle-enabled');
-  if (titleToggle) titleToggle.addEventListener('change', applyOnscreenTextStyleLive);
+  if (titleToggle) {
+    titleToggle.addEventListener('change', (e) => {
+      const mainTitleBurnIn = document.getElementById('check-burn-in-title');
+      if (mainTitleBurnIn) mainTitleBurnIn.checked = e.target.checked;
+      applyOnscreenTextStyleLive();
+    });
+  }
 
   const titleInput = document.getElementById('adv-title-text-input');
   if (titleInput) titleInput.addEventListener('input', applyOnscreenTextStyleLive);
@@ -9821,15 +9849,6 @@ function setupAdvancedSidebar() {
     titleWidthSlider.addEventListener('input', (e) => {
       const val = parseInt(e.target.value, 10) || 82;
       if (titleWidthVal) titleWidthVal.textContent = `${val}%`;
-      applyOnscreenTextStyleLive();
-    });
-  }
-
-  const titleBurnIn = document.getElementById('adv-title-burn-in');
-  if (titleBurnIn) {
-    titleBurnIn.addEventListener('change', (e) => {
-      const mainTitleBurnIn = document.getElementById('check-burn-in-title');
-      if (mainTitleBurnIn) mainTitleBurnIn.checked = e.target.checked;
       applyOnscreenTextStyleLive();
     });
   }
