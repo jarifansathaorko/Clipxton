@@ -137,6 +137,24 @@ Hope you like these!`;
   assert.strictEqual(normalized[0].title, 'Secret Growth Hack');
   assert.strictEqual(normalized[0].score, 0.95);
   assert.strictEqual(normalized[0].status, 'suggested');
+
+  // Verify resilient smart/typographic quote parsing (common with Claude completions)
+  const smartQuoteResponse = `{
+    “schema_version”: “2.0”,
+    “clips”: [
+      {
+        “id”: 1,
+        “start_sec”: 10.0,
+        “end_sec”: 25.0,
+        “title”: “Why Crypto Was Broken”,
+        “rationale”: “Explains MoonPay’s first onramp.”
+      }
+    ]
+  }`;
+  const parsedSmart = extractJson(smartQuoteResponse);
+  assert(parsedSmart !== null, 'extractJson must successfully parse JSON with smart quotes');
+  assert.strictEqual(parsedSmart.clips.length, 1);
+  assert.strictEqual(parsedSmart.clips[0].title, 'Why Crypto Was Broken');
 });
 
 test('5. ByokAdapters — OpenAI Mocked Connection & Generation', async () => {

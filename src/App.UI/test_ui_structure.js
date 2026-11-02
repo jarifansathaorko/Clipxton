@@ -325,7 +325,8 @@ const onscreenTextElements = [
   'onscreen-text-display',
   'onscreen-text-input',
   'onscreen-text-resize-handle',
-  'adv-title-burn-in',
+  'adv-title-toggle-enabled',
+  'adv-sub-toggle-enabled',
 ];
 onscreenTextElements.forEach(id => {
   assert(html.includes(`id="${id}"`), `Missing on-screen title hook element: ${id}`);

@@ -157,6 +157,13 @@ function extractJsonFromText(rawText) {
   if (fenceMatch) {
     text = fenceMatch[1].trim();
   }
+  // Normalize smart/curly double quotes into standard ASCII double quotes (e.g. from Claude or rich paste)
+  text = text
+    .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB\uFF02]/g, '"')
+    .replace(/\uFEFF/g, '')
+    .replace(/\u200B/g, '')
+    .replace(/\u00A0/g, ' ');
+
   text = text.replace(/,\s*([\]}])/g, '$1');
   try {
     return JSON.parse(text);

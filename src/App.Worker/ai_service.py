@@ -242,7 +242,8 @@ TRANSCRIPT:
 
 def clean_json_string(raw_text: str) -> str:
     """
-    Strips markdown fences, removes JS-style comments, repairs unquoted timecodes
+    Strips markdown fences, normalizes smart quotes and invisible spaces,
+    removes JS-style comments, repairs unquoted timecodes
     (e.g. 01:13.760, 00:01.480 commonly emitted by ChatGPT), normalizes unquoted numbers
     with leading zeros, removes trailing commas, and isolates valid JSON payload
     (handles both objects and arrays).
@@ -253,7 +254,16 @@ def clean_json_string(raw_text: str) -> str:
         if match:
             text = match.group(1).strip()
 
+    # Normalize typographic/smart double quotes into standard ASCII double quotes (e.g. from Claude or rich paste)
+    text = re.sub(r'[\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02]', '"', text)
+    # Normalize invisible, zero-width, or non-breaking spaces
+    text = text.replace('\ufeff', '').replace('\u200b', '').replace('\u00a0', ' ')
+
     def sanitize(s: str) -> str:
+        # Normalize smart double quotes in extracted slice
+        s = re.sub(r'[\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02]', '"', s)
+        s = s.replace('\ufeff', '').replace('\u200b', '').replace('\u00a0', ' ')
+
         # Strip JS comments // ... (common LLM artifact)
         s = re.sub(r"^\s*//.*$", "", s, flags=re.MULTILINE)
         s = re.sub(r"(?<=[,\{\}\[\]\s])//.*$", "", s, flags=re.MULTILINE)
@@ -274,7 +284,7 @@ def clean_json_string(raw_text: str) -> str:
 
     # Try direct parse
     try:
-        json.loads(text)
+        json.loads(text, strict=False)
         return text
     except Exception:
         pass
@@ -335,9 +345,17 @@ def validate_and_normalize_ai_response(
     if min_duration_sec < 1 or max_duration_sec < min_duration_sec:
         raise ValueError("ERR_SCHEMA_DURATION_SETTINGS: Clip duration limits are invalid.")
     try:
-        data = json.loads(clean_text)
+        data = json.loads(clean_text, strict=False)
     except json.JSONDecodeError as e:
-        raise ValueError(f"ERR_SCHEMA_JSON_DECODE: Unable to parse AI response as JSON: {str(e)}")
+        try:
+            # Fallback for Python-style literal syntax or single quotes
+            import ast
+            py_text = re.sub(r'\btrue\b', 'True', clean_text)
+            py_text = re.sub(r'\bfalse\b', 'False', py_text)
+            py_text = re.sub(r'\bnull\b', 'None', py_text)
+            data = ast.literal_eval(py_text)
+        except Exception:
+            raise ValueError(f"ERR_SCHEMA_JSON_DECODE: Unable to parse AI response as JSON: {str(e)}")
 
     raw_clips = []
     if isinstance(data, dict):

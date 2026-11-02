@@ -252,29 +252,28 @@ async function main() {
     const token = getGitHubToken();
     console.log(`GitHub token verified.`);
 
-    const releaseName = `Clipxton v${version} — Copy for All Style-Only Sync & OTA Release`;
-    const releaseBody = `## Clipxton v${version} — Copy for All Style-Only Sync & OTA Release
+    const releaseName = `Clipxton v${version} — Unified Customizer Toggles & Smart Quotes Support`;
+    const releaseBody = `## Clipxton v${version} — Unified Customizer Toggles & Smart Quotes Support
 
 ### What's New in v${version}:
-- **"Copy for all" Editing Style Synchronization**:
-  - Renamed "Apply to all" to "Copy for all" with updated tooltips and toasts to clearly communicate behavior.
-  - Fixed style synchronization so clicking "Copy for all" strictly copies editing styles (resizing, fonts, colors, stroke width, bounding box width, XY coordinates) to all clips.
-  - Guaranteed that on-screen text, titles, custom captions, and subtitle transcript text are NEVER copied or overwritten across clips.
-- **Batch Export DOM Preview Isolation**:
-  - Fixed visual line wrapping in export settings generation to eliminate cross-clip title pollution.
-  - Non-active clips wrap their unique title texts independently without inheriting the live preview DOM text from the active player clip.
-- **Seamless Lightweight OTA UI Patch (~170 KB)**:
-  - Packaged and delivered via the dynamic runtime UI patch loader (\`Clipxton-${version}-ui-patch.zip\`).
+- **Single Source of Truth Overlay Toggles**:
+  - Added a dedicated top-level "Show Subtitles" toggle switch to the Subtitles panel in the Advanced Customizer.
+  - Removed redundant bottom burn-in checkboxes for both subtitles and on-screen text.
+  - Toggling either subtitles or on-screen headline text now controls both live canvas preview visibility and video export burn-in with 100% parity.
+- **Typographic Smart Quotes Normalization**:
+  - Fixed manual AI response JSON parsing for curly/typographic smart quotes (\`“\`, \`”\`, \`«\`, \`»\`, \`„\`, \`‟\`, \`＂\`).
+  - Guarantees seamless JSON parsing when copying returned clip plans from Claude, ChatGPT, or Gemini web models.
+- **Cleaned Manual AI Handoff Flow**:
+  - Streamlined the manual AI handoff deck UI by removing unnecessary external browser redirect actions.
+- **Seamless Lightweight OTA UI Patch (~171 KB)**:
+  - Delivered via the dynamic runtime UI patch loader (\`Clipxton-${version}-ui-patch.zip\`).
   - Existing users running Clipxton automatically download and apply the patch over the air in ~1-2 seconds without redownloading the 260 MB application.
-- **Release Automation & CI Hardening**:
-  - Upgraded workflow pipeline to Node 22 for native in-memory SQLite support.
-  - Hardened automated test battery to support headless CI runner environments.
 
 ### Release Artifacts & Checksums
 Refer to \`SHA256SUMS.txt\` for cryptographic SHA-256 verification hashes of all released binaries.
 
 ### Usage Instructions
-- Existing users: The app will automatically prompt or apply the lightweight ~170KB OTA update.
+- Existing users: The app will automatically prompt or apply the lightweight ~171KB OTA update.
 - New users: Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation required.
 `;
 
