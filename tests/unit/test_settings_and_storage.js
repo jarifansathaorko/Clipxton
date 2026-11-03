@@ -167,8 +167,8 @@ test('7. Manual Transcription, Custom Style, and Subtitle Screen Sizing Contract
     assert(js.includes("subtitleText.style.fontSize = `${chosenSize}px`"), 'renderer.js must directly scale subtitleText font size');
     assert(js.includes("document.documentElement.style.setProperty('--sub-font-size', `${chosenSize}px`)"), 'renderer.js must set root CSS variable --sub-font-size');
 
-    // 4. Toast container positioning fix
-    assert(css.includes('top: 68px') && css.includes('.toast-container'), 'styles.css must position .toast-container near top of viewport');
+    // 4. Toast container bottom-middle non-transparent positioning
+    assert(css.includes('bottom: 48px') && css.includes('.toast-container') && css.includes('toastPopupFromBottom'), 'styles.css must position .toast-container at bottom middle with popup animation');
 
     // 5. Deck footer 2-row layout to prevent clipping
     assert(html.includes('export-options-row-top') && html.includes('export-options-row-bottom'), 'index.html must organize export options into 2 rows');

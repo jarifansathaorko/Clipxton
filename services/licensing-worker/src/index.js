@@ -458,7 +458,7 @@ export default {
           }
           const rawKey = generateLicenseKey(plan);
           const keyHash = await hashSha256(rawKey);
-          const prefix = rawKey.slice(0, 16);
+          const prefix = rawKey; // Full key stored so it is completely visible in the admin panel
           const id = crypto.randomUUID();
           const now = new Date().toISOString();
           const expiresAt = calculateExpiry(duration_type);
@@ -551,6 +551,27 @@ export default {
 
           await recordAuditLog(env, adminSession.username, 'RESET_DEVICES', 'license', licId, {}, clientIp);
           return jsonResponse({ success: true, message: 'All active devices have been reset.' });
+        }
+
+        // DELETE /api/admin/licenses/:id (Permanently Delete License)
+        const deleteMatch = pathname.match(/^\/api\/admin\/licenses\/([^/]+)$/);
+        const deletePostMatch = pathname.match(/^\/api\/admin\/licenses\/([^/]+)\/delete$/);
+        if ((deleteMatch && request.method === 'DELETE') || (deletePostMatch && request.method === 'POST')) {
+          const licId = deleteMatch ? deleteMatch[1] : deletePostMatch[1];
+          const lic = await env.DB.prepare('SELECT id, license_key_prefix, customer_name, plan FROM licenses WHERE id = ?').bind(licId).first();
+          if (!lic) return jsonResponse({ error: 'License not found.' }, 404);
+
+          // Permanently delete associated activations and license
+          await env.DB.prepare('DELETE FROM activations WHERE license_id = ?').bind(licId).run();
+          await env.DB.prepare('DELETE FROM licenses WHERE id = ?').bind(licId).run();
+
+          await recordAuditLog(env, adminSession.username, 'DELETE_LICENSE', 'license', licId, {
+            customer_name: lic.customer_name,
+            key: lic.license_key_prefix,
+            plan: lic.plan
+          }, clientIp);
+
+          return jsonResponse({ success: true, message: 'License permanently deleted.' });
         }
 
         // GET /api/admin/audit-logs

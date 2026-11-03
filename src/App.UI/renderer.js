@@ -255,17 +255,37 @@ function log(level, message, module = 'App') {
   }
 }
 
-// Toast Notifications
+// Toast Notifications - Opaque, Bottom-Middle Entrance & Top-Middle Exit
 function showToast(message, type = 'info', duration = 4000) {
   if (!toastContainer) return;
   const toast = document.createElement('div');
-  toast.className = `toast ${type === 'error' ? 'toast-error' : (type === 'success' ? 'toast-success' : (type === 'warning' ? 'toast-warning' : ''))}`;
-  toast.textContent = message;
+  const safeType = ['error', 'success', 'warning', 'info'].includes(type) ? type : 'info';
+  toast.className = `toast toast-${safeType}`;
+
+  const iconSpan = document.createElement('span');
+  iconSpan.className = 'toast-icon-wrap';
+  if (safeType === 'success') {
+    iconSpan.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+  } else if (safeType === 'error') {
+    iconSpan.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`;
+  } else if (safeType === 'warning') {
+    iconSpan.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`;
+  } else {
+    iconSpan.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`;
+  }
+
+  const msgSpan = document.createElement('span');
+  msgSpan.className = 'toast-message';
+  msgSpan.textContent = message;
+
+  toast.appendChild(iconSpan);
+  toast.appendChild(msgSpan);
   toastContainer.appendChild(toast);
+
+  // Animate upwards towards top middle when dismissing
   setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateY(10px)';
-    setTimeout(() => toast.remove(), 300);
+    toast.classList.add('toast-exit');
+    setTimeout(() => toast.remove(), 260);
   }, duration);
 }
 
@@ -456,7 +476,14 @@ window.updateGeneratorNavVisibility = updateGeneratorNavVisibility;
 
 // ==================== VIEW NAVIGATION ====================
 function switchView(viewId) {
+  if ((state.isLicenseRevoked || (state.license && state.license.status === 'revoked')) && viewId !== 'view-settings') {
+    showLicenseRevokedModal(state.license?.revocationReason || state.license?.detail);
+    return;
+  }
   state.currentView = viewId;
+  if (typeof checkPendingUpdateModal === 'function') {
+    checkPendingUpdateModal();
+  }
 
   // Update sidebar active state
   document.querySelectorAll('.sidebar-nav .nav-item').forEach(btn => {
@@ -2010,6 +2037,67 @@ function setupEventListeners() {
       }
     });
   }
+
+  // Revocation Lockout Modal Actions
+  const btnRevokeQuit = document.getElementById('btn-revocation-quit');
+  if (btnRevokeQuit) {
+    btnRevokeQuit.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (window.api && window.api.quitApp) {
+        window.api.quitApp();
+      }
+    });
+  }
+
+  const btnRevokeActivate = document.getElementById('btn-revocation-activate-new');
+  if (btnRevokeActivate) {
+    btnRevokeActivate.addEventListener('click', (e) => {
+      e.preventDefault();
+      const modal = document.getElementById('modal-license-revoked');
+      if (modal) modal.style.display = 'none';
+      switchView('view-settings');
+      const tabLicense = document.querySelector('[data-tab="tab-license"]');
+      if (tabLicense) tabLicense.click();
+      const keyInput = document.getElementById('online-license-key-input');
+      if (keyInput) {
+        keyInput.value = '';
+        keyInput.focus();
+      }
+    });
+  }
+
+  // Real-time IPC listener for revocation pushed from main process
+  if (window.api && window.api.onLicenseRevoked) {
+    window.api.onLicenseRevoked((data) => {
+      showLicenseRevokedModal(data && data.reason);
+      loadAndRenderLicense().catch(() => {});
+    });
+  }
+
+  // Real-time background sync: checks license validation every 20 seconds and on window focus/online
+  const syncLicenseValidationStatus = async () => {
+    if (navigator.onLine && window.api && window.api.validateOnlineLicense) {
+      try {
+        const res = await window.api.validateOnlineLicense(false);
+        if (res && res.status === 'revoked') {
+          showLicenseRevokedModal(res.reason || res.license?.revocationReason);
+          await loadAndRenderLicense();
+        }
+      } catch (_) {}
+    }
+  };
+
+  window.addEventListener('focus', () => {
+    syncLicenseValidationStatus();
+  });
+
+  window.addEventListener('online', () => {
+    syncLicenseValidationStatus();
+  });
+
+  setInterval(() => {
+    syncLicenseValidationStatus();
+  }, 20 * 1000);
 
 
   // Video browse & dropzone
@@ -3880,6 +3968,7 @@ async function startTranscription() {
   } finally {
     state.isTranscribing = false;
     clearInterval(pollTimer);
+    if (typeof checkPendingUpdateModal === 'function') checkPendingUpdateModal();
     if (btnGlobalCancel) {
       btnGlobalCancel.disabled = false;
       btnGlobalCancel.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> <span>Cancel</span>`;
@@ -5916,6 +6005,7 @@ async function handleExportAllAcceptedClips() {
   } finally {
     state.isExporting = false;
     btnGlobalExport.disabled = false;
+    if (typeof checkPendingUpdateModal === 'function') checkPendingUpdateModal();
     if (btnGlobalCancel) {
       btnGlobalCancel.disabled = false;
       btnGlobalCancel.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> <span>Cancel</span>`;
@@ -7495,10 +7585,33 @@ async function handleStartupActivate(e) {
 }
 
 // ==================== ONLINE COMMERCIAL LICENSING CONTROLLER ====================
+function showLicenseRevokedModal(reason) {
+  state.isLicenseRevoked = true;
+  if (!state.license) state.license = {};
+  state.license.status = 'revoked';
+  state.license.revocationReason = reason;
+
+  const modal = document.getElementById('modal-license-revoked');
+  const reasonText = document.getElementById('revocation-modal-reason-text');
+  if (reasonText) {
+    reasonText.textContent = reason || 'Administrative Revocation';
+  }
+  if (modal) {
+    modal.style.display = 'flex';
+  }
+  showToast(`License Access Terminated: ${reason || 'Administrative Revocation'}`, 'error', 6000);
+}
 async function loadAndRenderLicense() {
   try {
     const license = await window.api.getLicenseStatus();
     state.license = license;
+    if (license && license.status === 'revoked') {
+      state.isLicenseRevoked = true;
+    } else if (license && license.status === 'active') {
+      state.isLicenseRevoked = false;
+      const modal = document.getElementById('modal-license-revoked');
+      if (modal) modal.style.display = 'none';
+    }
 
     const badge = document.getElementById('license-status-badge');
     const displayPlan = document.getElementById('license-display-plan');
@@ -7594,6 +7707,7 @@ async function loadAndRenderLicense() {
       let startupMsg = null;
       if (license.status === 'revoked') {
         startupMsg = 'Your license key was revoked by the software administrator. Please activate with a valid license.';
+        showLicenseRevokedModal(license.revocationReason || license.detail);
       } else if (license.status === 'expired') {
         startupMsg = 'Your commercial license has expired. Please enter a renewed key to continue.';
       }
@@ -7658,6 +7772,11 @@ async function handleValidateOnline() {
   showToast('Checking online license status...', 'info', 2000);
   try {
     const res = await window.api.validateOnlineLicense(true);
+    if (res && res.status === 'revoked') {
+      showLicenseRevokedModal(res.reason || res.license?.revocationReason);
+      await loadAndRenderLicense();
+      return;
+    }
     if (res && res.success) {
       showToast('Online license validated successfully! ✓', 'success', 4000);
     } else {
@@ -7870,24 +7989,47 @@ async function initUpdater() {
     }
   }
 
-  // Automatic online update check triggers
+  // Automatic real-time online update check triggers & background poller
   if (navigator.onLine && window.api && window.api.checkForUpdates) {
     setTimeout(() => {
       window.api.checkForUpdates(false).catch(() => {});
     }, 1500);
   }
 
+  // Check immediately whenever network connectivity recovers
   window.addEventListener('online', () => {
+    checkPendingUpdateModal();
     if (window.api && window.api.checkForUpdates) {
       window.api.checkForUpdates(false).catch(() => {});
     }
   });
 
-  setInterval(() => {
+  // Check immediately when user switches focus back to the Clipxton window
+  window.addEventListener('focus', () => {
+    checkPendingUpdateModal();
     if (navigator.onLine && window.api && window.api.checkForUpdates) {
       window.api.checkForUpdates(false).catch(() => {});
     }
-  }, 15 * 60 * 1000);
+  });
+
+  // Real-time background poller: checks every 20 seconds while user is working in the app
+  setInterval(() => {
+    checkPendingUpdateModal();
+    if (navigator.onLine && window.api && window.api.checkForUpdates) {
+      window.api.checkForUpdates(false).catch(() => {});
+    }
+  }, 20 * 1000);
+}
+
+function checkPendingUpdateModal() {
+  if (window._latestAvailableVersion && updatePopupDismissedVersion !== window._latestAvailableVersion) {
+    if (!state.isTranscribing && !state.isExporting) {
+      const modal = document.getElementById('modal-update-dialog');
+      if (modal && modal.style.display !== 'flex') {
+        openUpdateModal('available');
+      }
+    }
+  }
 }
 
 function openUpdateModal(stage, errorMsg = '') {
@@ -7963,8 +8105,8 @@ function renderUpdateStatus(status) {
     if (modalAvailableTitle) modalAvailableTitle.textContent = `Clipxton v${status.availableVersion} Available!`;
     if (modalAvailableDesc) modalAvailableDesc.textContent = `Version ${status.availableVersion} is ready to download and install.`;
 
-    if (modal && updatePopupDismissedVersion !== status.availableVersion) {
-      if (!state.isTranscribing && !state.isExporting && modal.style.display !== 'flex') {
+    if (updatePopupDismissedVersion !== status.availableVersion) {
+      if (!state.isTranscribing && !state.isExporting) {
         openUpdateModal('available');
       }
     }

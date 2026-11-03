@@ -53,7 +53,7 @@ const DEFAULT_FREE_FEATURES = Object.freeze([
 const CLOCK_SKEW_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 
 // Online Licensing Configuration (Cloudflare Workers endpoint)
-const PERIODIC_VALIDATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const PERIODIC_VALIDATION_INTERVAL_MS = 20 * 1000; // Real-time security sync every 20 seconds when online
 const DEFAULT_LICENSING_SERVER_URL = process.env.CLIPXTON_LICENSING_SERVER || 'https://clipxton-licensing.jarif-aorko.workers.dev';
 
 module.exports = {

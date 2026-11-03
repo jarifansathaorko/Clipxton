@@ -686,4 +686,110 @@ test('14. Client Revocation Lockout Contract - updates status to revoked with ad
   }
 });
 
+test('15. Instant Revocation Sync & In-App Lockout Modal Contracts', () => {
+  const { PERIODIC_VALIDATION_INTERVAL_MS } = require('../../src/App.UI/licensing/licenseConstants');
+  const indexHtml = fs.readFileSync(path.join(__dirname, '../../src/App.UI/index.html'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(__dirname, '../../src/App.UI/styles.css'), 'utf8');
+  const rendererJs = fs.readFileSync(path.join(__dirname, '../../src/App.UI/renderer.js'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(__dirname, '../../src/App.UI/main.js'), 'utf8');
+
+  // 1. Periodic validation interval set to 20 seconds (not 6 hours)
+  assert.strictEqual(PERIODIC_VALIDATION_INTERVAL_MS, 20 * 1000);
+
+  // 2. Main.js window focus check has no 5-minute cooldown
+  assert(!mainJs.includes('5 * 60 * 1000'), 'main.js does not delay focus license check by 5 minutes');
+
+  // 3. HTML defines revocation lockout modal
+  assert(indexHtml.includes('id="modal-license-revoked"'), 'index.html contains modal-license-revoked');
+  assert(indexHtml.includes('id="revocation-modal-reason-text"'), 'index.html contains revocation reason element');
+  assert(indexHtml.includes('id="btn-revocation-activate-new"'), 'index.html contains activate new key button');
+  assert(indexHtml.includes('id="btn-revocation-quit"'), 'index.html contains quit button');
+
+  // 4. Styles define modal styling and solid opaque theme
+  assert(stylesCss.includes('.revocation-modal-backdrop'), 'styles.css defines .revocation-modal-backdrop');
+  assert(stylesCss.includes('.revocation-reason-card'), 'styles.css defines .revocation-reason-card');
+
+  // 5. Renderer defines showLicenseRevokedModal and wires listeners
+  assert(rendererJs.includes('function showLicenseRevokedModal('), 'renderer.js implements showLicenseRevokedModal');
+  assert(rendererJs.includes('window.api.onLicenseRevoked'), 'renderer.js listens to onLicenseRevoked IPC');
+  assert(rendererJs.includes('syncLicenseValidationStatus'), 'renderer.js executes real-time license validation sync');
+});
+
+test('16. Delete License Endpoint & Full License Key Visibility Contract', async () => {
+  const adminHtml = fs.readFileSync(path.join(__dirname, '../../services/licensing-worker/src/admin.html'), 'utf8');
+  const adminHtmlJs = fs.readFileSync(path.join(__dirname, '../../services/licensing-worker/src/adminHtml.js'), 'utf8');
+  const workerIndexJs = fs.readFileSync(path.join(__dirname, '../../services/licensing-worker/src/index.js'), 'utf8');
+
+  // 1. Admin HTML displays full key without hardcoded ellipsis
+  assert(!adminHtml.includes('${lic.license_key_prefix}...'), 'admin.html no longer appends hardcoded ellipsis to license key');
+  assert(adminHtml.includes('license-context-menu'), 'admin.html contains right-click context menu');
+  assert(adminHtml.includes('ctx-btn-delete'), 'admin.html context menu contains delete button');
+  assert(adminHtml.includes('handleDeleteLicense'), 'admin.html implements handleDeleteLicense');
+  assert(adminHtml.includes('copyKey'), 'admin.html implements copyKey helper');
+
+  // 2. Admin HTML JS is synchronized
+  assert(adminHtmlJs.includes('license-context-menu'), 'adminHtml.js is synced with context menu');
+  assert(adminHtmlJs.includes('ctx-btn-delete'), 'adminHtml.js contains delete button');
+
+  // 3. Worker index defines DELETE endpoint
+  assert(workerIndexJs.includes("DELETE /api/admin/licenses/:id"), 'worker index defines DELETE route');
+  assert(workerIndexJs.includes("prefix = rawKey"), 'worker index stores full rawKey in license_key_prefix');
+
+  // 4. Test actual worker API: Create, verify full key prefix, delete license, verify deletion
+  const env = createTestEnv();
+  await callWorker(env, '/api/admin/setup', 'POST', {
+    setup_secret: 'test-setup-secret-12345',
+    username: 'superadmin',
+    password: 'password123'
+  });
+  const { data: loginData } = await callWorker(env, '/api/admin/login', 'POST', {
+    username: 'superadmin',
+    password: 'password123'
+  });
+
+  const createRes = await callWorker(env, '/api/admin/licenses', 'POST', {
+    customer_name: 'Delete Target Customer',
+    plan: 'studio',
+    duration_type: 'perpetual',
+    max_devices: 3
+  }, loginData.token);
+
+  assert.strictEqual(createRes.status, 201);
+  const createdLicId = createRes.data.license_id;
+  const createdRawKey = createRes.data.license_key;
+
+  // Verify DB record stores full key in license_key_prefix
+  const dbLic = await env.DB.prepare('SELECT license_key_prefix FROM licenses WHERE id = ?').bind(createdLicId).first();
+  assert.strictEqual(dbLic.license_key_prefix, createdRawKey, 'D1 stores the full license key');
+
+  // Activate a device
+  await callWorker(env, '/api/v1/activate', 'POST', {
+    license_key: createdRawKey,
+    device_id: 'dev_to_delete'
+  });
+
+  // Call DELETE /api/admin/licenses/:id
+  const deleteRes = await callWorker(env, `/api/admin/licenses/${createdLicId}`, 'DELETE', null, loginData.token);
+  assert.strictEqual(deleteRes.status, 200);
+  assert.strictEqual(deleteRes.data.success, true);
+
+  // Verify license and activation are removed from D1
+  const afterLic = await env.DB.prepare('SELECT id FROM licenses WHERE id = ?').bind(createdLicId).first();
+  assert.strictEqual(afterLic, null, 'License was permanently removed from DB');
+  const afterAct = await env.DB.prepare('SELECT id FROM activations WHERE license_id = ?').bind(createdLicId).first();
+  assert.strictEqual(afterAct, null, 'Activations were permanently removed from DB');
+
+  // Verify audit log has DELETE_LICENSE
+  const auditLog = await env.DB.prepare("SELECT action, target_id FROM audit_logs WHERE action = 'DELETE_LICENSE'").first();
+  assert.strictEqual(auditLog.action, 'DELETE_LICENSE');
+  assert.strictEqual(auditLog.target_id, createdLicId);
+
+  // Verify validation fails for deleted license
+  const valRes = await callWorker(env, '/api/v1/validate', 'POST', {
+    license_key: createdRawKey,
+    device_id: 'dev_to_delete'
+  });
+  assert.strictEqual(valRes.status, 404);
+});
+
 })();
