@@ -516,7 +516,7 @@ function createWindow() {
   let lastFocusValidationTime = 0;
   mainWindow.on('focus', () => {
     const now = Date.now();
-    if (now - lastFocusValidationTime > 5 * 60 * 1000) {
+    if (now - lastFocusValidationTime > 1500) {
       lastFocusValidationTime = now;
       licensingService.validateOnline(false).then((res) => {
         if (res && res.status === 'revoked') {
@@ -629,6 +629,7 @@ ipcMain.handle('worker:probe', (_, filePath) => {
   return executeWorkerRequest('/api/probe', 'POST', { file_path: filePath });
 });
 ipcMain.handle('worker:transcribe', (_, opts) => {
+  if (licensingService.assertNotRevoked) licensingService.assertNotRevoked();
   if (!opts || !opts.video_path) {
     throw new Error('video_path is required for transcription.');
   }
@@ -649,11 +650,26 @@ ipcMain.handle('worker:downloadFFmpegStatus', () => executeWorkerRequest('/api/t
 ipcMain.handle('worker:checkFolderForModels', (_, folderPath) => executeWorkerRequest('/api/tools/check-folder-models', 'POST', { folder_path: folderPath }));
 ipcMain.handle('worker:easySetup', (_, opts) => executeWorkerRequest('/api/tools/easy-setup', 'POST', opts));
 ipcMain.handle('worker:easySetupStatus', () => executeWorkerRequest('/api/tools/easy-setup/status'));
-ipcMain.handle('worker:manualPacket', (_, opts) => executeWorkerRequest('/api/ai/manual-packet', 'POST', opts));
-ipcMain.handle('worker:validateAI', (_, opts) => executeWorkerRequest('/api/ai/validate', 'POST', opts));
-ipcMain.handle('worker:detectSilences', (_, opts) => executeWorkerRequest('/api/edit/detect-silences', 'POST', opts));
-ipcMain.handle('worker:buildEditPlan', (_, opts) => executeWorkerRequest('/api/edit/build-plan', 'POST', opts));
-ipcMain.handle('worker:generatePreview', (_, opts) => executeWorkerRequest('/api/edit/preview', 'POST', opts, LONG_JOB_TIMEOUT_MS));
+ipcMain.handle('worker:manualPacket', (_, opts) => {
+  if (licensingService.assertNotRevoked) licensingService.assertNotRevoked();
+  return executeWorkerRequest('/api/ai/manual-packet', 'POST', opts);
+});
+ipcMain.handle('worker:validateAI', (_, opts) => {
+  if (licensingService.assertNotRevoked) licensingService.assertNotRevoked();
+  return executeWorkerRequest('/api/ai/validate', 'POST', opts);
+});
+ipcMain.handle('worker:detectSilences', (_, opts) => {
+  if (licensingService.assertNotRevoked) licensingService.assertNotRevoked();
+  return executeWorkerRequest('/api/edit/detect-silences', 'POST', opts);
+});
+ipcMain.handle('worker:buildEditPlan', (_, opts) => {
+  if (licensingService.assertNotRevoked) licensingService.assertNotRevoked();
+  return executeWorkerRequest('/api/edit/build-plan', 'POST', opts);
+});
+ipcMain.handle('worker:generatePreview', (_, opts) => {
+  if (licensingService.assertNotRevoked) licensingService.assertNotRevoked();
+  return executeWorkerRequest('/api/edit/preview', 'POST', opts, LONG_JOB_TIMEOUT_MS);
+});
 ipcMain.handle('worker:generateAPI', (_, opts) => {
   if (licensingService.isRevoked && licensingService.isRevoked()) {
     throw new Error('ERR_LICENSE_REVOKED: Software access terminated. License is revoked.');
@@ -1117,18 +1133,25 @@ app.whenReady().then(async () => {
     });
   }, 1500);
 
-  if (mainWindow && mainWindow.webContents) {
-    mainWindow.webContents.once('did-finish-load', () => {
-      setTimeout(() => {
-        updateManager.checkForUpdates(false).catch(() => {});
-      }, 1000);
+  if (mainWindow) {
+    if (mainWindow.webContents) {
+      mainWindow.webContents.once('did-finish-load', () => {
+        setTimeout(() => {
+          updateManager.checkForUpdates(false).catch(() => {});
+        }, 1000);
+      });
+    }
+
+    // When the window regains focus while running, instantly check for updates
+    mainWindow.on('focus', () => {
+      updateManager.checkForUpdates(false).catch(() => {});
     });
   }
 
-  // Periodic background update check every 30 minutes
+  // Real-time continuous background update check every 20 seconds while app is running
   setInterval(() => {
     updateManager.checkForUpdates(false).catch(() => {});
-  }, 30 * 60 * 1000);
+  }, 20 * 1000);
 
   // Concurrently ensure worker is running in parallel
   workerReadyPromise = ensureWorkerRunning();

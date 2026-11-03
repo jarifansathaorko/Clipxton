@@ -230,7 +230,7 @@ assert(html.includes('id="toggle-apply-all-clips"'), 'index.html must include to
 
 assert(css.includes('--sub-font-size'), 'styles.css must use --sub-font-size for preview subtitle text');
 assert(css.includes('.deck-apply-all-row'), 'styles.css must style .deck-apply-all-row');
-assert(css.includes('.toast-container') && css.includes('top: 68px'), 'styles.css must position .toast-container at top to avoid covering action buttons');
+assert(css.includes('.toast-container') && css.includes('bottom: 48px'), 'styles.css must position .toast-container at bottom middle to avoid covering action buttons');
 
 assert(js.includes('resetTranscriptBoxToPrompt'), 'renderer.js must implement resetTranscriptBoxToPrompt');
 assert(js.includes("setProperty('--sub-font-size'"), 'renderer.js must set --sub-font-size on font size change');

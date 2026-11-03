@@ -361,7 +361,14 @@ class UpdateManager {
         if (redirectCount > 6) {
           return reject(new Error('Too many redirects while checking update server.'));
         }
-        const req = https.get(url, { headers: { 'User-Agent': 'Clipxton-Desktop-Client' }, timeout: 10000 }, (res) => {
+        const req = https.get(url, {
+          headers: {
+            'User-Agent': 'Clipxton-Desktop-Client',
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache'
+          },
+          timeout: 10000
+        }, (res) => {
           if ([301, 302, 307, 308].includes(res.statusCode)) {
             const loc = res.headers.location;
             if (!loc) return reject(new Error('Redirect without location header.'));
@@ -380,7 +387,7 @@ class UpdateManager {
           reject(new Error('Connection timed out while checking update server.'));
         });
       };
-      getWithRedirect('https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/latest.yml');
+      getWithRedirect(`https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/latest.yml?_cb=${Date.now()}`);
     });
   }
 
@@ -391,14 +398,21 @@ class UpdateManager {
    */
   async _checkOtaManifest() {
     return new Promise((resolve) => {
-      const OTA_MANIFEST_URL = 'https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/ota-manifest.json';
+      const OTA_MANIFEST_URL = `https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/ota-manifest.json?_cb=${Date.now()}`;
 
       const getWithRedirect = (url, redirectCount = 0) => {
         if (redirectCount > 6) {
           this.log('warn', 'OTA manifest: too many redirects, falling back.');
           return resolve(null);
         }
-        const req = https.get(url, { headers: { 'User-Agent': 'Clipxton-Desktop-Client' }, timeout: 10000 }, (res) => {
+        const req = https.get(url, {
+          headers: {
+            'User-Agent': 'Clipxton-Desktop-Client',
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache'
+          },
+          timeout: 10000
+        }, (res) => {
           if ([301, 302, 307, 308].includes(res.statusCode)) {
             const loc = res.headers.location;
             if (!loc) { resolve(null); return; }
@@ -732,11 +746,14 @@ class UpdateManager {
 
   async _checkUpdatesViaDirectManifest(isManual = false) {
     try {
+      this.state.currentVersion = this.getActiveVersion();
       this.state.status = 'checking';
       this.state.error = null;
       this.state.lastCheckTime = new Date().toISOString();
       this.log('info', `Checking for updates via public releases manifest (current: v${this.state.currentVersion})...`);
-      this._notifyRenderer();
+      if (isManual) {
+        this._notifyRenderer();
+      }
 
       const yamlText = await this._fetchLatestYml();
       const versionMatch = yamlText.match(/^version:\s*([^\r\n]+)/m);
@@ -774,14 +791,18 @@ class UpdateManager {
       } else {
         this.state.status = 'not-available';
         this.log('info', `Update not available. Current version v${this.state.currentVersion} is up to date.`);
-        this._notifyRenderer();
+        if (isManual) {
+          this._notifyRenderer();
+        }
         return { success: true, updateAvailable: false, version: this.state.currentVersion };
       }
     } catch (err) {
       const errorMsg = this._humanizeError(err.message || String(err));
       this.state.status = 'error';
       this.state.error = errorMsg;
-      this._notifyRenderer();
+      if (isManual) {
+        this._notifyRenderer();
+      }
       if (!isManual && !this._retryScheduled) {
         this._retryScheduled = true;
         setTimeout(() => {
@@ -796,95 +817,119 @@ class UpdateManager {
   async checkForUpdates(isManual = false) {
     this.isManualCheck = isManual;
 
-    if (!app.isPackaged) {
-      this.log('info', 'App is running in development mode. Simulating update check.');
-      this.state.status = 'checking';
-      this._notifyRenderer();
-      setTimeout(() => {
-        this.state.status = 'not-available';
-        this.state.lastCheckTime = new Date().toISOString();
-        this._notifyRenderer();
-      }, 600);
-      return { success: true, status: 'dev_mode', updateAvailable: false };
+    // Refresh active local version dynamically
+    this.state.currentVersion = this.getActiveVersion();
+
+    // Prevent concurrent checks
+    if (this._isChecking) {
+      return { success: true, status: this.state.status, version: this.state.currentVersion };
     }
 
-    // Try OTA manifest first
-    const otaManifest = await this._checkOtaManifest();
-    if (otaManifest) {
-      const isAvailable = this._isNewerVersion(otaManifest.version, this.state.currentVersion);
-      if (isAvailable) {
-        this.state.status = 'available';
-        this.state.error = null;
-        this.state.availableVersion = otaManifest.version;
-        this.state.releaseNotes = otaManifest.releaseNotes || null;
-        this.state.lastCheckTime = new Date().toISOString();
-
-        // Populate artifact info from fullExe for fallback compatibility
-        if (otaManifest.fullExe) {
-          const cleanVer = (otaManifest.version || 'latest').replace(/^v/, '');
-          const rawUrl = otaManifest.fullExe.url;
-          this.state.artifactFilename = path.basename(rawUrl || `Clipxton-${cleanVer}-Portable.exe`);
-          this.state.artifactUrl = this._resolveDownloadUrl(rawUrl, cleanVer, this.state.artifactFilename);
-          this.state.artifactSha512 = otaManifest.fullExe.sha512 || null;
-          this.state.artifactSize = otaManifest.fullExe.size || 0;
-        }
-
-        // Store OTA manifest for downloadUpdate() to use
-        this._pendingOtaManifest = otaManifest;
-
-        this.log('info', `OTA update available: v${otaManifest.version}`, { current: this.state.currentVersion });
-        this._notifyRenderer();
-        return { success: true, updateAvailable: true, version: otaManifest.version };
-      } else {
-        this.state.status = 'not-available';
-        this.state.error = null;
-        this.state.lastCheckTime = new Date().toISOString();
-        this.log('info', `OTA: current version v${this.state.currentVersion} is up to date.`);
-        this._notifyRenderer();
-        return { success: true, updateAvailable: false, version: this.state.currentVersion };
-      }
+    // Do not disrupt ongoing download or ready-to-restart state
+    if (this.state.status === 'downloading' || this.state.status === 'downloaded') {
+      return { success: true, status: this.state.status, updateAvailable: true, version: this.state.availableVersion };
     }
 
-    // OTA manifest absent or malformed — fall back to latest.yml path
-    this._pendingOtaManifest = null;
-
-    const hasUpdateConfig = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
-
-    if (this.isPortableBuild() || !hasUpdateConfig || !autoUpdater) {
-      return this._checkUpdatesViaDirectManifest(isManual);
-    }
-
+    this._isChecking = true;
     try {
-      this.state.error = null;
-      this.state.status = 'checking';
-      this._notifyRenderer();
-
-      const result = await autoUpdater.checkForUpdates();
-      const updateInfo = result && result.updateInfo;
-      const isAvailable = updateInfo && this._isNewerVersion(updateInfo.version, this.state.currentVersion);
-
-      if (isAvailable) {
-        this.state.status = 'available';
-        this.state.availableVersion = updateInfo.version;
-        this.state.releaseDate = updateInfo.releaseDate || null;
-        if (updateInfo.files && updateInfo.files[0]) {
-          this.state.artifactFilename = path.basename(updateInfo.files[0].url || updateInfo.path || '');
-          this.state.artifactSha512 = updateInfo.files[0].sha512 || updateInfo.sha512 || null;
-          this.state.artifactSize = updateInfo.files[0].size || 0;
-          this.state.artifactUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${updateInfo.version}/${this.state.artifactFilename}`;
-        }
-        this.log('info', `Update available: v${updateInfo.version}`);
-        this._notifyRenderer();
-        return { success: true, updateAvailable: true, version: updateInfo.version };
-      } else {
-        this.state.status = 'not-available';
-        this.state.lastCheckTime = new Date().toISOString();
-        this._notifyRenderer();
-        return { success: true, updateAvailable: false, version: this.state.currentVersion };
+      if (!app.isPackaged && !process.env.CLIPXTON_FORCE_UPDATE_CHECK) {
+        this.log('info', 'App is running in development mode. Simulating update check.');
+        this.state.status = 'checking';
+        if (isManual) this._notifyRenderer();
+        setTimeout(() => {
+          this.state.status = 'not-available';
+          this.state.lastCheckTime = new Date().toISOString();
+          if (isManual) this._notifyRenderer();
+        }, 600);
+        return { success: true, status: 'dev_mode', updateAvailable: false };
       }
-    } catch (err) {
-      this.log('warn', `autoUpdater check failed (${err.message}). Falling back to direct manifest check...`);
-      return this._checkUpdatesViaDirectManifest(isManual);
+
+      // Try OTA manifest first
+      const otaManifest = await this._checkOtaManifest();
+      if (otaManifest) {
+        const isAvailable = this._isNewerVersion(otaManifest.version, this.state.currentVersion);
+        if (isAvailable) {
+          this.state.status = 'available';
+          this.state.error = null;
+          this.state.availableVersion = otaManifest.version;
+          this.state.releaseNotes = otaManifest.releaseNotes || null;
+          this.state.lastCheckTime = new Date().toISOString();
+
+          // Populate artifact info from fullExe for fallback compatibility
+          if (otaManifest.fullExe) {
+            const cleanVer = (otaManifest.version || 'latest').replace(/^v/, '');
+            const rawUrl = otaManifest.fullExe.url;
+            this.state.artifactFilename = path.basename(rawUrl || `Clipxton-${cleanVer}-Portable.exe`);
+            this.state.artifactUrl = this._resolveDownloadUrl(rawUrl, cleanVer, this.state.artifactFilename);
+            this.state.artifactSha512 = otaManifest.fullExe.sha512 || null;
+            this.state.artifactSize = otaManifest.fullExe.size || 0;
+          }
+
+          // Store OTA manifest for downloadUpdate() to use
+          this._pendingOtaManifest = otaManifest;
+
+          this.log('info', `OTA update available: v${otaManifest.version}`, { current: this.state.currentVersion });
+          this._notifyRenderer();
+          return { success: true, updateAvailable: true, version: otaManifest.version };
+        } else {
+          this.state.status = 'not-available';
+          this.state.error = null;
+          this.state.lastCheckTime = new Date().toISOString();
+          this.log('info', `OTA: current version v${this.state.currentVersion} is up to date.`);
+          if (isManual) {
+            this._notifyRenderer();
+          }
+          return { success: true, updateAvailable: false, version: this.state.currentVersion };
+        }
+      }
+
+      // OTA manifest absent or malformed — fall back to latest.yml path
+      this._pendingOtaManifest = null;
+
+      const hasUpdateConfig = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+
+      if (this.isPortableBuild() || !hasUpdateConfig || !autoUpdater) {
+        return await this._checkUpdatesViaDirectManifest(isManual);
+      }
+
+      try {
+        this.state.error = null;
+        this.state.status = 'checking';
+        if (isManual) {
+          this._notifyRenderer();
+        }
+
+        const result = await autoUpdater.checkForUpdates();
+        const updateInfo = result && result.updateInfo;
+        const isAvailable = updateInfo && this._isNewerVersion(updateInfo.version, this.state.currentVersion);
+
+        if (isAvailable) {
+          this.state.status = 'available';
+          this.state.availableVersion = updateInfo.version;
+          this.state.releaseDate = updateInfo.releaseDate || null;
+          if (updateInfo.files && updateInfo.files[0]) {
+            this.state.artifactFilename = path.basename(updateInfo.files[0].url || updateInfo.path || '');
+            this.state.artifactSha512 = updateInfo.files[0].sha512 || updateInfo.sha512 || null;
+            this.state.artifactSize = updateInfo.files[0].size || 0;
+            this.state.artifactUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${updateInfo.version}/${this.state.artifactFilename}`;
+          }
+          this.log('info', `Update available: v${updateInfo.version}`);
+          this._notifyRenderer();
+          return { success: true, updateAvailable: true, version: updateInfo.version };
+        } else {
+          this.state.status = 'not-available';
+          this.state.lastCheckTime = new Date().toISOString();
+          if (isManual) {
+            this._notifyRenderer();
+          }
+          return { success: true, updateAvailable: false, version: this.state.currentVersion };
+        }
+      } catch (err) {
+        this.log('warn', `autoUpdater check failed (${err.message}). Falling back to direct manifest check...`);
+        return await this._checkUpdatesViaDirectManifest(isManual);
+      }
+    } finally {
+      this._isChecking = false;
     }
   }
 

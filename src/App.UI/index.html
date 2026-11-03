@@ -3267,6 +3267,35 @@
     </div>
   </div>
 
+  <!-- ==================== LICENSE REVOCATION LOCKOUT MODAL ==================== -->
+  <div class="revocation-modal-backdrop" id="modal-license-revoked" style="display: none;">
+    <div class="revocation-modal-card">
+      <div class="revocation-modal-icon-wrap">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+      </div>
+      <h2 class="revocation-modal-title">License Access Terminated</h2>
+      <p class="revocation-modal-subtitle">Your Clipxton commercial license key has been revoked by the administrator.</p>
+
+      <div class="revocation-reason-card">
+        <span class="revocation-reason-label">REASON FROM ADMINISTRATOR</span>
+        <p class="revocation-reason-text" id="revocation-modal-reason-text">Administrative Revocation</p>
+      </div>
+
+      <p class="revocation-modal-note">
+        All software processing and export privileges have been disabled on this device. To resume using Clipxton, please activate with a new valid commercial license key.
+      </p>
+
+      <div class="revocation-modal-actions">
+        <button type="button" class="btn btn-outline" id="btn-revocation-quit" style="padding: 9px 20px;">Exit App</button>
+        <button type="button" class="btn btn-primary" id="btn-revocation-activate-new" style="background: var(--accent-gradient); padding: 9px 24px;">Activate New Key</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Censor Word List Modal Dialog -->
   <div id="modal-censor-words" class="modal-backdrop-censor" style="display: none;">
     <div class="modal-censor-dialog">

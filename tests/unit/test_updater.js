@@ -823,3 +823,38 @@ test('22. Option 1 UI Patch Syntax Validation & Atomic Staging Contracts', () =>
   const invalidCode = 'const x = ; function test() { return }';
   assert.throws(() => new vm.Script(invalidCode), /SyntaxError/);
 });
+
+test('23. Real-Time In-App OTA Update Detection & Immediate Popup Contracts', () => {
+  const { updateManager } = require('../../src/App.UI/updater/updateManager');
+  const mainJsPath = path.join(__dirname, '../../src/App.UI/main.js');
+  const rendererJsPath = path.join(__dirname, '../../src/App.UI/renderer.js');
+  const updateManagerJsPath = path.join(__dirname, '../../src/App.UI/updater/updateManager.js');
+
+  const mainSrc = fs.readFileSync(mainJsPath, 'utf8');
+  const rendererSrc = fs.readFileSync(rendererJsPath, 'utf8');
+  const updateManagerSrc = fs.readFileSync(updateManagerJsPath, 'utf8');
+
+  // 1. Polling interval in main.js and renderer.js is set to 20 seconds (not 15-30 minutes)
+  assert.ok(mainSrc.includes('20 * 1000'), 'main.js background check interval is set to 20 seconds');
+  assert.ok(!mainSrc.includes('30 * 60 * 1000'), 'main.js no longer waits 30 minutes for update checks');
+  assert.ok(rendererSrc.includes('20 * 1000'), 'renderer.js background check interval is set to 20 seconds');
+  assert.ok(!rendererSrc.includes('15 * 60 * 1000'), 'renderer.js no longer waits 15 minutes for update checks');
+
+  // 2. Immediate check on window focus
+  assert.ok(mainSrc.includes("mainWindow.on('focus'"), 'main.js triggers instant update check on window focus');
+  assert.ok(rendererSrc.includes("window.addEventListener('focus'"), 'renderer.js triggers instant check on window focus');
+
+  // 3. Cache-busting parameter and no-cache headers in updateManager
+  assert.ok(updateManagerSrc.includes('?_cb='), 'updateManager uses cache-busting timestamp queries');
+  assert.ok(updateManagerSrc.includes("'Cache-Control': 'no-cache, no-store, must-revalidate'"), 'updateManager sets no-cache header');
+  assert.ok(updateManagerSrc.includes("'Pragma': 'no-cache'"), 'updateManager sets pragma no-cache header');
+
+  // 4. Reentrancy and download-in-progress guard
+  assert.ok(updateManagerSrc.includes('this._isChecking = true'), 'updateManager protects against overlapping checks');
+  assert.ok(updateManagerSrc.includes("this.state.status === 'downloading'"), 'updateManager guards active download state');
+
+  // 5. Post-transcription / post-export pending update modal trigger
+  assert.ok(rendererSrc.includes('checkPendingUpdateModal()'), 'renderer defines checkPendingUpdateModal helper');
+  const normalizedRendererSrc = rendererSrc.replace(/\r?\n/g, '\n');
+  assert.ok(normalizedRendererSrc.includes('checkPendingUpdateModal();\n    if (btnGlobalCancel)'), 'renderer triggers modal check upon transcription/export completion');
+});
