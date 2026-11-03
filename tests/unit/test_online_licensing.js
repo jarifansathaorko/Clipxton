@@ -792,4 +792,113 @@ test('16. Delete License Endpoint & Full License Key Visibility Contract', async
   assert.strictEqual(valRes.status, 404);
 });
 
+test('17. Reactivate License Endpoint - restores revoked license to active and logs audit', async () => {
+  const env = createTestEnv();
+  await callWorker(env, '/api/admin/setup', 'POST', {
+    setup_secret: 'test-setup-secret-12345',
+    username: 'superadmin',
+    password: 'password123'
+  });
+  const { data: loginData } = await callWorker(env, '/api/admin/login', 'POST', {
+    username: 'superadmin',
+    password: 'password123'
+  });
+
+  const createRes = await callWorker(env, '/api/admin/licenses', 'POST', {
+    customer_name: 'Reactivation Customer',
+    plan: 'suite',
+    duration_type: 'perpetual'
+  }, loginData.token);
+
+  const licId = createRes.data.license_id;
+  const rawKey = createRes.data.license_key;
+
+  // Revoke license
+  const revokeRes = await callWorker(env, `/api/admin/licenses/${licId}/revoke`, 'POST', {
+    reason: 'Temporary Suspension'
+  }, loginData.token);
+  assert.strictEqual(revokeRes.status, 200);
+
+  // Verify revoked in DB
+  const revokedLic = await env.DB.prepare('SELECT status, revocation_reason FROM licenses WHERE id = ?').bind(licId).first();
+  assert.strictEqual(revokedLic.status, 'revoked');
+  assert.strictEqual(revokedLic.revocation_reason, 'Temporary Suspension');
+
+  // Reactivate license
+  const reactivateRes = await callWorker(env, `/api/admin/licenses/${licId}/reactivate`, 'POST', {}, loginData.token);
+  assert.strictEqual(reactivateRes.status, 200);
+  assert.strictEqual(reactivateRes.data.success, true);
+  assert.strictEqual(reactivateRes.data.status, 'active');
+
+  // Verify active in DB and revocation cleared
+  const activeLic = await env.DB.prepare('SELECT status, revoked_at, revocation_reason FROM licenses WHERE id = ?').bind(licId).first();
+  assert.strictEqual(activeLic.status, 'active');
+  assert.strictEqual(activeLic.revoked_at, null);
+  assert.strictEqual(activeLic.revocation_reason, null);
+
+  // Verify audit log has REACTIVATE_LICENSE
+  const audit = await env.DB.prepare("SELECT action, target_id FROM audit_logs WHERE action = 'REACTIVATE_LICENSE'").first();
+  assert.ok(audit, 'Audit log recorded for REACTIVATE_LICENSE');
+  assert.strictEqual(audit.target_id, licId);
+});
+
+test('18. Regenerate Key Endpoint - replaces key with fresh 24-character full key, invalidating old key', async () => {
+  const env = createTestEnv();
+  await callWorker(env, '/api/admin/setup', 'POST', {
+    setup_secret: 'test-setup-secret-12345',
+    username: 'superadmin',
+    password: 'password123'
+  });
+  const { data: loginData } = await callWorker(env, '/api/admin/login', 'POST', {
+    username: 'superadmin',
+    password: 'password123'
+  });
+
+  const createRes = await callWorker(env, '/api/admin/licenses', 'POST', {
+    customer_name: 'Tamim Legacy User',
+    plan: 'suite',
+    duration_type: 'perpetual'
+  }, loginData.token);
+
+  const licId = createRes.data.license_id;
+  const oldRawKey = createRes.data.license_key;
+
+  // Simulate old legacy truncated key stored in DB (16 chars prefix like HEX-SUITE-TB8B-Q)
+  await env.DB.prepare("UPDATE licenses SET license_key_prefix = 'HEX-SUITE-TB8B-Q' WHERE id = ?").bind(licId).run();
+
+  // Call regenerate-key
+  const regenRes = await callWorker(env, `/api/admin/licenses/${licId}/regenerate-key`, 'POST', {}, loginData.token);
+  assert.strictEqual(regenRes.status, 200);
+  assert.strictEqual(regenRes.data.success, true);
+  assert.ok(regenRes.data.license_key, 'Returns new license key');
+  const newKey = regenRes.data.license_key;
+  assert.ok(newKey.length >= 22, 'New key is full 24-character format');
+  assert.notStrictEqual(newKey, oldRawKey, 'New key is different from old key');
+
+  // Verify DB now holds the new key in full in license_key_prefix
+  const dbLic = await env.DB.prepare('SELECT license_key_prefix, status FROM licenses WHERE id = ?').bind(licId).first();
+  assert.strictEqual(dbLic.license_key_prefix, newKey, 'D1 now stores new full 24-character key');
+  assert.strictEqual(dbLic.status, 'active');
+
+  // Attempting to activate with old key should fail (invalid key)
+  const oldActRes = await callWorker(env, '/api/v1/activate', 'POST', {
+    license_key: oldRawKey,
+    device_id: 'test_dev_01'
+  });
+  assert.strictEqual(oldActRes.status, 404, 'Old key is invalid');
+
+  // Activating with new key should succeed!
+  const newActRes = await callWorker(env, '/api/v1/activate', 'POST', {
+    license_key: newKey,
+    device_id: 'test_dev_01'
+  });
+  assert.strictEqual(newActRes.status, 200, 'New key activates successfully');
+  assert.strictEqual(newActRes.data.status, 'active');
+
+  // Verify audit log has REGENERATE_KEY
+  const audit = await env.DB.prepare("SELECT action, target_id FROM audit_logs WHERE action = 'REGENERATE_KEY'").first();
+  assert.ok(audit, 'Audit log recorded for REGENERATE_KEY');
+  assert.strictEqual(audit.target_id, licId);
+});
+
 })();

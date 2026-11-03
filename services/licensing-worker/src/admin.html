@@ -560,8 +560,8 @@
   <!-- Modal: License Created Success (Shows raw plaintext key once) -->
   <div class="modal-backdrop" id="modal-key-success">
     <div class="modal-content" style="text-align: center;">
-      <h3 style="color: #34d399; margin-bottom: 8px;">✓ License Generated Successfully</h3>
-      <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 16px;">
+      <h3 id="modal-key-title" style="color: #34d399; margin-bottom: 8px;">✓ License Generated Successfully</h3>
+      <p id="modal-key-subtitle" style="color: var(--text-muted); font-size: 12px; margin-bottom: 16px;">
         Provide this license key to the customer. For security, only the cryptographic hash is stored in the database.
       </p>
 
@@ -741,16 +741,21 @@
           
           const expDisplay = lic.expires_at ? new Date(lic.expires_at).toLocaleDateString() : 'Perpetual';
           const lastVal = lic.last_validated_at ? new Date(lic.last_validated_at).toLocaleString() : 'Never';
+          const isLegacyTruncated = Boolean(lic.license_key_prefix && lic.license_key_prefix.length < 20);
 
           return `
             <tr data-license-id="${lic.id}" data-license-key="${escapeHtml(lic.license_key_prefix)}" data-customer="${escapeHtml(lic.customer_name)}" data-status="${lic.status}">
               <td class="col-key">
                 <div class="key-badge-wrap">
-                  <span class="key-badge" data-license-id="${lic.id}" data-license-key="${escapeHtml(lic.license_key_prefix)}" data-customer="${escapeHtml(lic.customer_name)}" data-status="${lic.status}" onclick="copyKey('${escapeHtml(lic.license_key_prefix)}', this)" title="Right-click to delete • Click to copy">${escapeHtml(lic.license_key_prefix)}</span>
-                  <button type="button" class="btn-copy-chip" onclick="copyKey('${escapeHtml(lic.license_key_prefix)}', this)" title="Copy Full Key">
+                  <span class="key-badge" data-license-id="${lic.id}" data-license-key="${escapeHtml(lic.license_key_prefix)}" data-customer="${escapeHtml(lic.customer_name)}" data-status="${lic.status}" onclick="copyKey('${escapeHtml(lic.license_key_prefix)}', this)" title="Right-click for options • Click to copy">${escapeHtml(lic.license_key_prefix)}</span>
+                  <button type="button" class="btn-copy-chip" onclick="copyKey('${escapeHtml(lic.license_key_prefix)}', this)" title="Copy Key">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                   </button>
                 </div>
+                ${isLegacyTruncated ? `
+                  <div style="margin-top: 4px;">
+                    <span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); font-size: 10px; cursor: help;" title="This key was generated before v2.0.9 and only 16 characters were saved in database. Click 'Regen Key' to produce a working 24-character key.">⚠️ Legacy Truncated (16-char)</span>
+                  </div>` : ''}
               </td>
               <td>
                 <strong>${escapeHtml(lic.customer_name)}</strong>
@@ -763,16 +768,17 @@
               <td>${expDisplay}</td>
               <td style="font-size: 11px; color: var(--text-dim);">${lastVal}</td>
               <td>
-                <div style="display: flex; gap: 6px;">
+                <div style="display: flex; gap: 5px; flex-wrap: wrap;">
                   <button class="btn btn-outline btn-xs" onclick="handleExtendLicense('${lic.id}')">Extend</button>
                   <button class="btn btn-outline btn-xs" onclick="handleResetDevices('${lic.id}')" title="Reset active device slots">Reset Dev</button>
-                  ${lic.status === 'active' ? `<button class="btn btn-danger btn-xs" onclick="handleRevokeLicense('${lic.id}')">Revoke</button>` : ''}
+                  ${lic.status === 'revoked' ? `<button class="btn btn-success btn-xs" onclick="handleReactivateLicense('${lic.id}')" title="Reactivate this revoked license">Reactivate</button>` : ''}
+                  ${lic.status === 'active' ? `<button class="btn btn-danger btn-xs" onclick="handleRevokeLicense('${lic.id}')" title="Revoke this license">Revoke</button>` : ''}
+                  <button class="btn btn-outline btn-xs" style="border-color: rgba(56, 189, 248, 0.5); color: #38bdf8;" onclick="handleRegenerateKey('${lic.id}', '${escapeHtml(lic.customer_name)}')" title="Regenerate full 24-character key for customer">Regen Key</button>
                   <button class="btn btn-danger btn-xs" onclick="handleDeleteLicense('${lic.id}', '${escapeHtml(lic.license_key_prefix)}', '${escapeHtml(lic.customer_name)}')" title="Delete license permanently">Delete</button>
                 </div>
               </td>
             </tr>
-          `;
-        }).join('');
+          `;}).join('');
       } catch (err) {
         showToast('Error loading licenses: ' + err.message);
       }
@@ -817,6 +823,8 @@
         loadDashboard();
 
         // Show generated key
+        document.getElementById('modal-key-title').textContent = '✓ License Generated Successfully';
+        document.getElementById('modal-key-subtitle').textContent = 'Provide this license key to the customer. For security, only the cryptographic hash is stored in the database.';
         document.getElementById('display-created-key').textContent = res.license_key;
         document.getElementById('modal-key-success').classList.add('open');
       } catch (err) {
@@ -873,6 +881,41 @@
         loadDashboard();
       } catch (err) {
         alert('Failed to revoke license: ' + err.message);
+      }
+    };
+
+    // Reactivate License
+    window.handleReactivateLicense = async function(id) {
+      if (!confirm('Reactivate this license and restore customer access?')) return;
+      try {
+        await apiRequest('/api/admin/licenses/' + id + '/reactivate', 'POST');
+        showToast('License reactivated successfully! 🎉');
+        loadDashboard();
+      } catch (err) {
+        alert('Failed to reactivate license: ' + err.message);
+      }
+    };
+
+    // Regenerate Key
+    window.handleRegenerateKey = async function(id, customer) {
+      const msg = 'Regenerate a new full 24-character license key for "' + customer + '"?\n\n' +
+                  '• Any previously saved key will be replaced.\n' +
+                  '• All active device slots will be reset so the client can activate the new key.\n' +
+                  '• The new key will be displayed and copied to your clipboard immediately.';
+      if (!confirm(msg)) return;
+      try {
+        const res = await apiRequest('/api/admin/licenses/' + id + '/regenerate-key', 'POST');
+        document.getElementById('modal-key-title').textContent = '✓ New License Key for ' + (res.customer_name || customer);
+        document.getElementById('modal-key-subtitle').textContent = 'Old key has been replaced. Provide this new 24-character key to the customer.';
+        document.getElementById('display-created-key').textContent = res.license_key;
+        document.getElementById('modal-key-success').classList.add('open');
+
+        // Automatically copy to clipboard
+        navigator.clipboard.writeText(res.license_key).catch(() => {});
+        showToast('New license key generated & copied to clipboard! 📋');
+        loadDashboard();
+      } catch (err) {
+        alert('Failed to regenerate key: ' + err.message);
       }
     };
 
@@ -957,6 +1000,9 @@
       const revokeEl = document.getElementById('ctx-btn-revoke');
       if (revokeEl) revokeEl.style.display = (status === 'active') ? 'flex' : 'none';
 
+      const reactivateEl = document.getElementById('ctx-btn-reactivate');
+      if (reactivateEl) reactivateEl.style.display = (status === 'revoked') ? 'flex' : 'none';
+
       ctxMenu.style.display = 'block';
       let x = e.clientX;
       let y = e.clientY;
@@ -996,6 +1042,16 @@
       if (activeCtxItem) handleRevokeLicense(activeCtxItem.id);
     });
 
+    document.getElementById('ctx-btn-reactivate').addEventListener('click', () => {
+      if (ctxMenu) ctxMenu.style.display = 'none';
+      if (activeCtxItem) handleReactivateLicense(activeCtxItem.id);
+    });
+
+    document.getElementById('ctx-btn-regenerate').addEventListener('click', () => {
+      if (ctxMenu) ctxMenu.style.display = 'none';
+      if (activeCtxItem) handleRegenerateKey(activeCtxItem.id, activeCtxItem.customer);
+    });
+
     document.getElementById('ctx-btn-delete').addEventListener('click', () => {
       if (ctxMenu) ctxMenu.style.display = 'none';
       if (activeCtxItem) handleDeleteLicense(activeCtxItem.id, activeCtxItem.key, activeCtxItem.customer);
@@ -1020,9 +1076,17 @@
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
       <span>Reset Device Slots</span>
     </div>
+    <div class="context-menu-item" id="ctx-btn-reactivate" style="display: none; color: #34d399;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+      <span>Reactivate License</span>
+    </div>
     <div class="context-menu-item" id="ctx-btn-revoke">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
       <span>Revoke License</span>
+    </div>
+    <div class="context-menu-item" id="ctx-btn-regenerate" style="color: #38bdf8;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+      <span>Regenerate Full Key</span>
     </div>
     <div class="context-menu-separator"></div>
     <div class="context-menu-item danger" id="ctx-btn-delete">
