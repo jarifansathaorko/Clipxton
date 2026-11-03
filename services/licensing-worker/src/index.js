@@ -538,6 +538,73 @@ export default {
           return jsonResponse({ success: true, message: 'License revoked successfully.' });
         }
 
+        // POST /api/admin/licenses/:id/reactivate (Reactivate Revoked License)
+        const reactivateMatch = pathname.match(/^\/api\/admin\/licenses\/([^/]+)\/reactivate$/);
+        if (reactivateMatch && request.method === 'POST') {
+          const licId = reactivateMatch[1];
+          const lic = await env.DB.prepare('SELECT id, status, expires_at, customer_name FROM licenses WHERE id = ?').bind(licId).first();
+          if (!lic) return jsonResponse({ error: 'License not found.' }, 404);
+
+          const now = new Date().toISOString();
+          const isExpired = lic.expires_at && new Date(lic.expires_at) < new Date();
+          const targetStatus = isExpired ? 'expired' : 'active';
+
+          await env.DB.prepare(`
+            UPDATE licenses
+            SET status = ?, revoked_at = NULL, revocation_reason = NULL, updated_at = ?
+            WHERE id = ?
+          `).bind(targetStatus, now, licId).run();
+
+          await recordAuditLog(env, adminSession.username, 'REACTIVATE_LICENSE', 'license', licId, {
+            customer_name: lic.customer_name,
+            restored_status: targetStatus
+          }, clientIp);
+
+          return jsonResponse({ success: true, message: `License reactivated (status: ${targetStatus}).`, status: targetStatus });
+        }
+
+        // POST /api/admin/licenses/:id/regenerate-key (Generate fresh full 24-character key for license)
+        const regenKeyMatch = pathname.match(/^\/api\/admin\/licenses\/([^/]+)\/regenerate-key$/);
+        if (regenKeyMatch && request.method === 'POST') {
+          const licId = regenKeyMatch[1];
+          const lic = await env.DB.prepare('SELECT id, plan, customer_name, expires_at FROM licenses WHERE id = ?').bind(licId).first();
+          if (!lic) return jsonResponse({ error: 'License not found.' }, 404);
+
+          const rawKey = generateLicenseKey(lic.plan);
+          const keyHash = await hashSha256(rawKey);
+          const now = new Date().toISOString();
+          const isExpired = lic.expires_at && new Date(lic.expires_at) < new Date();
+          const targetStatus = isExpired ? 'expired' : 'active';
+
+          // Update license with brand new key, store full key in prefix column, clear revocations
+          await env.DB.prepare(`
+            UPDATE licenses
+            SET license_key_hash = ?, license_key_prefix = ?, status = ?, revoked_at = NULL, revocation_reason = NULL, updated_at = ?
+            WHERE id = ?
+          `).bind(keyHash, rawKey, targetStatus, now, licId).run();
+
+          // Reset existing device activations so client can activate with new key cleanly
+          await env.DB.prepare(`
+            UPDATE activations SET status = 'deactivated', updated_at = ?
+            WHERE license_id = ? AND status = 'active'
+          `).bind(now, licId).run();
+
+          await recordAuditLog(env, adminSession.username, 'REGENERATE_KEY', 'license', licId, {
+            customer_name: lic.customer_name,
+            new_key: rawKey,
+            plan: lic.plan
+          }, clientIp);
+
+          return jsonResponse({
+            success: true,
+            message: 'New full license key generated successfully.',
+            license_key: rawKey,
+            customer_name: lic.customer_name,
+            plan: lic.plan,
+            status: targetStatus
+          });
+        }
+
         // POST /api/admin/licenses/:id/reset-devices (Deactivate All Devices)
         const resetMatch = pathname.match(/^\/api\/admin\/licenses\/([^/]+)\/reset-devices$/);
         if (resetMatch && request.method === 'POST') {
