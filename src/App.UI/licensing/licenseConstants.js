@@ -23,7 +23,8 @@ const LICENSE_STATUS = Object.freeze({
   GRACE_PERIOD: 'grace_period',
   GRACE_EXPIRED: 'grace_expired',
   REVOKED: 'revoked',
-  DEACTIVATED: 'deactivated'
+  DEACTIVATED: 'deactivated',
+  REGENERATED: 'regenerated'
 });
 
 const LICENSE_PLANS = Object.freeze({

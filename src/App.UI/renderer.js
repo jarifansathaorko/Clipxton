@@ -476,8 +476,9 @@ window.updateGeneratorNavVisibility = updateGeneratorNavVisibility;
 
 // ==================== VIEW NAVIGATION ====================
 function switchView(viewId) {
-  if ((state.isLicenseRevoked || (state.license && state.license.status === 'revoked')) && viewId !== 'view-settings') {
-    showLicenseRevokedModal(state.license?.revocationReason || state.license?.detail);
+  if ((state.isLicenseRevoked || (state.license && (state.license.status === 'revoked' || state.license.status === 'regenerated'))) && viewId !== 'view-settings') {
+    const isRegen = (state.license?.status === 'regenerated');
+    showLicenseRevokedModal(state.license?.revocationReason || state.license?.detail, isRegen);
     return;
   }
   state.currentView = viewId;
@@ -2055,6 +2056,18 @@ function setupEventListeners() {
       e.preventDefault();
       const modal = document.getElementById('modal-license-revoked');
       if (modal) modal.style.display = 'none';
+
+      // Check if startup license screen is open
+      const startupOverlay = document.getElementById('startup-license-overlay');
+      if (startupOverlay && startupOverlay.style.display !== 'none') {
+        const startupKeyInput = document.getElementById('startup-license-key-input');
+        if (startupKeyInput) {
+          startupKeyInput.value = '';
+          startupKeyInput.focus();
+        }
+        return;
+      }
+
       switchView('view-settings');
       const tabLicense = document.querySelector('[data-tab="tab-license"]');
       if (tabLicense) tabLicense.click();
@@ -2066,10 +2079,11 @@ function setupEventListeners() {
     });
   }
 
-  // Real-time IPC listener for revocation pushed from main process
+  // Real-time IPC listener for revocation/regeneration pushed from main process
   if (window.api && window.api.onLicenseRevoked) {
     window.api.onLicenseRevoked((data) => {
-      showLicenseRevokedModal(data && data.reason);
+      const isRegen = data && (data.status === 'regenerated' || (data.reason && data.reason.includes('regenerated')));
+      showLicenseRevokedModal(data && data.reason, isRegen);
       loadAndRenderLicense().catch(() => {});
     });
   }
@@ -2079,8 +2093,9 @@ function setupEventListeners() {
     if (navigator.onLine && window.api && window.api.validateOnlineLicense) {
       try {
         const res = await window.api.validateOnlineLicense(false);
-        if (res && res.status === 'revoked') {
-          showLicenseRevokedModal(res.reason || res.license?.revocationReason);
+        if (res && (res.status === 'revoked' || res.status === 'regenerated')) {
+          const isRegen = (res.status === 'regenerated');
+          showLicenseRevokedModal(res.reason || res.license?.revocationReason, isRegen);
           await loadAndRenderLicense();
         }
       } catch (_) {}
@@ -7585,21 +7600,54 @@ async function handleStartupActivate(e) {
 }
 
 // ==================== ONLINE COMMERCIAL LICENSING CONTROLLER ====================
-function showLicenseRevokedModal(reason) {
+function showLicenseRevokedModal(reason, isRegenerated = false) {
   state.isLicenseRevoked = true;
   if (!state.license) state.license = {};
-  state.license.status = 'revoked';
+  state.license.status = isRegenerated ? 'regenerated' : 'revoked';
   state.license.revocationReason = reason;
 
   const modal = document.getElementById('modal-license-revoked');
+  const title = document.getElementById('revocation-modal-title');
+  const subtitle = document.getElementById('revocation-modal-subtitle');
+  const reasonLabel = document.getElementById('revocation-modal-reason-label');
   const reasonText = document.getElementById('revocation-modal-reason-text');
-  if (reasonText) {
-    reasonText.textContent = reason || 'Administrative Revocation';
+  const note = document.getElementById('revocation-modal-note');
+  const iconWrap = document.getElementById('revocation-modal-icon-wrap');
+  const btnActivate = document.getElementById('btn-revocation-activate-new');
+
+  if (isRegenerated) {
+    if (title) title.textContent = 'License Key Regenerated';
+    if (subtitle) subtitle.textContent = 'Your commercial license key was replaced with a new key by the administrator.';
+    if (reasonLabel) reasonLabel.textContent = 'SECURITY NOTICE';
+    if (reasonText) reasonText.textContent = reason || 'License key was regenerated in the admin portal';
+    if (note) note.textContent = 'A new commercial license key has been issued for this license. Please enter your new license key to continue using Clipxton.';
+    if (btnActivate) btnActivate.textContent = 'Enter New License Key';
+    if (iconWrap) {
+      iconWrap.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>`;
+    }
+  } else {
+    if (title) title.textContent = 'License Access Terminated';
+    if (subtitle) subtitle.textContent = 'Your Clipxton commercial license key has been revoked by the administrator.';
+    if (reasonLabel) reasonLabel.textContent = 'REASON FROM ADMINISTRATOR';
+    if (reasonText) reasonText.textContent = reason || 'Administrative Revocation';
+    if (note) note.textContent = 'All software processing and export privileges have been disabled on this device. To resume using Clipxton, please activate with a new valid commercial license key.';
+    if (btnActivate) btnActivate.textContent = 'Activate New Key';
+    if (iconWrap) {
+      iconWrap.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        <line x1="12" y1="8" x2="12" y2="12"></line>
+        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+      </svg>`;
+    }
   }
+
   if (modal) {
     modal.style.display = 'flex';
   }
-  showToast(`License Access Terminated: ${reason || 'Administrative Revocation'}`, 'error', 6000);
+  showToast(isRegenerated ? 'License key regenerated. Please enter your new key.' : `License Access Terminated: ${reason || 'Administrative Revocation'}`, isRegenerated ? 'info' : 'error', 6000);
 }
 async function loadAndRenderLicense() {
   try {
@@ -7707,7 +7755,10 @@ async function loadAndRenderLicense() {
       let startupMsg = null;
       if (license.status === 'revoked') {
         startupMsg = 'Your license key was revoked by the software administrator. Please activate with a valid license.';
-        showLicenseRevokedModal(license.revocationReason || license.detail);
+        showLicenseRevokedModal(license.revocationReason || license.detail, false);
+      } else if (license.status === 'regenerated') {
+        startupMsg = 'Your license key was regenerated by the software administrator. Please enter your new license key.';
+        showLicenseRevokedModal(license.revocationReason || license.detail, true);
       } else if (license.status === 'expired') {
         startupMsg = 'Your commercial license has expired. Please enter a renewed key to continue.';
       }
@@ -7772,8 +7823,9 @@ async function handleValidateOnline() {
   showToast('Checking online license status...', 'info', 2000);
   try {
     const res = await window.api.validateOnlineLicense(true);
-    if (res && res.status === 'revoked') {
-      showLicenseRevokedModal(res.reason || res.license?.revocationReason);
+    if (res && (res.status === 'revoked' || res.status === 'regenerated')) {
+      const isRegen = (res.status === 'regenerated');
+      showLicenseRevokedModal(res.reason || res.license?.revocationReason, isRegen);
       await loadAndRenderLicense();
       return;
     }

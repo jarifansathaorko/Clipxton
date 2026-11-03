@@ -95,5 +95,12 @@ CREATE INDEX IF NOT EXISTS idx_activations_device ON activations(device_id);
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_expiry ON admin_sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(timestamp);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_license ON ai_usage(license_id);
+-- 7. Regenerated License Keys History
+CREATE TABLE IF NOT EXISTS regenerated_keys (
+    old_key_hash TEXT PRIMARY KEY,
+    license_id TEXT NOT NULL REFERENCES licenses(id) ON DELETE CASCADE,
+    regenerated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_regenerated_keys_license ON regenerated_keys(license_id);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_device_time ON ai_usage(device_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage(created_at);

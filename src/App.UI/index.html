@@ -3270,22 +3270,22 @@
   <!-- ==================== LICENSE REVOCATION LOCKOUT MODAL ==================== -->
   <div class="revocation-modal-backdrop" id="modal-license-revoked" style="display: none;">
     <div class="revocation-modal-card">
-      <div class="revocation-modal-icon-wrap">
+      <div class="revocation-modal-icon-wrap" id="revocation-modal-icon-wrap">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
           <line x1="12" y1="8" x2="12" y2="12"></line>
           <line x1="12" y1="16" x2="12.01" y2="16"></line>
         </svg>
       </div>
-      <h2 class="revocation-modal-title">License Access Terminated</h2>
-      <p class="revocation-modal-subtitle">Your Clipxton commercial license key has been revoked by the administrator.</p>
+      <h2 class="revocation-modal-title" id="revocation-modal-title">License Access Terminated</h2>
+      <p class="revocation-modal-subtitle" id="revocation-modal-subtitle">Your Clipxton commercial license key has been revoked by the administrator.</p>
 
       <div class="revocation-reason-card">
-        <span class="revocation-reason-label">REASON FROM ADMINISTRATOR</span>
+        <span class="revocation-reason-label" id="revocation-modal-reason-label">REASON FROM ADMINISTRATOR</span>
         <p class="revocation-reason-text" id="revocation-modal-reason-text">Administrative Revocation</p>
       </div>
 
-      <p class="revocation-modal-note">
+      <p class="revocation-modal-note" id="revocation-modal-note">
         All software processing and export privileges have been disabled on this device. To resume using Clipxton, please activate with a new valid commercial license key.
       </p>
 
