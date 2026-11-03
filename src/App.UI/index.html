@@ -1377,7 +1377,17 @@
                     </div>
                   </div>
 
-                  <div class="media-specs-chip" id="video-specs-label">1920x1080 | 30fps | H.264</div>
+                  <div class="stage-top-right-controls">
+                    <button type="button" class="stage-regenerate-btn" id="btn-stage-regenerate" title="Regenerate clips from this video with fresh settings">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="23 4 23 10 17 10"></polyline>
+                        <polyline points="1 20 1 14 7 14"></polyline>
+                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                      </svg>
+                      <span>Regenerate</span>
+                    </button>
+                    <div class="media-specs-chip" id="video-specs-label">1920x1080 | 30fps | H.264</div>
+                  </div>
                 </div>
 
                 <!-- Video Viewport with Overlays -->
@@ -1834,9 +1844,9 @@
                       <div class="adv-form-group">
                         <div class="adv-label-with-val">
                           <label class="adv-field-label" for="adv-title-size-slider">Font Size</label>
-                          <span class="adv-val-badge" id="adv-title-size-val">22px</span>
+                          <span class="adv-val-badge" id="adv-title-size-val">24px</span>
                         </div>
-                        <input type="range" id="adv-title-size-slider" min="8" max="64" value="22" class="adv-range-slider" />
+                        <input type="range" id="adv-title-size-slider" min="8" max="72" value="24" class="adv-range-slider" />
                       </div>
                     </div>
 

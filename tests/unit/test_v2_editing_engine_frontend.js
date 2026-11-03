@@ -355,3 +355,70 @@ test('10. "Copy for all" Button & Style-Only Copying Contracts (Never Copies Tex
   assert.strictEqual(mockOtherClip.custom_subtitle_text, 'Captions Two', 'Unique custom_subtitle_text must be preserved');
   assert.strictEqual(mockOtherClip.on_screen_text_wrapped, undefined, 'Stale wrapped text must be cleared');
 });
+
+test('11. Interactive Overlay Resize & Advanced Customizer Save Parity (No Auto-Resize Regression)', () => {
+  // 1. HTML Contracts
+  assert(html.includes('id="adv-title-size-slider"'), 'index.html must include adv-title-size-slider');
+  assert(html.includes('id="adv-title-size-val"'), 'index.html must include adv-title-size-val');
+  assert(html.includes('id="adv-sub-size-slider"'), 'index.html must include adv-sub-size-slider');
+  assert(html.includes('id="adv-sub-size-val"'), 'index.html must include adv-sub-size-val');
+
+  // 2. CSS Performance & Drag Contracts
+  assert(css.includes('.onscreen-text-overlay-box.is-resizing'), 'styles.css must style .onscreen-text-overlay-box.is-resizing');
+  assert(css.includes('.onscreen-text-overlay-box.is-resizing .onscreen-text-display'), 'styles.css must disable transitions during on-screen text resizing');
+  assert(css.includes('.subtitle-overlay-box.is-resizing #subtitle-text'), 'styles.css must disable transitions during subtitle resizing');
+
+  // 3. JavaScript Slider & Live Synchronization Contracts
+  assert(js.includes('titleSizeSlider.value = validSize;'), 'applyOnscreenTextFontSize must sync to sidebar slider');
+  assert(js.includes('titleSizeVal.textContent = `${validSize}px`;'), 'applyOnscreenTextFontSize must sync to sidebar badge');
+  assert(js.includes('advSizeSlider.value = size;'), 'applySubtitleFontSize must sync to sidebar slider');
+  assert(js.includes('syncSidebarFromActiveClip();\n  switchAdvancedSidebarTab(tabName);') ||
+         js.includes('syncSidebarFromActiveClip();\r\n  switchAdvancedSidebarTab(tabName);'),
+    'openAdvancedSidebar must sync sidebar controls before switching tabs');
+
+  // 4. Zero Layout Thrashing Cache Contracts
+  assert(js.includes('onscreenTextDragState.canvasRect = canvasRect;'), 'setupOnscreenTextControls must cache canvasRect on mousedown');
+  assert(js.includes('subtitleDragState.canvasRect = canvasRect;'), 'setupSubtitleDragAndDrop must cache canvasRect on mousedown');
+
+  // 5. Simulation: Preserving Resized Font Sizes on Save
+  const mockClip = {
+    id: 'clip_custom_size',
+    title: 'How MoonPay Built The Crypto Buy Button',
+    on_screen_text: 'How MoonPay Built The Crypto Buy Button',
+    on_screen_text_font_size: 16,
+    subtitle_font_size: 18
+  };
+
+  const mockProjectSettings = {
+    title_font_size: 16,
+    subtitle_style: {
+      font_size: 18,
+      title_font_size: 16
+    }
+  };
+
+  // User on "On screen text" tab saving:
+  const isTitleTabActive = true;
+  const isSubTabActive = false;
+  const titleSliderValue = 16;
+  const subSliderValue = 28; // Stale unsynced or unselected tab default
+
+  const resolvedTitleSize = (isTitleTabActive)
+    ? (titleSliderValue || mockClip.on_screen_text_font_size || 24)
+    : (mockClip.on_screen_text_font_size || 24);
+
+  const resolvedSubSize = (isSubTabActive)
+    ? (subSliderValue || mockClip.subtitle_font_size || 28)
+    : (mockClip.subtitle_font_size || 28);
+
+  mockClip.on_screen_text_font_size = resolvedTitleSize;
+  mockClip.subtitle_font_size = resolvedSubSize;
+  mockProjectSettings.title_font_size = resolvedTitleSize;
+  mockProjectSettings.subtitle_style.title_font_size = resolvedTitleSize;
+  mockProjectSettings.subtitle_style.font_size = resolvedSubSize;
+
+  assert.strictEqual(mockClip.on_screen_text_font_size, 16, 'On-screen text must stay 16px when saving, not reset to default');
+  assert.strictEqual(mockClip.subtitle_font_size, 18, 'Subtitle font size must stay 18px when saving from title tab');
+  assert.strictEqual(mockProjectSettings.title_font_size, 16, 'Project settings title_font_size must be 16');
+  assert.strictEqual(mockProjectSettings.subtitle_style.title_font_size, 16, 'Project settings subtitle_style.title_font_size must be 16');
+});

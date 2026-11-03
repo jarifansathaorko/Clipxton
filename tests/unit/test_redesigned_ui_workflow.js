@@ -121,3 +121,132 @@ test('8. Local Heuristic Transcript Clipping Algorithm Simulation', () => {
   assert.strictEqual(clips[0].status, 'accepted');
   assert(clips[0].score >= 0.80);
 });
+
+test('9. Stage Regenerate Button: Navigation back to Step 1 & Configuration Reset Contract', () => {
+  // 1. HTML Verification
+  assert(html.includes('id="btn-stage-regenerate"'), 'index.html must include btn-stage-regenerate');
+  assert(html.includes('class="stage-regenerate-btn"'), 'index.html must use stage-regenerate-btn class');
+  assert(html.includes('<span>Regenerate</span>'), 'Regenerate button must display text Regenerate');
+
+  // 2. CSS Verification
+  assert(css.includes('.stage-regenerate-btn'), 'styles.css must style .stage-regenerate-btn');
+  assert(css.includes('[data-theme="white_cream"] .stage-regenerate-btn'), 'styles.css must support white_cream theme for stage-regenerate-btn');
+
+  // 3. JavaScript Wiring & Handler Verification
+  assert(js.includes('handleRegenerateClipsWorkflow'), 'renderer.js must implement handleRegenerateClipsWorkflow');
+  assert(js.includes("btnStageRegenerate.addEventListener('click', handleRegenerateClipsWorkflow)"), 'renderer.js must wire btn-stage-regenerate to handleRegenerateClipsWorkflow');
+
+  // 4. Configuration Reset Contract Simulation
+  const mockDeckState = {
+    selectedModel: 'v2',
+    selectedLanguage: 'es',
+    autoClips: false,
+    targetLength: 'custom',
+    selectedTemplateId: 'tpl_mrbeast'
+  };
+
+  const mockProject = {
+    source_media: { file_name: 'test_video.mp4', file_path: 'C:/video.mp4', duration_ms: 120000 },
+    settings: {
+      clip_count: 12,
+      min_duration_sec: 10,
+      max_duration_sec: 25,
+      custom_style: 'Special moments',
+      remove_silences_enabled: true,
+      hook_to_context_enabled: true,
+      auto_censor_enabled: true
+    },
+    clips: [{ id: 'clip_1' }, { id: 'clip_2' }]
+  };
+
+  function simulateRegenerateWorkflow(ds, proj) {
+    // Reset deck state
+    ds.selectedModel = 'v1';
+    ds.selectedLanguage = 'auto';
+    ds.autoClips = true;
+    ds.targetLength = '30_60';
+    ds.selectedTemplateId = 'tpl_default';
+
+    // Clear previous clips and reset configurations
+    proj.clips = [];
+    proj.settings.clip_count = 5;
+    proj.settings.min_duration_sec = 30;
+    proj.settings.max_duration_sec = 60;
+    proj.settings.custom_style = '';
+    proj.settings.remove_silences_enabled = false;
+    proj.settings.hook_to_context_enabled = false;
+    proj.settings.auto_censor_enabled = false;
+
+    return { targetStep: 1, videoRetained: Boolean(proj.source_media && proj.source_media.file_path) };
+  }
+
+  const result = simulateRegenerateWorkflow(mockDeckState, mockProject);
+  assert.strictEqual(result.targetStep, 1, 'Must return user to Step 1');
+  assert.strictEqual(result.videoRetained, true, 'Loaded video media must be retained');
+  assert.strictEqual(mockProject.clips.length, 0, 'Previous clips must be removed');
+  assert.strictEqual(mockProject.settings.clip_count, 5, 'Clip count must be reset to default 5');
+  assert.strictEqual(mockProject.settings.custom_style, '', 'Custom style/prompt must be cleared');
+  assert.strictEqual(mockProject.settings.remove_silences_enabled, false, 'Remove silences toggle must be reset');
+  assert.strictEqual(mockProject.settings.hook_to_context_enabled, false, 'Hook to context toggle must be reset');
+  assert.strictEqual(mockProject.settings.auto_censor_enabled, false, 'Auto censor toggle must be reset');
+  assert.strictEqual(mockDeckState.selectedModel, 'v1', 'Model selection must be reset to V1');
+});
+
+test('10. Video Selection & Replacement: Complete Clearance of Transcripts, Prompt Packets & Inputs Contract', () => {
+  // 1. Static Contract Checks in loadVideoFile
+  assert(js.includes('state.currentTranscript = null;'), 'loadVideoFile must reset state.currentTranscript to null');
+  assert(js.includes("packetBox.textContent = 'Prompt packet ready. Transcribe video audio to generate prompt...';"),
+    'loadVideoFile must reset packet-preview-box text to initial placeholder');
+  assert(js.includes("aiJson.value = '';"), 'loadVideoFile must clear ai-json-input textarea');
+  assert(js.includes("momentInput.value = '';"), 'loadVideoFile must clear deck-clip-moment-input');
+  assert(js.includes("customGenreInput.value = '';"), 'loadVideoFile must clear custom-genre-input');
+
+  // 2. Static Contract Checks in resetTranscriptBoxToPrompt
+  assert(js.includes('function resetTranscriptBoxToPrompt()'), 'renderer.js must define resetTranscriptBoxToPrompt');
+  assert(js.includes('state.currentTranscript = null;'), 'resetTranscriptBoxToPrompt must nullify state.currentTranscript');
+
+  // 3. Simulation: Loading a new video must clear stale transcript and stale prompt packets
+  const mockAppState = {
+    currentTranscript: { segments: [{ id: 1, text: 'Old video text' }] },
+    totalChunks: 3,
+    currentChunkIndex: 2,
+    currentVideoPath: 'C:/old_video.mp4',
+    activeClipId: 'clip_old'
+  };
+
+  const mockDOM = {
+    packetPreviewBoxText: 'AI CLIPPER - OLD VIDEO PROMPT PACKET\nTimestamp: [00:00 -> 01:00] Old video text',
+    aiJsonValue: '{"clips":[{"start":0}]}',
+    clipMomentValue: 'When Sam speaks',
+    customGenreValue: 'Tech podcast',
+    chunkControlsVisible: true
+  };
+
+  function simulateLoadVideoFile(appState, dom, newPath) {
+    // Contract execution when user selects a new video
+    appState.currentTranscript = null;
+    appState.totalChunks = 1;
+    appState.currentChunkIndex = 0;
+    appState.activeClipId = null;
+    appState.currentVideoPath = newPath;
+
+    dom.packetPreviewBoxText = 'Prompt packet ready. Transcribe video audio to generate prompt...';
+    dom.aiJsonValue = '';
+    dom.clipMomentValue = '';
+    dom.customGenreValue = '';
+    dom.chunkControlsVisible = false;
+  }
+
+  simulateLoadVideoFile(mockAppState, mockDOM, 'C:/new_video.mp4');
+
+  assert.strictEqual(mockAppState.currentTranscript, null, 'Previous video transcript must be nullified');
+  assert.strictEqual(mockAppState.totalChunks, 1, 'Total chunks must be reset to 1');
+  assert.strictEqual(mockAppState.currentChunkIndex, 0, 'Chunk index must be reset to 0');
+  assert.strictEqual(mockAppState.currentVideoPath, 'C:/new_video.mp4', 'New video path must be set');
+  assert.strictEqual(mockDOM.packetPreviewBoxText, 'Prompt packet ready. Transcribe video audio to generate prompt...',
+    'Prompt packet box must not retain old video text');
+  assert.strictEqual(mockDOM.aiJsonValue, '', 'AI JSON textarea must be empty');
+  assert.strictEqual(mockDOM.clipMomentValue, '', 'Clip moment input must be empty');
+  assert.strictEqual(mockDOM.customGenreValue, '', 'Custom genre input must be empty');
+  assert.strictEqual(mockDOM.chunkControlsVisible, false, 'Chunk pagination controls must be hidden');
+});

@@ -359,6 +359,7 @@ test('7. Server-Side Revocation - immediately revokes access on next check', asy
   });
   assert.strictEqual(valRes.status, 403);
   assert.strictEqual(valRes.data.status, 'revoked');
+  assert.strictEqual(valRes.data.reason, 'Payment chargeback filed');
 });
 
 test('8. License Extension / Renewal - extends expiry date', async () => {
@@ -608,6 +609,80 @@ test('12. Cloud AI Clips Generation - validates entitlement, rate limit, normali
 
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('13. Plan Name Formatting - accurately formats plans instead of hardcoded string', () => {
+  const service = new LicensingService();
+  assert.strictEqual(service._formatPlanName('pro'), 'Clipxton Pro Plan');
+  assert.strictEqual(service._formatPlanName('studio'), 'Clipxton Studio Plan');
+  assert.strictEqual(service._formatPlanName('creator'), 'Clipxton Creator Plan');
+  assert.strictEqual(service._formatPlanName('trial'), 'Clipxton Trial Plan');
+  assert.strictEqual(service._formatPlanName('unknown', 'CLX-PRO-1234-5678-ABCD'), 'Clipxton Pro Plan');
+  assert.strictEqual(service._formatPlanName('unknown', 'CLX-STUDIO-1234-5678-ABCD'), 'Clipxton Studio Plan');
+  assert(!service._formatPlanName('pro').includes('Clipxton Full License (All Features Unlocked)'));
+});
+
+test('14. Client Revocation Lockout Contract - updates status to revoked with admin reason and triggers onRevoked callback', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clx-revocation-test-'));
+  try {
+    const service = new LicensingService(tempDir);
+    service.init();
+
+    let revokedEvent = null;
+    service.onRevoked((data) => {
+      revokedEvent = data;
+    });
+
+    const record = {
+      licenseKey: 'CLX-PRO-7A2F-9B1C-E3D4',
+      licenseId: 'clx-rev-key',
+      customerName: 'Revoked User',
+      plan: 'pro',
+      status: 'active',
+      issuedAt: new Date().toISOString(),
+      expiresAt: null,
+      lastValidatedAt: new Date().toISOString(),
+      features: ['cloud_ai'],
+      maxDevices: 1,
+      serverUrl: 'http://127.0.0.1:9999'
+    };
+
+    fs.writeFileSync(path.join(tempDir, 'clipxton_online.json'), JSON.stringify(record, null, 2));
+    service.reload();
+    assert.strictEqual(service.isValid(), true);
+    assert.strictEqual(service.isRevoked(), false);
+
+    // Simulate server returning 403 revoked with admin reason
+    service.onlineLicenseClient = {
+      validate: async () => ({
+        ok: false,
+        status: 403,
+        data: { success: false, status: 'revoked', reason: 'Refund processed by support' },
+        isNetworkError: false,
+        error: 'This license has been revoked.'
+      })
+    };
+
+    const res = await service.validateOnline(true);
+    assert.strictEqual(res.status, 'revoked');
+    assert.strictEqual(res.reason, 'Refund processed by support');
+    assert.strictEqual(service.isValid(), false);
+    assert.strictEqual(service.isRevoked(), true);
+    assert(revokedEvent !== null);
+    assert.strictEqual(revokedEvent.reason, 'Refund processed by support');
+
+    // Verify persisted file now has revocation reason
+    const reloaded = JSON.parse(fs.readFileSync(path.join(tempDir, 'clipxton_online.json'), 'utf8'));
+    assert.strictEqual(reloaded.status, 'revoked');
+    assert.strictEqual(reloaded.revocationReason, 'Refund processed by support');
+
+    // Verify asserting feature throws LICENSE_REVOKED
+    assert.throws(() => {
+      service.assertFeature('cloud_ai');
+    }, /ERR_LICENSE_REVOKED|LICENSE_REVOKED/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 

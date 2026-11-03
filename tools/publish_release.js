@@ -252,20 +252,24 @@ async function main() {
     const token = getGitHubToken();
     console.log(`GitHub token verified.`);
 
-    const releaseName = `Clipxton v${version} — Unified Customizer Toggles & Smart Quotes Support`;
-    const releaseBody = `## Clipxton v${version} — Unified Customizer Toggles & Smart Quotes Support
+    const releaseName = `Clipxton v${version} — Regenerate Workflow, Prompt Reset & License Lockout`;
+    const releaseBody = `## Clipxton v${version} — Regenerate Workflow, Prompt Reset & License Lockout
 
 ### What's New in v${version}:
-- **Single Source of Truth Overlay Toggles**:
-  - Added a dedicated top-level "Show Subtitles" toggle switch to the Subtitles panel in the Advanced Customizer.
-  - Removed redundant bottom burn-in checkboxes for both subtitles and on-screen text.
-  - Toggling either subtitles or on-screen headline text now controls both live canvas preview visibility and video export burn-in with 100% parity.
-- **Typographic Smart Quotes Normalization**:
-  - Fixed manual AI response JSON parsing for curly/typographic smart quotes (\`“\`, \`”\`, \`«\`, \`»\`, \`„\`, \`‟\`, \`＂\`).
-  - Guarantees seamless JSON parsing when copying returned clip plans from Claude, ChatGPT, or Gemini web models.
-- **Cleaned Manual AI Handoff Flow**:
-  - Streamlined the manual AI handoff deck UI by removing unnecessary external browser redirect actions.
-- **Seamless Lightweight OTA UI Patch (~171 KB)**:
+- **Dedicated Clip Regeneration Workflow**:
+  - Added a new **Regenerate** action button on the video stage bar with smooth interactive feedback.
+  - Clears all previous configurations (target length, clip counts, custom moment queries, editing toggles, popovers, templates, and previous clips) while keeping the loaded video source and metadata intact.
+  - Immediately transitions back to Step 1 (AI Clip Generation deck) with centered toast confirmation.
+- **Fresh Video Selection & Prompt Packet Reset**:
+  - Fixed an issue where selecting or replacing a video could retain stale transcripts and previous prompt packets in memory and the manual handoff drawer.
+  - Selecting a new video now cleanly purges in-memory transcripts, prompt packets, custom prompt inputs, and AI response textareas.
+- **Server-Side License Revocation & Reason Prompt**:
+  - Cloudflare licensing worker now tracks administrator revocation reasons in D1 database audit logs.
+  - Client application performs real-time lockout upon detecting revocation and displays a modal prompt showing the specific reason provided by the administrator.
+  - Settings now dynamically displays actual license plan names.
+- **Centered In-App Notifications**:
+  - Centered toast messages horizontally in the viewport with smooth spring entrance animation.
+- **Seamless Lightweight OTA UI Patch (~172 KB)**:
   - Delivered via the dynamic runtime UI patch loader (\`Clipxton-${version}-ui-patch.zip\`).
   - Existing users running Clipxton automatically download and apply the patch over the air in ~1-2 seconds without redownloading the 260 MB application.
 
@@ -273,7 +277,7 @@ async function main() {
 Refer to \`SHA256SUMS.txt\` for cryptographic SHA-256 verification hashes of all released binaries.
 
 ### Usage Instructions
-- Existing users: The app will automatically prompt or apply the lightweight ~171KB OTA update.
+- Existing users: The app will automatically prompt or apply the lightweight ~172KB OTA update.
 - New users: Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation required.
 `;
 

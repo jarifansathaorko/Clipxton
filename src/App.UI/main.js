@@ -513,6 +513,23 @@ function createWindow() {
     }
   });
 
+  let lastFocusValidationTime = 0;
+  mainWindow.on('focus', () => {
+    const now = Date.now();
+    if (now - lastFocusValidationTime > 5 * 60 * 1000) {
+      lastFocusValidationTime = now;
+      licensingService.validateOnline(false).then((res) => {
+        if (res && res.status === 'revoked') {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('license:revoked', {
+              status: 'revoked',
+              reason: res.reason || res.license?.revocationReason || 'Administrative Revocation'
+            });
+          }
+        }
+      }).catch(() => {});
+    }
+  });
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
   });
@@ -638,10 +655,16 @@ ipcMain.handle('worker:detectSilences', (_, opts) => executeWorkerRequest('/api/
 ipcMain.handle('worker:buildEditPlan', (_, opts) => executeWorkerRequest('/api/edit/build-plan', 'POST', opts));
 ipcMain.handle('worker:generatePreview', (_, opts) => executeWorkerRequest('/api/edit/preview', 'POST', opts, LONG_JOB_TIMEOUT_MS));
 ipcMain.handle('worker:generateAPI', (_, opts) => {
+  if (licensingService.isRevoked && licensingService.isRevoked()) {
+    throw new Error('ERR_LICENSE_REVOKED: Software access terminated. License is revoked.');
+  }
   licensingService.assertFeature('cloud_ai');
   return executeWorkerRequest('/api/ai/generate-api', 'POST', opts);
 });
 ipcMain.handle('worker:exportClip', (_, opts) => {
+  if (licensingService.isRevoked && licensingService.isRevoked()) {
+    throw new Error('ERR_LICENSE_REVOKED: Software access terminated. License is revoked.');
+  }
   if (opts && opts.settings && (opts.settings.resolution === '4k' || opts.settings.resolution === '3840x2160')) {
     licensingService.assertFeature('export_4k');
   }
@@ -1047,8 +1070,32 @@ app.whenReady().then(async () => {
   });
 
   licensingService.init();
+
+  licensingService.onRevoked((data) => {
+    console.warn('[Main] License revocation callback triggered:', data);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('license:revoked', data);
+    }
+    dialog.showMessageBox(mainWindow, {
+      type: 'error',
+      title: 'License Access Terminated',
+      message: 'Your Clipxton license has been revoked.',
+      detail: `Reason provided by administrator:\n"${data.reason || 'Administrative Revocation'}"\n\nYou cannot continue using this software until a new valid license key is activated.`,
+      buttons: ['OK']
+    }).catch(() => {});
+  });
+
   // Non-blocking background check on startup
-  licensingService.validateOnline(false).catch(err => {
+  licensingService.validateOnline(false).then((res) => {
+    if (res && res.status === 'revoked') {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('license:revoked', {
+          status: 'revoked',
+          reason: res.reason || res.license?.revocationReason || 'Administrative Revocation'
+        });
+      }
+    }
+  }).catch(err => {
     console.log('[Main] Startup online validation notice:', err.message);
   });
 

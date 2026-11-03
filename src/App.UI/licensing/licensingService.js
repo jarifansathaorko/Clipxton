@@ -34,6 +34,7 @@ class LicensingService {
     this.deviceIdentity = null;
     this.validationTimer = null;
     this.cachedState = this._createDefaultUnlicensedState();
+    this.onRevokedCallback = null;
   }
 
   /**
@@ -101,7 +102,14 @@ class LicensingService {
 
           // Check for permanent server-side revocation
           if (onlineData.status === LICENSE_STATUS.REVOKED) {
-            this.cachedState = this._createOnlineState(onlineData, false, LICENSE_STATUS.REVOKED, 'This license has been revoked by the administrator.');
+            const reason = onlineData.revocationReason || 'No specific reason provided by administrator.';
+            this.cachedState = this._createOnlineState(
+              onlineData,
+              false,
+              LICENSE_STATUS.REVOKED,
+              `This license has been revoked by the administrator: ${reason}`,
+              reason
+            );
             return this.cachedState;
           }
 
@@ -264,7 +272,8 @@ class LicensingService {
     const deviceId = this.deviceIdentity.deviceId;
     const server = this.cachedState.serverUrl || this.serverUrl;
 
-    const result = await onlineLicenseClient.validate(server, licenseKey, deviceId);
+    const client = this.onlineLicenseClient || onlineLicenseClient;
+    const result = await client.validate(server, licenseKey, deviceId);
 
     if (result.isNetworkError) {
       // Offline / Network Error -> Preserve current active license status
@@ -301,8 +310,28 @@ class LicensingService {
       // Server rejected validation (Revoked, Expired, or Deactivated)
       const serverStatus = result.data?.status || 'invalid';
       if (serverStatus === 'revoked' || result.error?.includes('revoked')) {
-        this._updateOnlineStatus(LICENSE_STATUS.REVOKED);
-        return { success: false, status: LICENSE_STATUS.REVOKED, error: 'This license has been revoked by the administrator.', license: this.getStatus() };
+        const reason = result.data?.reason ||
+                       (typeof result.error === 'string' && result.error.includes(': ') ? result.error.split(': ')[1] : null) ||
+                       'Administrative Revocation';
+        this._updateOnlineStatus(LICENSE_STATUS.REVOKED, reason);
+        if (typeof this.onRevokedCallback === 'function') {
+          try {
+            this.onRevokedCallback({
+              status: LICENSE_STATUS.REVOKED,
+              reason: reason,
+              license: this.getStatus()
+            });
+          } catch (e) {
+            console.error('[LicensingService] Error in onRevokedCallback:', e);
+          }
+        }
+        return {
+          success: false,
+          status: LICENSE_STATUS.REVOKED,
+          reason: reason,
+          error: `This license has been revoked by the administrator: ${reason}`,
+          license: this.getStatus()
+        };
       } else if (serverStatus === 'expired' || result.error?.includes('expired')) {
         this._updateOnlineStatus(LICENSE_STATUS.EXPIRED);
         return { success: false, status: LICENSE_STATUS.EXPIRED, error: 'This license has expired.', license: this.getStatus() };
@@ -454,7 +483,27 @@ class LicensingService {
     return this.deviceIdentity ? this.deviceIdentity.deviceId : '';
   }
 
+  onRevoked(callback) {
+    this.onRevokedCallback = callback;
+  }
+
+  isValid() {
+    return Boolean(this.cachedState && this.cachedState.isValid && this.cachedState.status !== LICENSE_STATUS.REVOKED);
+  }
+
+  isRevoked() {
+    return Boolean(this.cachedState && this.cachedState.status === LICENSE_STATUS.REVOKED);
+  }
+
+  assertNotRevoked() {
+    if (this.isRevoked()) {
+      const reason = this.cachedState.revocationReason || 'Administrative Revocation';
+      throw new Error(`ERR_LICENSE_REVOKED: This license has been revoked by the administrator: ${reason}`);
+    }
+  }
+
   assertFeature(featureName) {
+    this.assertNotRevoked();
     if (!this.isFeatureEnabled(featureName)) {
       const err = new Error(`The feature '${featureName}' requires an active Clipxton Pro or Studio license.`);
       err.code = 'LICENSE_FEATURE_REQUIRED';
@@ -487,12 +536,15 @@ class LicensingService {
     fs.renameSync(tempPath, filePath);
   }
 
-  _updateOnlineStatus(status) {
+  _updateOnlineStatus(status, reason = null) {
     try {
       if (this.onlineLicenseFilePath && fs.existsSync(this.onlineLicenseFilePath)) {
         const raw = fs.readFileSync(this.onlineLicenseFilePath, 'utf8');
         const record = JSON.parse(raw);
         record.status = status;
+        if (reason) {
+          record.revocationReason = reason;
+        }
         this._writeJsonAtomic(this.onlineLicenseFilePath, record);
       }
     } catch (e) {}
@@ -525,7 +577,7 @@ class LicensingService {
     };
   }
 
-  _createOnlineState(record, isValid, status, error = null) {
+  _createOnlineState(record, isValid, status, error = null, revocationReason = null) {
     const now = Date.now();
     let daysRemaining = null;
     let isPerpetual = !record.expiresAt;
@@ -550,7 +602,7 @@ class LicensingService {
       mode: 'online_key',
       status: status,
       plan: record.plan || 'pro',
-      planDisplayName: this._formatPlanName(record.plan),
+      planDisplayName: this._formatPlanName(record.plan, record.licenseKey),
       type: isPerpetual ? 'perpetual' : 'online_subscription',
       licenseId: record.licenseId || null,
       licenseKey: record.licenseKey,
@@ -567,6 +619,7 @@ class LicensingService {
       gracePeriodUntil: record.gracePeriodUntil,
       gracePeriodRemainingDays: graceRemainingDays,
       serverUrl: record.serverUrl || this.serverUrl,
+      revocationReason: revocationReason || record.revocationReason || null,
       error: error
     };
   }
@@ -598,8 +651,25 @@ class LicensingService {
     };
   }
 
-  _formatPlanName(plan) {
-    return 'Clipxton Full License (All Features Unlocked)';
+  _formatPlanName(plan, licenseKey = null) {
+    let p = plan;
+    if ((!p || p === 'unknown') && licenseKey && typeof licenseKey === 'string') {
+      const match = licenseKey.match(/^CLX-([A-Z0-9]+)-/i);
+      if (match) p = match[1].toLowerCase();
+    }
+    if (!p || typeof p !== 'string') return 'Clipxton Free Community Plan';
+    const clean = p.trim().toLowerCase();
+    const map = {
+      pro: 'Clipxton Pro Plan',
+      studio: 'Clipxton Studio Plan',
+      creator: 'Clipxton Creator Plan',
+      trial: 'Clipxton Trial Plan',
+      free: 'Clipxton Free Community Plan',
+      enterprise: 'Clipxton Enterprise Plan'
+    };
+    if (map[clean]) return map[clean];
+    const capitalized = clean.charAt(0).toUpperCase() + clean.slice(1);
+    return `Clipxton ${capitalized} Plan`;
   }
 }
 

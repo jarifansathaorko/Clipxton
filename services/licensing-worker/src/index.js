@@ -28,6 +28,21 @@ const DEFAULT_FEATURES = [
   'unlimited_projects'
 ];
 
+const SCHEDULER_FEATURES = [
+  'multi_channel',
+  'smart_scheduling',
+  'custom_excel_exports',
+  'automatic_sheets_sync',
+  'advanced_analytics',
+  'unlimited_channels',
+  'creator_approval_flow'
+];
+
+const SUITE_FEATURES = [
+  ...DEFAULT_FEATURES,
+  ...SCHEDULER_FEATURES
+];
+
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -434,6 +449,13 @@ export default {
             return jsonResponse({ error: 'Customer name is required.' }, 400);
           }
 
+          const pLower = (plan || 'pro').toLowerCase();
+          let allocatedFeatures = DEFAULT_FEATURES;
+          if (pLower === 'scheduler' || pLower === 'hexton' || pLower.includes('sched')) {
+            allocatedFeatures = SCHEDULER_FEATURES;
+          } else if (pLower === 'suite' || pLower === 'bundle' || pLower === 'all') {
+            allocatedFeatures = SUITE_FEATURES;
+          }
           const rawKey = generateLicenseKey(plan);
           const keyHash = await hashSha256(rawKey);
           const prefix = rawKey.slice(0, 16);
@@ -450,7 +472,7 @@ export default {
           `).bind(
             id, keyHash, prefix, customer_name.trim(), customer_email ? customer_email.trim() : null,
             plan.toLowerCase(), duration_type, parseInt(max_devices, 10) || 2,
-            now, expiresAt, JSON.stringify(DEFAULT_FEATURES), notes || null, now, now
+            now, expiresAt, JSON.stringify(allocatedFeatures), notes || null, now, now
           ).run();
 
           await recordAuditLog(env, adminSession.username, 'CREATE_LICENSE', 'license', id, {
@@ -558,7 +580,7 @@ export default {
         const keyHash = await hashSha256(cleanKey);
 
         const lic = await env.DB.prepare(`
-          SELECT id, plan, duration_type, max_devices, status, issued_at, expires_at, features_json, customer_name
+          SELECT id, plan, duration_type, max_devices, status, issued_at, expires_at, features_json, customer_name, revocation_reason
           FROM licenses WHERE license_key_hash = ?
         `).bind(keyHash).first();
 
@@ -567,7 +589,13 @@ export default {
         }
 
         if (lic.status === 'revoked') {
-          return jsonResponse({ success: false, error: 'This license has been revoked.' }, 403);
+          const reason = lic.revocation_reason || 'Administrative Revocation';
+          return jsonResponse({
+            success: false,
+            status: 'revoked',
+            error: 'This license has been revoked by the administrator: ' + reason,
+            reason: reason
+          }, 403);
         }
 
         const now = new Date();
@@ -650,7 +678,7 @@ export default {
 
         const keyHash = await hashSha256(license_key.trim());
         const lic = await env.DB.prepare(`
-          SELECT id, plan, max_devices, status, issued_at, expires_at, features_json, customer_name
+          SELECT id, plan, max_devices, status, issued_at, expires_at, features_json, customer_name, revocation_reason
           FROM licenses WHERE license_key_hash = ?
         `).bind(keyHash).first();
 
@@ -659,7 +687,13 @@ export default {
         }
 
         if (lic.status === 'revoked') {
-          return jsonResponse({ success: false, status: 'revoked', error: 'This license has been revoked.' }, 403);
+          const reason = lic.revocation_reason || 'Administrative Revocation';
+          return jsonResponse({
+            success: false,
+            status: 'revoked',
+            error: 'This license has been revoked by the administrator: ' + reason,
+            reason: reason
+          }, 403);
         }
 
         const now = new Date();
@@ -773,7 +807,7 @@ export default {
         // Validate License
         const keyHash = await hashSha256(license_key.trim());
         const lic = await env.DB.prepare(`
-          SELECT id, plan, max_devices, status, issued_at, expires_at, features_json, customer_name
+          SELECT id, plan, max_devices, status, issued_at, expires_at, features_json, customer_name, revocation_reason
           FROM licenses WHERE license_key_hash = ?
         `).bind(keyHash).first();
 
@@ -782,7 +816,13 @@ export default {
         }
 
         if (lic.status === 'revoked') {
-          return jsonResponse({ success: false, error: 'This license has been revoked.' }, 403);
+          const reason = lic.revocation_reason || 'Administrative Revocation';
+          return jsonResponse({
+            success: false,
+            status: 'revoked',
+            error: 'This license has been revoked by the administrator: ' + reason,
+            reason: reason
+          }, 403);
         }
 
         const now = new Date();

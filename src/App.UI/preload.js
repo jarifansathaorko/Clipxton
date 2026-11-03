@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('api', {
   activateOnlineKey: (licenseKey, serverUrl) => ipcRenderer.invoke('license:activateOnlineKey', { licenseKey, serverUrl }),
   validateOnlineLicense: (force) => ipcRenderer.invoke('license:validateOnline', force),
   deactivateDevice: () => ipcRenderer.invoke('license:deactivateDevice'),
+  onLicenseRevoked: (callback) => ipcRenderer.on('license:revoked', (_, data) => callback(data)),
   quitApp: () => ipcRenderer.invoke('app:quit'),
   setNativeTheme: (theme) => ipcRenderer.invoke('app:setTheme', theme),
   setMinimizeToTray: (enabled) => ipcRenderer.invoke('app:setMinimizeToTray', enabled),
