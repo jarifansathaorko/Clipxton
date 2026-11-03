@@ -559,6 +559,164 @@ function renderGeneratorSubviews() {
   updateExportCounts();
 }
 
+async function handleRegenerateClipsWorkflow() {
+  try {
+    // 1. Pause video playback and reset preview players
+    if (videoPlayer) {
+      try {
+        videoPlayer.pause();
+        videoPlayer.currentTime = 0;
+      } catch (_) {}
+    }
+    const prevPort = document.getElementById('preview-portrait-player');
+    if (prevPort) {
+      try {
+        prevPort.pause();
+        prevPort.currentTime = 0;
+      } catch (_) {}
+    }
+
+    // 2. Reset deck state variables
+    deckState.selectedModel = 'v1';
+    deckState.selectedLanguage = 'auto';
+    deckState.autoClips = true;
+    deckState.targetLength = '30_60';
+    deckState.selectedTemplateId = 'tpl_default';
+
+    // 3. Reset Step 1 & 2 Form Controls (Remove previous configurations)
+    // Clip Target Length
+    const lengthSelect = document.getElementById('clip-target-length-select');
+    if (lengthSelect) lengthSelect.value = '30_60';
+    const minDurInput = document.getElementById('deck-min-dur');
+    if (minDurInput) minDurInput.value = 30;
+    const maxDurInput = document.getElementById('deck-max-dur');
+    if (maxDurInput) maxDurInput.value = 60;
+    const customDurRow = document.getElementById('custom-duration-row');
+    if (customDurRow) customDurRow.style.display = 'none';
+
+    // Number of clips
+    const clipCountInput = document.getElementById('deck-clip-count');
+    if (clipCountInput) clipCountInput.value = 5;
+
+    // Find clip moment / custom inputs
+    const clipMomentInput = document.getElementById('deck-clip-moment-input');
+    if (clipMomentInput) clipMomentInput.value = '';
+    const customGenreInput = document.getElementById('custom-genre-input');
+    if (customGenreInput) customGenreInput.value = '';
+
+    // Language dropdown
+    const langSelect = document.getElementById('model-language-select');
+    if (langSelect) langSelect.value = 'auto';
+
+    // Model selection back to V1
+    try {
+      selectDeckModel('v1');
+    } catch (_) {}
+
+    // Auto-generate clips switch & manual handoff drawer
+    const toggleAutoClips = document.getElementById('toggle-auto-clips');
+    if (toggleAutoClips) toggleAutoClips.checked = true;
+    const manualDrawer = document.getElementById('manual-handoff-drawer');
+    if (manualDrawer) manualDrawer.style.display = 'none';
+    const aiJsonInput = document.getElementById('ai-json-input');
+    if (aiJsonInput) aiJsonInput.value = '';
+
+    // Editing Toggles (Silence removal, Hook-to-context, Auto-censor)
+    const toggleSilences = document.getElementById('toggle-remove-silences');
+    if (toggleSilences) toggleSilences.checked = false;
+    const toggleHook = document.getElementById('toggle-hook-context');
+    if (toggleHook) toggleHook.checked = false;
+    const toggleCensor = document.getElementById('toggle-auto-censor');
+    if (toggleCensor) toggleCensor.checked = false;
+
+    // Sub-settings in editing popovers
+    const sensSelect = document.getElementById('silence-sensitivity-select');
+    if (sensSelect) sensSelect.value = 'balanced';
+    const minPauseInput = document.getElementById('silence-min-pause-input');
+    if (minPauseInput) minPauseInput.value = 500;
+    const retainPauseInput = document.getElementById('silence-retain-pause-input');
+    if (retainPauseInput) retainPauseInput.value = 250;
+    const hookDurSelect = document.getElementById('hook-duration-select');
+    if (hookDurSelect) hookDurSelect.value = '3.0';
+    const censorTextStyle = document.getElementById('censor-text-style-select');
+    if (censorTextStyle) censorTextStyle.value = 'f_star_k';
+    const censorSound = document.getElementById('censor-sound-effect-select');
+    if (censorSound) censorSound.value = 'beep';
+
+    // Close all popovers and active button states
+    ['popover-silence-settings', 'popover-hook-settings', 'popover-censor-settings'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+    ['btn-silence-settings', 'btn-hook-settings', 'btn-censor-settings'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('active');
+    });
+
+    // Reset Template Selection to Default
+    document.querySelectorAll('.template-card-item').forEach(card => {
+      const isDefault = card.getAttribute('data-template-id') === 'tpl_default';
+      card.classList.toggle('selected', isDefault);
+    });
+
+    // 4. Clear generated clips & reset project settings
+    if (state.currentProject) {
+      state.currentProject.clips = [];
+      if (state.currentProject.settings) {
+        state.currentProject.settings.clip_count = 5;
+        state.currentProject.settings.min_duration_sec = 30;
+        state.currentProject.settings.max_duration_sec = 60;
+        state.currentProject.settings.custom_style = '';
+        state.currentProject.settings.find_moment = '';
+        state.currentProject.settings.remove_silences_enabled = false;
+        state.currentProject.settings.hook_to_context_enabled = false;
+        state.currentProject.settings.auto_censor_enabled = false;
+        state.currentProject.settings.silence_sensitivity = 'balanced';
+        state.currentProject.settings.silence_min_pause_ms = 500;
+        state.currentProject.settings.silence_retained_pause_ms = 250;
+        state.currentProject.settings.hook_duration_sec = 3.0;
+        state.currentProject.settings.censor_text_style = 'f_star_k';
+        state.currentProject.settings.censor_sound_effect = 'beep';
+      }
+      if (window.api && window.api.saveProject) {
+        window.api.saveProject(state.currentProject, state.currentTranscript).catch(() => {});
+      }
+    }
+    state.activeClipId = null;
+    state.currentClipIndex = 0;
+    renderClipsDeck();
+    updateExportCounts();
+
+    // Ensure Step 1 header card reflects the currently loaded video
+    if (state.currentProject && state.currentProject.source_media) {
+      const meta = state.currentProject.source_media;
+      const genTitleEl = document.getElementById('gen-video-title');
+      if (genTitleEl) genTitleEl.textContent = meta.file_name;
+      const genDurEl = document.getElementById('gen-video-duration-pill');
+      if (genDurEl) genDurEl.textContent = formatShortTime(meta.duration_ms);
+      const fileSizeMb = (meta.file_size_bytes / (1024 * 1024)).toFixed(1);
+      const genSpecsEl = document.getElementById('gen-video-specs');
+      if (genSpecsEl) genSpecsEl.textContent = `${fileSizeMb} MB • ${formatShortTime(meta.duration_ms)} • ${meta.width}x${meta.height}`;
+    }
+
+    // 5. Transition to Step 1 Configuration Screen
+    switchView('view-generator');
+    setGeneratorStep(1);
+
+    // 6. User feedback notification (centered in viewport)
+    showToast('Previous configurations cleared. Ready to regenerate clips.', 'info');
+    updateBottomBar({
+      title: 'Ready to Regenerate',
+      detail: (state.currentProject?.source_media?.file_name) || 'Configure generation settings',
+      status: 'online'
+    });
+  } catch (err) {
+    console.error('Error during clips regeneration workflow:', err);
+    showToast(`Error resetting configuration: ${err.message}`, 'error');
+  }
+}
+window.handleRegenerateClipsWorkflow = handleRegenerateClipsWorkflow;
+
 // Dirty-State Tracking & Unified Settings Persistence
 function getSettingsFormData() {
   const clipCountEl = document.getElementById('setting-clip-count');
@@ -1798,7 +1956,13 @@ function setupEventListeners() {
   // Back to handoff button in Generated Clips deck
   const btnBackToHandoff = document.getElementById('btn-back-to-handoff');
   if (btnBackToHandoff) {
-    btnBackToHandoff.addEventListener('click', () => setGeneratorStep(1));
+    btnBackToHandoff.addEventListener('click', handleRegenerateClipsWorkflow);
+  }
+
+  // Stage Regenerate Button: Clear previous configurations & return to Step 1
+  const btnStageRegenerate = document.getElementById('btn-stage-regenerate');
+  if (btnStageRegenerate) {
+    btnStageRegenerate.addEventListener('click', handleRegenerateClipsWorkflow);
   }
 
   // Settings Sub-Navigation Tabs
@@ -2598,8 +2762,14 @@ function resetToNewProject() {
   document.getElementById('gen-video-specs').textContent = '0.0 GB • 00:00 • 1920x1080';
   document.getElementById('gen-transcript-box').innerHTML = '<p class="transcript-placeholder-text">Audio transcription with timestamps will appear here once video is loaded...</p>';
   document.getElementById('gen-transcript-status-text').textContent = 'No transcript loaded';
-  document.getElementById('packet-preview-box').textContent = 'Request packet will automatically generate from your video transcript...';
+  document.getElementById('packet-preview-box').textContent = 'Prompt packet ready. Transcribe video audio to generate prompt...';
   document.getElementById('ai-json-input').value = '';
+  const momentInput = document.getElementById('deck-clip-moment-input');
+  if (momentInput) momentInput.value = '';
+  const customGenreInput = document.getElementById('custom-genre-input');
+  if (customGenreInput) customGenreInput.value = '';
+  const chunkControls = document.getElementById('packet-chunk-controls');
+  if (chunkControls) chunkControls.style.display = 'none';
   
   renderClipsDeck();
   switchView('view-home');
@@ -3059,6 +3229,33 @@ async function loadVideoFile(filePath) {
     return;
   }
 
+  // Clear previous transcript, chunk states, prompt packets and AI inputs
+  state.currentTranscript = null;
+  state.totalChunks = 1;
+  state.currentChunkIndex = 0;
+  state.activeClipId = null;
+
+  const packetBox = document.getElementById('packet-preview-box');
+  if (packetBox) {
+    packetBox.textContent = 'Prompt packet ready. Transcribe video audio to generate prompt...';
+  }
+  const aiJson = document.getElementById('ai-json-input');
+  if (aiJson) {
+    aiJson.value = '';
+  }
+  const momentInput = document.getElementById('deck-clip-moment-input');
+  if (momentInput) {
+    momentInput.value = '';
+  }
+  const customGenreInput = document.getElementById('custom-genre-input');
+  if (customGenreInput) {
+    customGenreInput.value = '';
+  }
+  const chunkControls = document.getElementById('packet-chunk-controls');
+  if (chunkControls) {
+    chunkControls.style.display = 'none';
+  }
+
   state.currentVideoPath = filePath;
   state.videoLoaded = true;
   updateGeneratorNavVisibility();
@@ -3445,6 +3642,10 @@ if (typeof window !== 'undefined') {
 
 // ==================== TRANSCRIPTION ====================
 function resetTranscriptBoxToPrompt() {
+  state.currentTranscript = null;
+  state.totalChunks = 1;
+  state.currentChunkIndex = 0;
+
   const btnStart = document.getElementById('btn-start-transcription');
   const btnRetranscribe = document.getElementById('btn-retranscribe');
   if (btnStart) {
@@ -3475,6 +3676,19 @@ function resetTranscriptBoxToPrompt() {
   const statusText = document.getElementById('gen-transcript-status-text');
   if (statusDot) statusDot.className = 'status-indicator-dot';
   if (statusText) statusText.textContent = 'Video ready • Click "Start Transcription" to begin';
+
+  const packetBox = document.getElementById('packet-preview-box');
+  if (packetBox) {
+    packetBox.textContent = 'Prompt packet ready. Transcribe video audio to generate prompt...';
+  }
+  const aiJson = document.getElementById('ai-json-input');
+  if (aiJson) {
+    aiJson.value = '';
+  }
+  const chunkControls = document.getElementById('packet-chunk-controls');
+  if (chunkControls) {
+    chunkControls.style.display = 'none';
+  }
 }
 
 async function startTranscription() {
@@ -3707,6 +3921,8 @@ function renderTranscriptBox(transcript) {
 
 // ==================== PROMPT PACKET & CHUNKING ====================
 const generatePromptPacket = function(idx) { return fetchAndDisplayChunk(idx); };
+const generateManualHandoffPrompt = function(idx) { return fetchAndDisplayChunk(idx || 0); };
+const generateManualHandoffPacket = function(idx) { return fetchAndDisplayChunk(idx || 0); };
 
 async function fetchAndDisplayChunk(chunkIdx) {
   const genre = document.getElementById('genre-select')?.value || 'general';
@@ -8112,6 +8328,7 @@ function setupSubtitleDragAndDrop() {
     overlay.classList.add('is-dragging');
 
     const canvasRect = canvas.getBoundingClientRect();
+    subtitleDragState.canvasRect = canvasRect;
     const overlayRect = overlay.getBoundingClientRect();
 
     const overlayCenterX = overlayRect.left + overlayRect.width / 2;
@@ -8217,6 +8434,7 @@ function setupSubtitleDragAndDrop() {
     overlay.classList.remove('is-dragging');
 
     const canvasRect = canvas.getBoundingClientRect();
+    onscreenTextDragState.canvasRect = canvasRect;
     const overlayRect = overlay.getBoundingClientRect();
     if (!canvasRect || canvasRect.width === 0 || canvasRect.height === 0) return;
 
@@ -8368,6 +8586,11 @@ function applyOnscreenTextFontSize(sizePx) {
   overlay.style.setProperty('--title-font-size', `${validSize}px`);
   if (display) display.style.fontSize = `${validSize}px`;
   if (input) input.style.fontSize = `${validSize}px`;
+
+  const titleSizeSlider = document.getElementById('adv-title-size-slider');
+  if (titleSizeSlider) titleSizeSlider.value = validSize;
+  const titleSizeVal = document.getElementById('adv-title-size-val');
+  if (titleSizeVal) titleSizeVal.textContent = `${validSize}px`;
 
   const clip = getActiveClip();
   if (clip) {
@@ -9030,8 +9253,8 @@ function openAdvancedSidebar(tabName = 'subtitles') {
   if (!sidebar) return;
 
   sidebar.style.display = 'flex';
-  switchAdvancedSidebarTab(tabName);
   syncSidebarFromActiveClip();
+  switchAdvancedSidebarTab(tabName);
 
   // If opening Subtitle tab, ensure subtitle preview is visible on screen
   if (tabName === 'subtitles') {

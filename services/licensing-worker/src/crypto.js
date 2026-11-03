@@ -51,16 +51,32 @@ function randomSegment(length) {
 
 /**
  * Generates a customer-facing license key in standard format:
- * CLX-[PLAN]-[XXXX]-[XXXX]-[XXXX]
- * @param {string} plan - 'PRO', 'STUDIO', 'CREATOR', 'TRIAL'
+ * CLX-[PLAN]-[XXXX]-[XXXX]-[XXXX] for Clipxton
+ * HEX-PRO-[XXXX]-[XXXX]-[XXXX] for Hexton Scheduler
+ * HEX-SUITE-[XXXX]-[XXXX]-[XXXX] for All-Access Suite
+ * @param {string} plan - 'pro', 'scheduler', 'suite', 'studio', etc.
  * @returns {string}
  */
 function generateLicenseKey(plan = 'PRO') {
-  const cleanPlan = plan.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6) || 'PRO';
+  const p = String(plan).toLowerCase();
+  let prefix = 'CLX';
+  let tier = 'PRO';
+
+  if (p === 'scheduler' || p === 'hexton' || p.includes('sched')) {
+    prefix = 'HEX';
+    tier = 'PRO';
+  } else if (p === 'suite' || p === 'bundle' || p === 'all') {
+    prefix = 'HEX';
+    tier = 'SUITE';
+  } else {
+    prefix = 'CLX';
+    tier = plan.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6) || 'PRO';
+  }
+
   const seg1 = randomSegment(4);
   const seg2 = randomSegment(4);
   const seg3 = randomSegment(4);
-  return `CLX-${cleanPlan}-${seg1}-${seg2}-${seg3}`;
+  return `${prefix}-${tier}-${seg1}-${seg2}-${seg3}`;
 }
 
 /**
