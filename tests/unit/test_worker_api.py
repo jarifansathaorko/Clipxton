@@ -304,3 +304,135 @@ def test_api_downloader_endpoints(server_port):
         assert False, "Should have raised HTTPError 400"
     except HTTPError as e:
         assert e.code == 400
+
+
+def test_api_export_without_transcript(server_port):
+    from unittest.mock import patch
+    payload = {
+        "source_media": {
+            "file_path": "C:/fake/video.mp4",
+            "file_name": "video.mp4",
+            "file_size_bytes": 5000000,
+            "duration_ms": 30000,
+            "width": 1920,
+            "height": 1080,
+            "fps": 30.0,
+            "video_codec": "h264",
+            "audio_codec": "aac",
+            "audio_channels": 2
+        },
+        "clip": {
+            "id": "clip_test_01",
+            "original_start_ms": 5000,
+            "original_end_ms": 15000,
+            "start_ms": 5000,
+            "end_ms": 15000,
+            "title": "Hook Clip Without Transcript",
+            "rationale": "Testing export when transcript is None",
+            "score": 0.95
+        },
+        "transcript": None,
+        "settings": {
+            "aspect_ratio": "9:16",
+            "resolution": "1080p"
+        }
+    }
+    with patch("worker_server.export_clip", return_value="C:/fake/exports/exported.mp4") as mock_export:
+        res, status = http_post(server_port, "/api/export", payload)
+        assert status == 200
+        assert res["success"] is True
+        assert res["exported_file_path"] == "C:/fake/exports/exported.mp4"
+        assert mock_export.called
+        call_kwargs = mock_export.call_args[1]
+        assert call_kwargs["transcript"] is None
+        assert call_kwargs["clip"].id == "clip_test_01"
+
+
+def test_worker_rejects_cross_origin_browser_requests(server_port):
+    import urllib.error
+    url = f"http://127.0.0.1:{server_port}/health"
+    request = Request(url, headers={"Origin": "https://malicious.example"})
+    with pytest.raises(HTTPError) as response:
+        urlopen(request)
+    assert response.value.code == 403
+    body = json.loads(response.value.read().decode("utf-8"))
+    assert body["code"] == "ERR_CROSS_ORIGIN"
+
+
+def test_worker_rejects_unexpected_host_header(server_port):
+    url = f"http://127.0.0.1:{server_port}/health"
+    request = Request(url, headers={"Host": f"attacker.example:{server_port}"})
+    with pytest.raises(HTTPError) as response:
+        urlopen(request)
+    assert response.value.code == 403
+
+def test_worker_blocks_cross_origin_preflight_and_simple_post(server_port):
+    base = f"http://127.0.0.1:{server_port}/health"
+    origin = "https://malicious.example"
+    for request in (
+        Request(base, method="OPTIONS", headers={"Origin": origin}),
+        Request(base, data=b"{}", method="POST", headers={"Origin": origin, "Content-Type": "text/plain"}),
+    ):
+        with pytest.raises(HTTPError) as response:
+            urlopen(request)
+        assert response.value.code == 403
+
+
+def test_worker_does_not_publish_cors_access_for_local_api(server_port):
+    request = Request(f"http://127.0.0.1:{server_port}/health")
+    with urlopen(request) as response:
+        assert response.status == 200
+        assert response.headers.get("Access-Control-Allow-Origin") is None
+def test_worker_limits_chunked_request_bodies(server_port, monkeypatch):
+    import http.client
+    import worker_server
+
+    monkeypatch.setattr(worker_server, "MAX_REQUEST_BYTES", 8)
+    conn = http.client.HTTPConnection("127.0.0.1", server_port)
+    conn.putrequest("POST", "/api/ai/validate")
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Transfer-Encoding", "chunked")
+    conn.endheaders()
+    conn.send(b"9\r\n123456789\r\n0\r\n\r\n")
+
+    response = conn.getresponse()
+    body = json.loads(response.read().decode("utf-8"))
+    conn.close()
+
+    assert response.status == 413
+    assert body["code"] == "ERR_REQUEST_TOO_LARGE"
+    assert "limit" in body["error"]
+def test_worker_accepts_empty_chunked_json_body(server_port):
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", server_port)
+    conn.putrequest("POST", "/api/transcribe/cancel")
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Transfer-Encoding", "chunked")
+    conn.endheaders()
+    conn.send(b"0\r\n\r\n")
+
+    response = conn.getresponse()
+    body = json.loads(response.read().decode("utf-8"))
+    conn.close()
+
+    assert response.status == 200
+    assert body["success"] is True
+def test_worker_rejects_ambiguous_chunked_framing(server_port):
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", server_port)
+    conn.putrequest("POST", "/api/ai/validate")
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Transfer-Encoding", "chunked")
+    conn.putheader("Content-Length", "0")
+    conn.endheaders()
+    conn.send(b"0\r\n\r\n")
+
+    response = conn.getresponse()
+    body = json.loads(response.read().decode("utf-8"))
+    conn.close()
+
+    assert response.status == 400
+    assert body["code"] == "ERR_REQUEST_INVALID"
+    assert "framing" in body["error"]

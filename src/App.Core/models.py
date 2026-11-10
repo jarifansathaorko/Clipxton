@@ -3,9 +3,23 @@ Shared Data Models, Schemas, and Validation Contracts for AI Clipper.
 Canonical timestamps are stored in integer milliseconds (ms).
 """
 
-from typing import List, Optional, Dict, Any, Union
+from typing import List, Optional, Dict, Any, Union, Literal
 from pydantic import BaseModel, Field, field_validator
 import time
+
+CanvasMode = Literal["crop", "fit", "fit_blur", "fit_solid"]
+
+
+def _validate_canvas_color(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return value
+    if len(value) != 7 or value[0] != "#":
+        raise ValueError("Canvas color must use #RRGGBB format")
+    try:
+        int(value[1:], 16)
+    except ValueError as exc:
+        raise ValueError("Canvas color must use #RRGGBB format") from exc
+    return value.upper()
 
 class WordItem(BaseModel):
     word: str
@@ -44,11 +58,13 @@ class HookSuggestion(BaseModel):
 
 class EditPlanSuggestion(BaseModel):
     hook: Optional[HookSuggestion] = None
+    segments: Optional[List[Dict[str, Any]]] = None
 
 class RawClipSuggestion(BaseModel):
     id: Union[int, str]
-    start_sec: float = Field(ge=0.0)
-    end_sec: float = Field(ge=0.0)
+    start_sec: Optional[float] = Field(default=None, ge=0.0)
+    end_sec: Optional[float] = Field(default=None, ge=0.0)
+    segments: Optional[List[Dict[str, Any]]] = None
     title: str = Field(min_length=1, max_length=150)
     rationale: str = Field(min_length=1)
     tags: List[str] = Field(default_factory=list)
@@ -73,7 +89,9 @@ class NormalizedClip(BaseModel):
     export_status: str = "idle" # "idle", "queued", "exporting", "completed", "failed"
     exported_file_path: Optional[str] = None
     crop_x_percent: Optional[float] = 0.5 # 0.0=left, 0.5=center, 1.0=right
-    crop_mode: Optional[str] = None # "crop" (fill/pan) or "fit" (letterbox). None inherits ProjectSettings
+    crop_mode: Optional[CanvasMode] = None # None inherits ProjectSettings
+    canvas_bg_color: Optional[str] = None # None inherits ProjectSettings
+    blur_strength: Optional[int] = Field(default=None, ge=0, le=50)
     custom_subtitle_text: Optional[str] = None
     subtitle_pos_x_percent: Optional[float] = None # 0.0 to 1.0 (horizontal center)
     subtitle_pos_y_percent: Optional[float] = None # 0.0 to 1.0 (vertical center)
@@ -97,6 +115,8 @@ class NormalizedClip(BaseModel):
     on_screen_text_font_size: Optional[int] = 24 # Font size in preview px
     on_screen_text_font_family: Optional[str] = None
     on_screen_text_color: Optional[str] = None
+    on_screen_text_background_box: Optional[str] = None
+    on_screen_text_shadow: Optional[bool] = None
     on_screen_text_case: Optional[str] = None
     on_screen_text_stroke_color: Optional[str] = '#000000'
     on_screen_text_stroke_width: Optional[int] = 2
@@ -113,10 +133,16 @@ class NormalizedClip(BaseModel):
     hook_end_ms: Optional[int] = None
     hook_reason: Optional[str] = None
     replay_hook_in_context: Optional[bool] = None
+    segments: Optional[List[Dict[str, Any]]] = None
     detected_silences: Optional[List[Dict[str, int]]] = None
     censored_intervals: Optional[List[Dict[str, Any]]] = None
     preview_video_path: Optional[str] = None
     edit_plan: Optional[Dict[str, Any]] = None
+
+    @field_validator("canvas_bg_color")
+    @classmethod
+    def validate_canvas_bg_color(cls, value):
+        return _validate_canvas_color(value)
 
 class MediaMetadata(BaseModel):
     file_path: str
@@ -154,6 +180,12 @@ class SubtitleConfig(BaseModel):
     title_font_family: Optional[str] = "Arial"
     title_font_size: Optional[int] = 24
     title_color: Optional[str] = "#FFFFFF"
+    title_stroke_color: Optional[str] = "#000000"
+    title_stroke_width: Optional[int] = 2
+    title_case: Optional[str] = "uppercase"
+    title_width_percent: Optional[float] = 0.82
+    title_background_box: Optional[str] = "none"
+    title_shadow: Optional[bool] = True
     title_pos_x_percent: Optional[float] = 0.5
     title_pos_y_percent: Optional[float] = 0.18
 
@@ -168,12 +200,18 @@ class ProjectSettings(BaseModel):
     aspect_ratio: str = "9:16"  # "9:16", "16:9", "1:1"
     resolution: str = "1080p"   # "1080p", "720p", "source"
     crop_x_percent: float = 0.5 # center crop by default
-    crop_mode: str = "crop"     # "crop" (fill/pan) or "fit" (letterbox fit to screen)
+    crop_mode: CanvasMode = "crop" # "fit" remains supported for older project manifests
+    canvas_bg_color: str = "#000000"
+    blur_strength: int = Field(default=20, ge=0, le=50)
     genre: str = "general"
+    content_type: str = "podcast"
     clip_count: int = 10
     min_duration_sec: int = 15
     max_duration_sec: int = 60
     subtitle_style: SubtitleConfig = Field(default_factory=SubtitleConfig)
+    # Transient CSS-pixel reference from the live preview, supplied only while exporting.
+    # It keeps ASS typography proportional when the preview canvas is resized.
+    preview_canvas_height: Optional[float] = Field(default=None, gt=1.0, le=20000.0)
     burn_in_title: Optional[bool] = True # Global toggle for burning in on-screen title text
     gpu_acceleration: str = "auto" # "auto", "nvenc", "qsv", "amf", "cpu"
     output_directory: Optional[str] = None
@@ -204,9 +242,15 @@ class ProjectSettings(BaseModel):
     censor_sound_effect: str = "beep" # "beep", "mute"
     censor_beep_frequency: int = 1000
     censor_boundary_pad_ms: int = 40
+    loudness_normalization_enabled: bool = False
+
+    @field_validator("canvas_bg_color")
+    @classmethod
+    def validate_canvas_bg_color(cls, value):
+        return _validate_canvas_color(value)
 
 class ProjectManifest(BaseModel):
-    version: str = "2.1.0"
+    version: str = "2.2.0"
     project_id: str
     name: str
     created_at: str = Field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))

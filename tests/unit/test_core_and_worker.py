@@ -313,7 +313,9 @@ def test_subtitles_generation(tmp_path):
     with open(custom_ass, "r", encoding="utf-8") as f:
         custom_ass_content = f.read()
         assert "Manually edited hook caption!" in custom_ass_content
-        assert ",3,4,2," in custom_ass_content  # BorderStyle 3 (box)
+        style_default = next(l for l in custom_ass_content.splitlines() if l.startswith("Style: Default"))
+        style_fields = style_default.split(",")
+        assert style_fields[15] == "3"  # BorderStyle 3 (box)
 
     # Test custom dragged 2D subtitle positioning
     clip_dragged = NormalizedClip(

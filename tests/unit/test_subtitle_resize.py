@@ -136,6 +136,38 @@ def test_generate_ass_file_fallback_to_style_font_size():
         assert f"Style: Default,Arial,{expected_scaled_font_size}" in content
 
 
+def test_generate_ass_file_uses_live_preview_canvas_height_for_typography():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ass_path = os.path.join(tmpdir, "test_live_preview_height.ass")
+        clip = NormalizedClip(
+            id="c_live_preview_height",
+            original_start_ms=0,
+            original_end_ms=5000,
+            start_ms=0,
+            end_ms=5000,
+            title="Live Preview Height",
+            rationale="Verify the export uses the resized preview canvas as its scale reference",
+            subtitle_font_size=24,
+            on_screen_text_font_size=24
+        )
+        style = SubtitleConfig(preset="tiktok_pop", font_size=24)
+
+        generate_ass_file(
+            clip,
+            None,
+            style,
+            ass_path,
+            1080,
+            1920,
+            preview_canvas_height=400.0
+        )
+
+        content = open(ass_path, "r", encoding="utf-8").read()
+        expected_size = int(round(24 * (1920 / 400.0)))
+        assert f"Style: Default,Arial,{expected_size}" in content
+        assert f"Style: TitleHeader,Arial,{expected_size}" in content
+
+
 def test_normalized_clip_logo_fields():
     clip = NormalizedClip(
         id="c_logo",

@@ -589,7 +589,7 @@ test('12. Cloud AI Clips Generation - validates entitlement, rate limit, normali
       device_id: deviceId,
       prompt_text: 'This is the complete transcript with timestamps...',
       media_duration_ms: 120000,
-      clip_count: 5
+      clip_count: 2
     });
 
     assert.strictEqual(aiRes.status, 200);

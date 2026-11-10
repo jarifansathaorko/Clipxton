@@ -636,7 +636,7 @@
                   <div class="clip-format-item">
                     <label for="deck-min-dur">Min Duration (seconds)</label>
                     <div class="stepper-input-wrap">
-                      <input type="number" id="deck-min-dur" min="5" max="300" value="15" placeholder="e.g. 15">
+                      <input type="number" id="deck-min-dur" min="5" max="300" value="30" placeholder="e.g. 15">
                       <span class="dur-unit-badge">sec</span>
                     </div>
                   </div>
@@ -646,6 +646,19 @@
                       <input type="number" id="deck-max-dur" min="10" max="600" value="60" placeholder="e.g. 60">
                       <span class="dur-unit-badge">sec</span>
                     </div>
+                  </div>
+                </div>
+
+                <div class="clip-content-type-row">
+                  <div class="clip-format-item clip-content-type-item">
+                    <label for="deck-content-type-select">Type of clips</label>
+                    <select id="deck-content-type-select" class="clip-select-control">
+                      <option value="podcast" selected>Podcast</option>
+                      <option value="irl">IRL content</option>
+                      <option value="gaming">Gaming clip</option>
+                      <option value="montage_mixup">Montage mixup</option>
+                    </select>
+                    <p class="clip-content-type-help" id="clip-content-type-help">Find strong podcast exchanges, stories, and reveals.</p>
                   </div>
                 </div>
 
@@ -1156,6 +1169,8 @@
                         <select id="sub-custom-bg">
                           <option value="none" selected>None</option>
                           <option value="boxed">Boxed</option>
+                          <option value="semi_black">Semi-Black Box</option>
+                          <option value="solid_black">Solid Black Box</option>
                           <option value="highlight">Highlight</option>
                         </select>
                         <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px;">
@@ -1293,6 +1308,7 @@
 
             <h2 class="loading-heading-text">Generating <span class="accent-gradient-text">AI Clips</span></h2>
             <p class="loading-sub-desc">Hang tight! Our AI is analyzing your video to find the most engaging moments.</p>
+            <p class="loading-request-summary" id="loading-request-summary"></p>
 
             <div class="loading-bar-row">
               <div class="loading-bar-track">
@@ -1374,6 +1390,8 @@
                         </svg>
                         <span>Fit to Screen</span>
                       </button>
+                      <button class="framing-btn" id="btn-mode-fit-blur" data-mode="fit_blur" title="Fill empty canvas with a blurred, darkened copy of the video">Blur Fill</button>
+                      <button class="framing-btn" id="btn-mode-fit-solid" data-mode="fit_solid" title="Fit the full video on a solid color canvas">Solid Fill</button>
                     </div>
                   </div>
 
@@ -1393,6 +1411,7 @@
                 <!-- Video Viewport with Overlays -->
                 <div class="video-viewport mode-crop ratio-9-16" id="video-viewport">
                   <div class="viewport-canvas" id="viewport-canvas">
+                    <video id="preview-bg-player" class="preview-canvas-blur" preload="metadata" muted playsinline aria-hidden="true"></video>
                     <video id="preview-player" preload="metadata"></video>
                     
                     <!-- Visual Draggable Crop Guide Overlay -->
@@ -1498,6 +1517,13 @@
                     <span id="crop-x-val" class="crop-bar-val">Center (50%)</span>
                     <button class="btn btn-xs btn-outline" id="btn-crop-center" title="Reset crop pan to center">Reset 50%</button>
                   </div>
+                  <div class="canvas-options-inner" id="canvas-options-inner" style="display: none; align-items: center; gap: 12px; width: 100%;">
+                    <label for="canvas-bg-color">Canvas color</label>
+                    <input type="color" id="canvas-bg-color" value="#000000" aria-label="Canvas background color">
+                    <label for="canvas-blur-strength">Background blur</label>
+                    <input type="range" id="canvas-blur-strength" min="0" max="50" step="1" value="20" aria-label="Background blur strength">
+                    <span id="canvas-blur-value">20</span>
+                  </div>
                   <div class="fit-info-inner" id="fit-info-inner" style="display: none; align-items: center; gap: 8px; width: 100%; color: var(--text-muted); font-size: 11px;">
                     <span class="badge-subtle">Fit to Screen Active</span>
                     <span>Entire video fitted horizontally with letterbox padding (no edges cropped).</span>
@@ -1548,9 +1574,6 @@
                   </div>
                 </div>
               </div>
-
-              <!-- Stage Editing Options Slot (Clipxton V2 AI-Assisted Editing Engine) -->
-              <div id="stage-editing-options-slot" class="stage-editing-options-slot"></div>
 
             </section>
 
@@ -1788,6 +1811,8 @@
                       <select id="adv-sub-bg" class="select-custom adv-select">
                         <option value="none">None (Transparent)</option>
                         <option value="boxed">Dark Box</option>
+                        <option value="semi_black">Semi-Black Box</option>
+                        <option value="solid_black">Solid Black Box</option>
                         <option value="highlight">Accent Box</option>
                       </select>
                     </div>

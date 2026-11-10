@@ -39,3 +39,4 @@ dev_keys/
 skills-lock.json
 
 .license_store/
+.gsd_state.json

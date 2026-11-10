@@ -175,6 +175,13 @@ test('5. Timeline Engine — Silence Slicing & Hook-to-Context Plan Generation',
   assert.strictEqual(planNoReplay.segments[0].role, 'hook');
   assert.strictEqual(planNoReplay.segments[1].role, 'context_pre_hook');
   assert.strictEqual(planNoReplay.segments[2].role, 'context_post_hook');
+  const mixedPlan = { segments: [
+    { role: 'hook', sourceStartMs: 20000, sourceEndMs: 23000, outputStartMs: 0, outputEndMs: 3000 },
+    { role: 'context', sourceStartMs: 20000, sourceEndMs: 30000, outputStartMs: 3000, outputEndMs: 13000 },
+    { role: 'climax', sourceStartMs: 25000, sourceEndMs: 30000, outputStartMs: 13000, outputEndMs: 18000 }
+  ] };
+  assert.strictEqual(mapOutputTimeToSource(3000, mixedPlan), 20000, 'segment boundaries resolve to the next segment');
+  assert.strictEqual(mapSourceTimeToOutput(26000, mixedPlan, 'climax'), 14000, 'preferred role matches exact hook/context/climax role');
 });
 
 test('6. Timeline Engine — Transcript Word Remapping with Censor Style', () => {
@@ -220,7 +227,7 @@ test('7. Hook-to-Context Preview Player Contracts', () => {
   assert(js.includes('function syncPlaybackPhaseAfterSeek('), 'renderer.js must implement syncPlaybackPhaseAfterSeek');
 
   // 2. Initial playback seek contracts: starts at hook moment when hook is present
-  assert(js.includes("playheadSec = hookInfo ? (hookInfo.hookStartMs / 1000.0) : targetSec"), 'selectClip must set playhead to hook start');
+  assert(js.includes("playheadSec = clipSegments.length > 1") && js.includes("hookInfo ? (hookInfo.hookStartMs / 1000.0) : targetSec"), 'selectClip must start spliced clips at their first segment and hook clips at the hook');
   assert(js.includes("state.clipPlaybackPhase = hookInfo ? 'hook' : 'context'"), 'selectClip must set initial playback phase to hook');
 
   // 3. Playback transition & looping contracts
@@ -254,6 +261,68 @@ test('7. Hook-to-Context Preview Player Contracts', () => {
   assert(css.includes('.timeline-hook-highlight'), 'styles.css must style .timeline-hook-highlight');
 });
 
+test('7a. Out-of-order segment preview state and effective timeline duration', () => {
+  const { resolveSourceSegmentIndex, getEffectiveClipDurationMs } = timelineEngine;
+  const segments = [
+    { sourceStartMs: 143000, sourceEndMs: 150000 },
+    { sourceStartMs: 20000, sourceEndMs: 150000 },
+    { sourceStartMs: 143000, sourceEndMs: 150000 }
+  ];
+
+  assert.strictEqual(resolveSourceSegmentIndex(segments, 30000, 0), 1,
+    'A seek to an earlier context interval must resolve independently of segment order');
+  assert.strictEqual(resolveSourceSegmentIndex(segments, 145000, 0), 0,
+    'An overlapping replay interval must retain the current segment');
+  assert.strictEqual(resolveSourceSegmentIndex(segments, 145000, 1), 1,
+    'Repeated source intervals must not jump back to the first segment');
+  assert.strictEqual(resolveSourceSegmentIndex(segments, 190000, -1), 0,
+    'A seek outside all cuts must resolve deterministically to the nearest segment');
+
+  assert.strictEqual(getEffectiveClipDurationMs({
+    start_ms: 20000,
+    end_ms: 150000,
+    segments: [
+      { start_ms: 143000, end_ms: 150000 },
+      { start_ms: 20000, end_ms: 35000 }
+    ]
+  }), 22000, 'Spliced duration must sum segment lengths instead of using the bounding range');
+  assert.strictEqual(getEffectiveClipDurationMs({
+    start_ms: 0,
+    end_ms: 390000,
+    edit_plan: { output_duration_ms: 15000 },
+    segments: [{ start_ms: 0, end_ms: 100000 }]
+  }), 15000, 'Explicit edit-plan duration must take precedence');
+  const trimmedPlan = timelineEngine.buildClientEditPlan({
+    clipStartMs: 12000,
+    clipEndMs: 40000,
+    segments: [
+      { start_ms: 10000, end_ms: 20000, role: 'hook' },
+      { start_ms: 30000, end_ms: 50000, role: 'context' }
+    ],
+    removeSilences: false
+  });
+  assert.strictEqual(trimmedPlan.segments[0].sourceStartMs, 12000,
+    'A clip In boundary must constrain the first spliced interval');
+  assert.strictEqual(trimmedPlan.segments[1].sourceEndMs, 40000,
+    'A clip Out boundary must constrain the final spliced interval');
+  assert.strictEqual(trimmedPlan.outputDurationMs, 18000,
+    'The trimmed plan duration must sum the remaining segment slices');
+
+  const handler = js.slice(js.indexOf('function handleVideoTimeUpdate()'), js.indexOf('function findNearestClipSegment'));
+  assert(handler.includes('state.currentSegmentIndex'), 'Playback must use a discrete segment index');
+  assert(!handler.includes('segs.findIndex'), 'Playback must not search source intervals on every time update');
+  assert(handler.includes('state.pendingSegmentSeek'), 'Seeking must resynchronize the active segment');
+  assert(js.includes('timeline-segment-highlight'), 'Spliced cuts must render as separate timeline ranges');
+  assert(js.includes('setInButton.disabled = hasMultiSegments') && js.includes('setOutButton.disabled = hasMultiSegments'),
+    'In/Out controls must be disabled for spliced clips');
+  const blurSync = js.slice(js.indexOf('function syncCanvasPreviewBackground'), js.indexOf('function setCanvasBackgroundColor'));
+  assert(blurSync.includes('> 0.4'), 'Blur preview should tolerate at least 0.4s of drift before seeking');
+  assert(!blurSync.includes('background.play'), 'The blur layer must not decode continuously during playback');
+  assert(blurSync.includes("['play', 'pause', 'seeked']"), 'Blur frame sync must use discrete player events');
+  assert(js.includes('requested_clip_count:'), 'AI validation must receive the requested clip count');
+  assert(js.includes('setClipInPoint()') && js.includes('setClipOutPoint()'), 'Trim actions must remain guarded for multi-segment clips');
+});
+
 test('8. Compact "Apply to all" and "Export SRT" Toggle Buttons Contracts', () => {
   // 1. HTML button elements & class contracts
   assert(html.includes('id="btn-toggle-apply-all"'), 'index.html must include btn-toggle-apply-all');
@@ -274,21 +343,17 @@ test('8. Compact "Apply to all" and "Export SRT" Toggle Buttons Contracts', () =
   assert(js.includes('state.exportSrt !== undefined'), 'getEffectiveExportSettings must respect state.exportSrt');
 });
 
-test('9. Stage Workspace Editing Options Slot & Multi-Step Dynamic Relocation', () => {
-  // 1. Slots defined in index.html for Step 1 (Generation) and Step 2 (Stage / Clip Review)
+test('9. Editing Options Stay on the Customization Step', () => {
+  // The user sets editing options on the customization step; review should not repeat them.
   assert(html.includes('id="step1-editing-options-slot"'), 'index.html must include step1-editing-options-slot');
-  assert(html.includes('id="stage-editing-options-slot"'), 'index.html must include stage-editing-options-slot');
+  assert(!html.includes('id="stage-editing-options-slot"'), 'review must not contain a duplicate editing-options slot');
+  assert(!css.includes('.stage-editing-options-slot'), 'styles.css must not style a review-stage editing-options slot');
 
-  // 2. CSS styles for stage slot
-  assert(css.includes('.stage-editing-options-slot'), 'styles.css must style .stage-editing-options-slot');
-  assert(css.includes('.stage-editing-options-slot .editing-options-container'), 'styles.css must style editing-options-container inside stage slot');
-  assert(css.includes('.stage-editing-options-slot .editing-popover'), 'styles.css must adjust popover direction for stage slot');
-
-  // 3. Dynamic relocation in renderGeneratorSubviews
+  // Controls remain in the customization section in every generator step.
   assert(js.includes("editingOptions && step1Slot && editingOptions.parentElement !== step1Slot"), 'renderGeneratorSubviews must relocate editing options to step 1');
-  assert(js.includes("editingOptions && stageSlot && editingOptions.parentElement !== stageSlot"), 'renderGeneratorSubviews must relocate editing options to stage');
+  assert(!js.includes('stage-editing-options-slot'), 'renderer must not relocate editing options into the review stage');
 
-  // 4. Project load auto-healing & pre-render restoration contracts
+  // Project load auto-healing & pre-render restoration contracts.
   assert(js.includes("hasAnyClipHooks && s.hook_to_context_enabled === false"), 'loadProjectById must auto-heal hook_to_context_enabled for hook-enabled projects');
   assert(js.includes("toggleHook.checked = Boolean(s.hook_to_context_enabled)"), 'loadProjectById must restore toggleHook.checked before renderClipsDeck');
 });

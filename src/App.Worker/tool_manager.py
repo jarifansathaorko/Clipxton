@@ -597,11 +597,8 @@ def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None)
     Prefers proprietary encrypted binary containers (.dat), checks all aliases, and masks underlying identifiers.
     """
     import huggingface_hub
-
-    norm_id = "base" if model_id in ["base", "base.en", "v1"] else "large-v3-turbo"
-    item = next((m for m in WHISPER_MODELS_CATALOG if m["id"] == norm_id), None)
-    
-    if norm_id == "base":
+    if model_id in ["base", "base.en", "v1"]:
+        norm_id = "base"
         candidates = [
             "engine_core_v1.dat",
             "models--Systran--faster-whisper-base",
@@ -611,7 +608,8 @@ def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None)
             "base",
             "base.en"
         ]
-    else:
+    elif model_id in ["large-v3-turbo", "large-v3", "large", "v2"]:
+        norm_id = "large-v3-turbo"
         candidates = [
             "engine_core_v2.dat",
             "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo",
@@ -622,6 +620,14 @@ def check_whisper_model_status(model_id: str, storage_dir: Optional[str] = None)
             "large-v3-turbo",
             "large-v3"
         ]
+    else:
+        norm_id = model_id
+        candidates = [
+            f"models--Systran--faster-whisper-{model_id}",
+            f"faster-whisper-{model_id}",
+            model_id
+        ]
+    item = next((m for m in WHISPER_MODELS_CATALOG if m["id"] == norm_id), None)
 
     installed = False
     local_path = ""

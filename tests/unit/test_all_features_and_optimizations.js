@@ -501,15 +501,20 @@ test('16. 1:1 True WYSIWYG Export Parity: Accurate Subtitle Sizing, Preset Forwa
     'getEffectiveExportSettings must forward active clip title font size');
   assert(js.includes("title_width_percent: titleWidthPct"),
     'getEffectiveExportSettings must forward title box width percentage');
+  assert(js.includes('s.preview_canvas_height = previewCanvasHeight'),
+    'Export must capture the live preview canvas height as its typography scale reference');
   assert(js.includes("getEffectiveExportSettings(clip)"),
     'exportSingleClip and batch export must pass clip instance to getEffectiveExportSettings');
+  assert(/\.subtitle-drag-badge\s*\{\s*position:\s*absolute/.test(css) && /\.onscreen-text-drag-badge\s*\{\s*position:\s*absolute/.test(css),
+    'Preview drag badges must stay out of the rendered text layout so they cannot shift the title or subtitles');
 
   // 4. Two-line balanced title wrapping simulation contract
   const targetWidth = 1080;
   const targetHeight = 1920;
+  const previewCanvasHeight = 400;
   const titleFontSize = 24;
   const effTitleW = 0.82;
-  const scaleFactor = targetHeight / 380.0;
+  const scaleFactor = targetHeight / previewCanvasHeight;
   const scaledTitleSize = Math.max(16, Math.round(titleFontSize * scaleFactor)); // 121
   const maxLineLen = Math.max(18, Math.floor((targetWidth * effTitleW) / Math.max(1, scaledTitleSize * 0.38))); // ~19
 
@@ -537,7 +542,7 @@ test('16. 1:1 True WYSIWYG Export Parity: Accurate Subtitle Sizing, Preset Forwa
   // 5. Medium font size scaling simulation contract
   const subMediumSize = 24;
   const scaledSubSize = Math.max(16, Math.round(subMediumSize * scaleFactor));
-  assert.strictEqual(scaledSubSize, 121, 'Medium (24px) font size must scale to 121px on 1080x1920 video canvas');
+  assert.strictEqual(scaledSubSize, 115, 'Medium (24px) font size must scale from the live preview canvas height');
 });
 
 test('17. Model Card Locking, Post-License Onboarding Modal & Already Downloaded Verification Contract', () => {

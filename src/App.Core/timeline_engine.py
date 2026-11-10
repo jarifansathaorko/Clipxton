@@ -61,7 +61,7 @@ class EditPlan(BaseModel):
         """
         results: List[int] = []
         for seg in self.segments:
-            if seg.source_start_ms <= source_ms <= seg.source_end_ms:
+            if seg.source_start_ms <= source_ms < seg.source_end_ms:
                 offset = source_ms - seg.source_start_ms
                 results.append(seg.output_start_ms + offset)
         return results
@@ -72,8 +72,10 @@ class EditPlan(BaseModel):
         and corresponding segment.
         Returns (source_ms, segment) or None if out of bounds.
         """
-        for seg in self.segments:
-            if seg.output_start_ms <= output_ms <= seg.output_end_ms:
+        for index, seg in enumerate(self.segments):
+            in_segment = seg.output_start_ms <= output_ms < seg.output_end_ms
+            is_final_endpoint = index == len(self.segments) - 1 and output_ms == seg.output_end_ms
+            if in_segment or is_final_endpoint:
                 offset = output_ms - seg.output_start_ms
                 return (seg.source_start_ms + offset, seg)
         if self.segments and output_ms > self.segments[-1].output_end_ms:
@@ -211,7 +213,8 @@ def build_edit_plan(
     hook_end_ms: Optional[int] = None,
     detected_silences: Optional[List[Dict[str, int]]] = None,
     censored_words_matches: Optional[List[Tuple[int, int, str]]] = None,
-    custom_replay_hook: Optional[bool] = None
+    custom_replay_hook: Optional[bool] = None,
+    segments: Optional[List[Dict[str, Any]]] = None
 ) -> EditPlan:
     """
     Constructs a unified, deterministic EditPlan for a clip incorporating
@@ -228,71 +231,98 @@ def build_edit_plan(
 
     replay_hook = custom_replay_hook if custom_replay_hook is not None else getattr(settings, "replay_hook_in_context", True)
 
-    # 1. Base retained intervals after silence removal
-    if remove_silences and detected_silences:
-        retained_slices = slice_intervals_excluding_silences(
-            start_ms=start_ms,
-            end_ms=end_ms,
-            silences=detected_silences,
-            min_pause_ms=min_pause,
-            retained_pause_ms=retained_pause
-        )
-    else:
-        retained_slices = [(start_ms, end_ms)]
-
-    # Validate hook timestamps
     valid_hook = False
-    h_s, h_e = 0, 0
-    if hook_enabled and hook_start_ms is not None and hook_end_ms is not None:
-        h_s = max(start_ms, hook_start_ms)
-        h_e = min(end_ms, hook_end_ms)
-        if h_e - h_s >= 1000:  # At least 1.0 second hook
-            valid_hook = True
-
-    # 2. Build output segment definitions
     raw_segments: List[Tuple[str, int, int]] = []  # (role, source_start_ms, source_end_ms)
 
-    if valid_hook:
-        # Hook slice(s)
+    if segments and len(segments) > 0:
+        # MULTI-SEGMENT / MOMENT MIX-UP: Build cuts directly from custom segments
+        for seg_item in segments:
+            s_role = str(seg_item.get("role", "context")).strip() or "context"
+            if s_role == "hook":
+                valid_hook = True
+            s_s = seg_item.get("start_ms")
+            if s_s is None and "start_sec" in seg_item:
+                s_s = int(float(seg_item["start_sec"]) * 1000)
+            elif s_s is None and "start" in seg_item:
+                s_s = int(float(seg_item["start"]) * 1000)
+
+            s_e = seg_item.get("end_ms")
+            if s_e is None and "end_sec" in seg_item:
+                s_e = int(float(seg_item["end_sec"]) * 1000)
+            elif s_e is None and "end" in seg_item:
+                s_e = int(float(seg_item["end"]) * 1000)
+
+            if s_s is not None and s_e is not None and s_e > s_s:
+                if remove_silences and detected_silences:
+                    sub_slices = slice_intervals_excluding_silences(
+                        start_ms=s_s,
+                        end_ms=s_e,
+                        silences=detected_silences,
+                        min_pause_ms=min_pause,
+                        retained_pause_ms=retained_pause
+                    )
+                    for ss, se in sub_slices:
+                        if se > ss:
+                            raw_segments.append((s_role, ss, se))
+                else:
+                    raw_segments.append((s_role, s_s, s_e))
+    else:
+        # 1. Base retained intervals after silence removal
         if remove_silences and detected_silences:
-            hook_slices = slice_intervals_excluding_silences(
-                start_ms=h_s,
-                end_ms=h_e,
+            retained_slices = slice_intervals_excluding_silences(
+                start_ms=start_ms,
+                end_ms=end_ms,
                 silences=detected_silences,
                 min_pause_ms=min_pause,
                 retained_pause_ms=retained_pause
             )
         else:
-            hook_slices = [(h_s, h_e)]
+            retained_slices = [(start_ms, end_ms)]
 
-        for hs, he in hook_slices:
-            if he > hs:
-                raw_segments.append(("hook", hs, he))
+        # Validate hook timestamps
+        h_s, h_e = 0, 0
+        if hook_enabled and hook_start_ms is not None and hook_end_ms is not None:
+            h_s = max(start_ms, hook_start_ms)
+            h_e = min(end_ms, hook_end_ms)
+            if h_e - h_s >= 1000:  # At least 1.0 second hook
+                valid_hook = True
 
-        # Context slice(s)
-        if replay_hook:
-            # Full context with hook appearing again at chronological position
+        if valid_hook:
+            # Hook slice(s)
+            if remove_silences and detected_silences:
+                hook_slices = slice_intervals_excluding_silences(
+                    start_ms=h_s,
+                    end_ms=h_e,
+                    silences=detected_silences,
+                    min_pause_ms=min_pause,
+                    retained_pause_ms=retained_pause
+                )
+            else:
+                hook_slices = [(h_s, h_e)]
+
+            for hs, he in hook_slices:
+                if he > hs:
+                    raw_segments.append(("hook", hs, he))
+
+            # Context slice(s)
+            if replay_hook:
+                for cs, ce in retained_slices:
+                    if ce > cs:
+                        raw_segments.append(("context", cs, ce))
+            else:
+                for cs, ce in retained_slices:
+                    if cs < h_s:
+                        seg_end = min(ce, h_s)
+                        if seg_end > cs:
+                            raw_segments.append(("context", cs, seg_end))
+                    if ce > h_e:
+                        seg_start = max(cs, h_e)
+                        if ce > seg_start:
+                            raw_segments.append(("context", seg_start, ce))
+        else:
             for cs, ce in retained_slices:
                 if ce > cs:
                     raw_segments.append(("context", cs, ce))
-        else:
-            # Context without repeating the hook: before hook and after hook
-            for cs, ce in retained_slices:
-                # Part before hook
-                if cs < h_s:
-                    seg_end = min(ce, h_s)
-                    if seg_end > cs:
-                        raw_segments.append(("context", cs, seg_end))
-                # Part after hook
-                if ce > h_e:
-                    seg_start = max(cs, h_e)
-                    if ce > seg_start:
-                        raw_segments.append(("context", seg_start, ce))
-    else:
-        # No hook: standard context sequence
-        for cs, ce in retained_slices:
-            if ce > cs:
-                raw_segments.append(("context", cs, ce))
 
     # 3. Assemble OutputSegments with strict millisecond timeline
     segments: List[OutputSegment] = []
@@ -310,11 +340,14 @@ def build_edit_plan(
         segments.append(seg)
         current_out += dur
 
+    eff_start_ms = min(s.source_start_ms for s in segments) if segments else start_ms
+    eff_end_ms = max(s.source_end_ms for s in segments) if segments else end_ms
+
     plan = EditPlan(
         schema_version="2.0",
         clip_id=clip_id,
-        source_start_ms=start_ms,
-        source_end_ms=end_ms,
+        source_start_ms=eff_start_ms,
+        source_end_ms=eff_end_ms,
         output_duration_ms=current_out,
         segments=segments,
         audio_effects=[],

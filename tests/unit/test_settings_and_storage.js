@@ -802,3 +802,18 @@ test('20. On-Screen Title Hook & Text Burn-in Contracts', () => {
     // 5. Burn-in title toggle simulation
     assert(freshJs.includes('s.burn_in_title = isBurnInTitle;'), 'getEffectiveExportSettings must include burn_in_title');
 });
+
+test('21. Canvas Framing — Blur/Solid Modes, Live Controls & Manifest Persistence', () => {
+    assert(html.includes('data-mode="fit_blur"'));
+    assert(html.includes('data-mode="fit_solid"'));
+    assert(html.includes('id="canvas-bg-color"'));
+    assert(html.includes('id="canvas-blur-strength"'));
+    assert(js.includes("supportedModes = ['crop', 'fit', 'fit_blur', 'fit_solid']"));
+    assert(js.includes('function setCanvasBackgroundColor(value)'));
+    assert(js.includes('function setCanvasBlurStrength(value)'));
+    assert(js.includes('debouncedSaveProject()'));
+    assert(css.includes('.video-viewport.mode-fit-blur .viewport-canvas'));
+    assert(css.includes('.video-viewport.mode-fit-solid .viewport-canvas'));
+    assert(js.includes('syncCanvasPreviewBackground()'));
+    assert(js.includes("previewBackgroundVideo.addEventListener('loadedmetadata', syncCanvasPreviewBackground)"), 'Blur preview must sync after background metadata loads');
+});

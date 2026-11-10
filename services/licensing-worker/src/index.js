@@ -203,8 +203,42 @@ function extractJsonFromText(rawText) {
   return null;
 }
 
-// Normalizes clip list into standard Clipxton NormalizedClip format
-function normalizeClipsFromAi(parsed, mediaDurationSec = 0) {
+function parseAiTimeSeconds(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const text = String(value ?? '').trim();
+  if (!text) return NaN;
+  if (text.includes(':')) {
+    const parts = text.split(':').map(Number);
+    if (parts.some(part => !Number.isFinite(part))) return NaN;
+    return parts.reduce((total, part) => total * 60 + part, 0);
+  }
+  return Number(text);
+}
+
+function trimSegmentedClipOvershoot(segments, maxDurationSec) {
+  const targetMs = Math.round(maxDurationSec * 1000);
+  let excessMs = segments.reduce((sum, segment) => sum + (segment.end_ms - segment.start_ms), 0) - targetMs;
+  if (excessMs <= 0) return true;
+
+  const toleranceMs = Math.min(2000, Math.max(500, Math.round(targetMs * 0.05)));
+  if (excessMs > toleranceMs) return false;
+
+  const trimmed = segments.map(segment => ({ ...segment }));
+  for (const segment of [...trimmed].sort((a, b) => (b.end_ms - b.start_ms) - (a.end_ms - a.start_ms))) {
+    const availableMs = Math.max(0, segment.end_ms - segment.start_ms - 500);
+    const trimMs = Math.min(excessMs, availableMs);
+    segment.end_ms -= trimMs;
+    excessMs -= trimMs;
+    if (excessMs <= 0) {
+      segments.splice(0, segments.length, ...trimmed);
+      return true;
+    }
+  }
+  return false;
+}
+
+// Normalizes clips while preserving their source segment edit order.
+function normalizeClipsFromAi(parsed, mediaDurationSec = 0, options = {}) {
   let clipsList = [];
   if (Array.isArray(parsed)) {
     clipsList = parsed;
@@ -213,16 +247,41 @@ function normalizeClipsFromAi(parsed, mediaDurationSec = 0) {
   }
 
   const result = [];
+  const minDurationSec = Math.max(1, Number(options.min_duration_sec) || 15);
+  const maxDurationSec = Math.max(minDurationSec, Number(options.max_duration_sec) || 60);
+  const contentType = options.content_type || 'podcast';
   for (let i = 0; i < clipsList.length; i++) {
     const item = clipsList[i];
     if (!item) continue;
-    let startSec = parseFloat(item.start_sec ?? item.start ?? 0);
-    let endSec = parseFloat(item.end_sec ?? item.end ?? 0);
-    if (isNaN(startSec) || startSec < 0) startSec = 0;
-    if (isNaN(endSec) || endSec <= startSec) endSec = startSec + 30;
-    if (mediaDurationSec > 0 && endSec > mediaDurationSec) {
-      endSec = mediaDurationSec;
+    const rawSegments = Array.isArray(item.segments) ? item.segments
+      : (Array.isArray(item.edit_plan?.segments) ? item.edit_plan.segments : []);
+    const segments = rawSegments.map(segment => {
+      if (!segment || typeof segment !== 'object') return null;
+      let start = parseAiTimeSeconds(segment.start_sec ?? segment.start ?? segment.start_time);
+      let end = parseAiTimeSeconds(segment.end_sec ?? segment.end ?? segment.end_time);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+      start = Math.max(0, start);
+      end = mediaDurationSec > 0 ? Math.min(mediaDurationSec, end) : end;
+      return end > start ? { start_ms: Math.round(start * 1000), end_ms: Math.round(end * 1000), role: String(segment.role || 'context') } : null;
+    }).filter(Boolean);
+
+    if (segments.length > 0) {
+      trimSegmentedClipOvershoot(segments, maxDurationSec);
     }
+    if (contentType === 'montage_mixup' && segments.length < 2) continue;
+    let startSec = parseAiTimeSeconds(item.start_sec ?? item.start ?? 0);
+    let endSec = parseAiTimeSeconds(item.end_sec ?? item.end ?? 0);
+    if (segments.length > 0) {
+      startSec = Math.min(...segments.map(segment => segment.start_ms)) / 1000;
+      endSec = Math.max(...segments.map(segment => segment.end_ms)) / 1000;
+    }
+    if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) continue;
+    startSec = Math.max(0, startSec);
+    if (mediaDurationSec > 0) endSec = Math.min(mediaDurationSec, endSec);
+    const finalDuration = segments.length > 0
+      ? segments.reduce((sum, segment) => sum + (segment.end_ms - segment.start_ms), 0) / 1000
+      : endSec - startSec;
+    if (finalDuration < minDurationSec || finalDuration > maxDurationSec) continue;
     const title = String(item.title || `Viral Highlight #${i + 1}`).trim();
     const rationale = String(item.rationale || item.reason || item.hook || '').trim();
     const tags = Array.isArray(item.tags) ? item.tags.map(String) : ['highlight'];
@@ -244,7 +303,8 @@ function normalizeClipsFromAi(parsed, mediaDurationSec = 0) {
       status: 'suggested',
       export_status: 'idle',
       crop_x_percent: 0.5,
-      crop_mode: null
+      crop_mode: null,
+      segments: segments.length > 0 ? segments : undefined
     });
   }
   return result;
@@ -904,6 +964,9 @@ export default {
           media_duration_ms = 0,
           genre = 'general',
           clip_count = 5,
+          min_duration_sec = 15,
+          max_duration_sec = 60,
+          content_type = 'podcast',
           custom_style = ''
         } = body;
 
@@ -999,12 +1062,21 @@ export default {
         const geminiModel = env.GEMINI_MODEL || 'gemini-1.5-flash';
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
 
-        const targetClips = Math.min(Math.max(1, parseInt(clip_count) || 5), 10);
+        const targetClips = Math.min(Math.max(1, parseInt(clip_count) || 5), 50);
+        const minClipDuration = Math.max(1, parseInt(min_duration_sec) || 15);
+        const maxClipDuration = Math.max(minClipDuration, parseInt(max_duration_sec) || 60);
+        const contentTypeKey = ['podcast', 'irl', 'gaming', 'montage_mixup'].includes(content_type) ? content_type : 'podcast';
+        const contentTypeGuidance = {
+          podcast: 'Favor compelling exchanges, strong questions, clear opinions, personal stories, reveals, and conversational payoffs. Preserve speaker context.',
+          irl: 'Favor genuine real-world interactions, surprising events, funny or emotional reactions, and clear context. Do not invent events absent from the transcript.',
+          gaming: 'Favor clutch plays, close calls, wins, losses, funny reactions, unexpected turns, and the short setup needed to understand gameplay.',
+          montage_mixup: 'Every clip MUST include at least two source segments in an intentional playback order. Lead with a hook or payoff when useful. The final assembled duration is the SUM of segment lengths, excluding source gaps. start_sec/end_sec give the earliest/latest source bounds; segments define the assembled sequence.'
+        }[contentTypeKey];
         let focusBlock = '';
         if (custom_style && typeof custom_style === 'string' && custom_style.trim()) {
           focusBlock = `\nCUSTOM CLIPS REQUIREMENT / EDITORIAL FOCUS:\n- Specifically find and prioritize moments matching: "${custom_style.trim()}".\n- Prioritize highlights, topics, or moments aligning with this request.\n`;
         }
-        const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify the top ${targetClips} most engaging, high-retention clips.\n${focusBlock}\nCRITICAL RULES:\n1. Every clip start_sec and end_sec MUST be expressed in decimal seconds (e.g. 14.5, 42.0).\n2. Return between 1 and ${targetClips} clips.\n3. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": 14.5,\n      "end_sec": 42.0,\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
+        const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify exactly ${targetClips} distinct, high-retention clips.\nCONTENT TYPE: ${contentTypeKey.replace('_', ' ').toUpperCase()}. ${contentTypeGuidance}\nEach assembled clip must be between ${minClipDuration} and ${maxClipDuration} seconds inclusive. Whenever a clip uses segments, calculate assembled duration as the sum of each segment's end_sec minus start_sec; exclude source gaps and ignore the outer source bounds for duration. Aim about one second below the maximum when the minimum allows.\n${focusBlock}\nCRITICAL RULES:\n1. All timestamps MUST be decimal seconds.\n2. Return exactly ${targetClips} clips, no more and no fewer.\n3. For Montage Mixup, every clip must have at least two segments with start_sec, end_sec, and role; segment array order is playback order.\n4. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": 14.5,\n      "end_sec": 42.0,\n      "segments": [{"start_sec": 30.0, "end_sec": 34.0, "role": "hook"}, {"start_sec": 14.5, "end_sec": 22.0, "role": "context"}],\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
 
         const geminiPayload = {
           contents: [
@@ -1072,7 +1144,38 @@ export default {
         const parsed = extractJsonFromText(candidateText);
 
         const mediaDurationSec = media_duration_ms > 0 ? (media_duration_ms / 1000) : 0;
-        const normalizedClips = normalizeClipsFromAi(parsed, mediaDurationSec);
+        let normalizedClips = normalizeClipsFromAi(parsed, mediaDurationSec, {
+          min_duration_sec: minClipDuration,
+          max_duration_sec: maxClipDuration,
+          content_type: contentTypeKey
+        });
+
+        if (normalizedClips.length > targetClips) {
+          normalizedClips = normalizedClips
+            .sort((a, b) => (b.score || 0) - (a.score || 0))
+            .slice(0, targetClips)
+            .sort((a, b) => a.start_ms - b.start_ms);
+        }
+
+        if (normalizedClips.length !== targetClips) {
+          await recordAiUsage(env, {
+            licenseId: lic.id,
+            deviceId: device_id,
+            provider: 'gemini',
+            model: geminiModel,
+            promptChars: promptPayload.length,
+            completionChars: candidateText.length,
+            clipCount: normalizedClips.length,
+            durationMs,
+            status: 'error',
+            errorCode: 'ERR_AI_CLIP_COUNT_MISMATCH',
+            ip: clientIp
+          });
+          return jsonResponse({
+            success: false,
+            error: `The AI returned ${normalizedClips.length} valid clips; ${targetClips} were requested. Generate again or use Manual AI Handoff.`
+          }, 422);
+        }
 
         await recordAiUsage(env, {
           licenseId: lic.id,

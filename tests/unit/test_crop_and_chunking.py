@@ -24,6 +24,8 @@ from models import (
 )
 from video_processor import (
     compute_crop_filter,
+    _build_canvas_filter_graph,
+    _get_encoder_fallback_order,
     generate_srt_file,
     generate_ass_file
 )
@@ -336,6 +338,45 @@ def test_compute_crop_filter_fit_to_screen():
     assert "crop=" in filter_crop
 
 
+def test_compute_crop_filter_solid_canvas_color():
+    filter_graph, width, height = compute_crop_filter(
+        src_w=1920,
+        src_h=1080,
+        target_aspect="9:16",
+        crop_x_percent=0.5,
+        resolution_preset="720p",
+        crop_mode="fit_solid",
+        canvas_bg_color="#123456",
+    )
+    assert (width, height) == (720, 1280)
+    assert "pad=w=720:h=1280" in filter_graph
+    assert "color=0x123456" in filter_graph
+
+
+def test_fit_blur_canvas_graph_splits_blurs_darkens_and_overlays():
+    graph = _build_canvas_filter_graph(
+        "vcat", "vbase", "scale=w=1080:h=1920", "fit_blur", 1080, 1920, 20
+    )
+    assert "[vcat]split=2[canvasbgsrc][canvasfgsrc]" in graph
+    assert "boxblur=luma_radius=20:luma_power=2" in graph
+    assert "x='trunc((in_w-out_w)/2)':y='trunc((in_h-out_h)/2)'" in graph
+    assert "eq=brightness=-0.15" in graph
+    assert "overlay=x=(W-w)/2:y=(H-h)/2" in graph
+    assert "force_original_aspect_ratio=decrease" in graph
+
+def test_compute_crop_filter_fit_blur_returns_aspect_preserving_foreground():
+    filter_graph, width, height = compute_crop_filter(
+        src_w=1920,
+        src_h=1080,
+        target_aspect="9:16",
+        crop_x_percent=0.5,
+        resolution_preset="1080p",
+        crop_mode="fit_blur",
+    )
+    assert (width, height) == (1080, 1920)
+    assert "force_original_aspect_ratio=decrease" in filter_graph
+    assert "pad=" not in filter_graph
+
 def test_validate_and_normalize_ai_response_chatgpt_unquoted_timecodes():
     from ai_service import validate_and_normalize_ai_response
 
@@ -447,3 +488,11 @@ def test_subtitle_word_chunking_max_2_to_3(tmp_path):
         text_part = line.split(",", 9)[-1]
         words_in_line = [w for w in k_tag_pattern.sub(" ", text_part).split() if w]
         assert 1 <= len(words_in_line) <= 3, f"Line has {len(words_in_line)} words (must be max 3): {words_in_line}"
+
+
+def test_hardware_encoder_fallback_order_is_nvenc_qsv_amf_cpu():
+    hardware = {"nvenc": True, "qsv": True, "amf": True}
+    assert _get_encoder_fallback_order("h264_nvenc", hardware) == ["h264_qsv", "h264_amf", "libx264"]
+    assert _get_encoder_fallback_order("h264_qsv", hardware) == ["h264_nvenc", "h264_amf", "libx264"]
+    assert _get_encoder_fallback_order("h264_amf", {"amf": True}) == ["libx264"]
+    assert _get_encoder_fallback_order("libx264", hardware) == []

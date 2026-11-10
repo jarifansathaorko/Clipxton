@@ -69,6 +69,15 @@ from media_probe import find_binary, probe_media_file
 
 _HW_ACCEL_CACHE: Optional[Dict[str, Any]] = None
 
+
+def _get_encoder_fallback_order(current_encoder: str, hardware_info: Dict[str, Any]) -> List[str]:
+    """Return usable encoders after the active codec, preserving product priority."""
+    if current_encoder == "libx264":
+        return []
+    candidates = (("h264_nvenc", "nvenc"), ("h264_qsv", "qsv"), ("h264_amf", "amf"))
+    fallbacks = [encoder for encoder, key in candidates if encoder != current_encoder and hardware_info.get(key)]
+    fallbacks.append("libx264")
+    return fallbacks
 def _detect_gpu_devices() -> List[str]:
     """
     Detects physical GPU video controllers on the system.
@@ -248,14 +257,8 @@ def detect_hardware_acceleration(force_refresh: bool = False) -> Dict[str, Any]:
         if "h264_amf" in compiled_encoders:
             result["amf"] = _probe_encoder_functional(ffmpeg_bin, "h264_amf")
 
-        # Pick recommended encoder based on verified functional hardware
-        if vendor == "intel" and result["qsv"]:
-            result["recommended_encoder"] = "h264_qsv"
-        elif vendor == "nvidia" and result["nvenc"]:
-            result["recommended_encoder"] = "h264_nvenc"
-        elif vendor == "amd" and result["amf"]:
-            result["recommended_encoder"] = "h264_amf"
-        elif result["nvenc"]:
+        # Prefer verified hardware encoders in the documented order.
+        if result["nvenc"]:
             result["recommended_encoder"] = "h264_nvenc"
         elif result["qsv"]:
             result["recommended_encoder"] = "h264_qsv"
@@ -263,7 +266,6 @@ def detect_hardware_acceleration(force_refresh: bool = False) -> Dict[str, Any]:
             result["recommended_encoder"] = "h264_amf"
         else:
             result["recommended_encoder"] = "libx264"
-
         # Determine optimal hardware decoding method
         if result["recommended_encoder"] != "libx264":
             if os.name == 'nt':
@@ -316,9 +318,56 @@ def hex_to_ass_color(hex_color: str, default: str = "&H00FFFFFF&") -> str:
         return f"&H00{b}{g}{r}&"
     return default
 
+
+def css_background_to_ass_color(value: Any, default: str = "&H80000000&") -> str:
+    """Convert the app's simple CSS box colors to ASS alpha/BGR notation."""
+    if value is True or value == "boxed" or value == "semi_black":
+        return "&H40000000&"
+    if value == "solid_black":
+        return "&H00000000&"
+    if value == "highlight" or value == "blur":
+        return "&H400A170F&"  # rgba(15, 23, 42, 0.75)
+    if not isinstance(value, str):
+        return default
+
+    raw = value.strip().lower()
+    if raw in ("none", "transparent", "false", ""):
+        return default
+    names = {
+        "crimson": (220, 38, 38, 0.85),
+        "yellow": (255, 230, 0, 1.0),
+        "black": (0, 0, 0, 1.0),
+    }
+    if raw in names:
+        red, green, blue, opacity = names[raw]
+        alpha = round((1.0 - opacity) * 255)
+        return f"&H{alpha:02X}{blue:02X}{green:02X}{red:02X}&"
+
+    rgba_match = re.fullmatch(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)", raw)
+    if rgba_match:
+        red, green, blue = (max(0, min(255, int(rgba_match.group(i)))) for i in range(1, 4))
+        opacity = float(rgba_match.group(4)) if rgba_match.group(4) is not None else 1.0
+        alpha = round((1.0 - max(0.0, min(1.0, opacity))) * 255)
+        return f"&H{alpha:02X}{blue:02X}{green:02X}{red:02X}&"
+
+    color = hex_to_ass_color(raw, "")
+    if color:
+        return color
+    return default
+
+
+def css_capitalize(text: str) -> str:
+    """Mirror CSS capitalize while preserving existing casing within words."""
+    return re.sub(
+        r"(^|[^\w])([\w])",
+        lambda match: match.group(1) + match.group(2).upper(),
+        text,
+        flags=re.UNICODE,
+    )
+
 def generate_srt_file(
     clip: NormalizedClip,
-    transcript: TranscriptData,
+    transcript: Optional[TranscriptData],
     output_srt_path: str
 ) -> str:
     """
@@ -341,6 +390,9 @@ def generate_srt_file(
         with open(output_srt_path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
         return output_srt_path
+
+    if not transcript or not getattr(transcript, "segments", None):
+        return None
 
     lines = []
     idx = 1
@@ -443,7 +495,7 @@ def _wrap_title_lines(txt: str, max_line_len: int = 22) -> str:
 
 def generate_ass_file(
     clip: NormalizedClip,
-    transcript: TranscriptData,
+    transcript: Optional[TranscriptData],
     style_cfg: SubtitleConfig,
     output_ass_path: str,
     target_width: int = 1080,
@@ -452,7 +504,8 @@ def generate_ass_file(
     include_title: bool = True,
     edit_plan: Optional[Any] = None,
     censor_style: str = "f_star_k",
-    censor_words: Optional[List[str]] = None
+    censor_words: Optional[List[str]] = None,
+    preview_canvas_height: Optional[float] = None
 ) -> str:
     """
     Generates an Advanced SubStation Alpha (.ass) subtitle file with
@@ -471,7 +524,8 @@ def generate_ass_file(
     preset_data = presets_map.get(eff_preset, {})
 
     raw_font = getattr(clip, "subtitle_font_family", None) or getattr(style_cfg, "font_family", None) or preset_data.get("font_family") or "Arial"
-    font_family = raw_font.split(",")[0].strip().strip("'\"") if raw_font else "Arial"
+    font_family = re.sub(r"[^A-Za-z0-9 _-]", "", raw_font.split(",")[0].strip().strip("'\"")) if raw_font else "Arial"
+    font_family = font_family or "Arial"
     font_size = getattr(clip, "subtitle_font_size", None) or getattr(style_cfg, "font_size", None) or preset_data.get("font_size", 28)
     pri_hex = getattr(clip, "subtitle_primary_color", None) or getattr(style_cfg, "primary_color", None) or preset_data.get("primary_color") or "#FFFFFF"
     sec_hex = getattr(clip, "subtitle_highlight_color", None) or getattr(style_cfg, "highlight_color", None) or preset_data.get("highlight_color") or "#FFE600"
@@ -501,28 +555,42 @@ def generate_ass_file(
         margin_v = 100
 
     bg_box = getattr(clip, "subtitle_background_box", None) if getattr(clip, "subtitle_background_box", None) is not None else getattr(style_cfg, "background_box", None)
-    is_boxed = (bg_box in ("boxed", True) or eff_preset == "boxed_badge")
+    is_boxed = (bg_box not in (None, False, "none", "transparent") or eff_preset == "boxed_badge")
     border_style = "3" if is_boxed else "1"
-    sub_outline_color = "&H80000000&" if is_boxed else outline_color
-    back_colour = "&H80000000&"
+    sub_outline_color = outline_color
+    back_colour = css_background_to_ass_color(bg_box or preset_data.get("background_box"), "&H80000000&") if is_boxed else "&HFF000000&"
 
-    # Scale typography and stroke proportionally to target resolution.
-    # The UI preview displays subtitles calibrated to a 380px reference height canvas.
-    # Scaling to target_height guarantees burned-in subtitles match preview size 1:1.
-    scale_factor = target_height / 380.0
+    # Scale CSS-pixel typography from the live preview canvas to the export
+    # resolution. Older projects and direct worker callers retain the original
+    # 380px reference, while exports from the UI provide the measured height.
+    reference_height = 380.0
+    try:
+        candidate_height = float(preview_canvas_height) if preview_canvas_height is not None else reference_height
+        if math.isfinite(candidate_height) and candidate_height > 1.0:
+            reference_height = candidate_height
+    except (TypeError, ValueError):
+        pass
+    scale_factor = target_height / reference_height
     scaled_font_size = max(16, int(round(font_size * scale_factor)))
     if border_style == "3":
-        # Boxed badge in ASS retains standard box outline thickness
-        scaled_stroke_w = stroke_w
+        # ASS uses this width as box padding; scale it with the preview canvas.
+        scaled_stroke_w = max(4, int(round(max(8, float(stroke_w)) * scale_factor)))
     else:
         scaled_stroke_w = max(2, int(round(stroke_w * scale_factor))) if stroke_w > 0 else 0
     scaled_margin_v = int(round(margin_v * scale_factor))
+    subtitle_shadow_enabled = getattr(clip, "subtitle_shadow", None)
+    if subtitle_shadow_enabled is None:
+        subtitle_shadow_enabled = getattr(style_cfg, "shadow", None)
+    if subtitle_shadow_enabled is None:
+        subtitle_shadow_enabled = preset_data.get("shadow", True)
+    scaled_subtitle_shadow = max(0, int(round(2 * scale_factor))) if subtitle_shadow_enabled else 0
 
     # Calculate scaled on-screen title header size and font styling
     title_font_size = getattr(clip, "on_screen_text_font_size", None) or getattr(style_cfg, "title_font_size", None) or 24
     scaled_title_size = max(16, int(round(title_font_size * scale_factor)))
     title_raw_font = getattr(clip, "on_screen_text_font_family", None) or getattr(style_cfg, "title_font_family", None) or font_family
-    title_font = title_raw_font.split(",")[0].strip().strip("'\"") if title_raw_font else "Arial"
+    title_font = re.sub(r"[^A-Za-z0-9 _-]", "", title_raw_font.split(",")[0].strip().strip("'\"")) if title_raw_font else "Arial"
+    title_font = title_font or "Arial"
     title_raw_color = getattr(clip, "on_screen_text_color", None) or getattr(style_cfg, "title_color", None) or "#FFFFFF"
     title_pri_color = hex_to_ass_color(title_raw_color, "&H00FFFFFF&")
     title_raw_stroke = getattr(clip, "on_screen_text_stroke_color", None) or "#000000"
@@ -530,6 +598,14 @@ def generate_ass_file(
     title_stroke_w = getattr(clip, "on_screen_text_stroke_width", None)
     scaled_title_stroke_w = max(1, int(round(float(title_stroke_w if title_stroke_w is not None else 3) * scale_factor)))
     title_case = getattr(clip, "on_screen_text_case", None) or "normal"
+    title_bg = getattr(clip, "on_screen_text_background_box", None) or getattr(style_cfg, "title_background_box", None) or "none"
+    title_bg_enabled = title_bg not in (None, False, "none", "transparent")
+    title_border_style = "3" if title_bg_enabled else "1"
+    title_back_colour = css_background_to_ass_color(title_bg, "&H80000000&") if title_bg_enabled else "&HFF000000&"
+    title_shadow_enabled = getattr(clip, "on_screen_text_shadow", None)
+    if title_shadow_enabled is None:
+        title_shadow_enabled = getattr(style_cfg, "title_shadow", True)
+    scaled_title_shadow = max(0, int(round(2 * scale_factor))) if title_shadow_enabled else 0
 
     # Support draggable custom 2D subtitle positioning
     eff_pos_x = getattr(clip, "subtitle_pos_x_percent", None)
@@ -570,8 +646,8 @@ PlayResY: {target_height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{sub_outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{scaled_stroke_w},2,{alignment},{margin_h},{margin_h},{scaled_margin_v},1
-Style: TitleHeader,{title_font},{scaled_title_size},{title_pri_color},{title_pri_color},{title_stroke_color},&H80000000&,-1,0,0,0,100,100,0,0,1,{scaled_title_stroke_w},2,5,30,30,30,1
+Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{sub_outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{scaled_stroke_w},{scaled_subtitle_shadow},{alignment},{margin_h},{margin_h},{scaled_margin_v},1
+Style: TitleHeader,{title_font},{scaled_title_size},{title_pri_color},{title_pri_color},{title_stroke_color},{title_back_colour},-1,0,0,0,100,100,0,0,{title_border_style},{scaled_title_stroke_w},{scaled_title_shadow},5,30,30,30,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -586,7 +662,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if title_case == "uppercase":
             clean_title = clean_title.upper()
         elif title_case == "bold":
-            clean_title = clean_title.title()
+            clean_title = css_capitalize(clean_title)
         eff_title_w = getattr(clip, "on_screen_text_width_percent", 0.82)
         if eff_title_w is None or eff_title_w <= 0:
             eff_title_w = 0.82
@@ -630,7 +706,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if is_uppercase:
                 clean_text = clean_text.upper()
             elif is_title_case:
-                clean_text = clean_text.title()
+                clean_text = css_capitalize(clean_text)
             if use_exact_pos:
                 clean_text = f"{{{pos_tag}}}{clean_text}"
             start_str = ms_to_ass_time(0)
@@ -689,7 +765,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     if is_uppercase:
                         return cw.upper()
                     elif is_title_case:
-                        return cw.title()
+                        return css_capitalize(cw)
                     return cw
 
                 if is_karaoke:
@@ -777,7 +853,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         if is_uppercase:
                             return cw.upper()
                         elif is_title_case:
-                            return cw.title()
+                            return css_capitalize(cw)
                         return cw
 
                     if is_karaoke:
@@ -815,7 +891,7 @@ def compute_crop_filter(
     target_aspect: str,
     crop_x_percent: float,
     resolution_preset: str,
-    crop_mode: str = "crop"
+    crop_mode: str = "crop", canvas_bg_color: str = "#000000"
 ) -> tuple[str, int, int]:
     """
     Computes mathematically robust crop & scale filter chains for ANY source aspect ratio.
@@ -830,7 +906,7 @@ def compute_crop_filter(
     src_h = (src_h // 2) * 2
 
     # FIT TO SCREEN (Letterbox / Pillarbox) MODE
-    if crop_mode == "fit":
+    if crop_mode in {"fit", "fit_solid", "fit_blur"}:
         if target_aspect == "9:16":
             if resolution_preset == "1080p":
                 target_w, target_h = 1080, 1920
@@ -872,11 +948,16 @@ def compute_crop_filter(
         target_w = (target_w // 2) * 2
         target_h = (target_h // 2) * 2
 
-        filter_str = (
-            f"scale=w={target_w}:h={target_h}:force_original_aspect_ratio=decrease,"
-            f"pad=w={target_w}:h={target_h}:x='(ow-iw)/2':y='(oh-ih)/2':color=black,"
-            f"setsar=1"
-        )
+        foreground_scale = f"scale=w={target_w}:h={target_h}:force_original_aspect_ratio=decrease,setsar=1"
+        if crop_mode == "fit_blur":
+            filter_str = foreground_scale
+        else:
+            color_value = "0x" + canvas_bg_color.lstrip("#") if crop_mode == "fit_solid" else "black"
+            filter_str = (
+                f"scale=w={target_w}:h={target_h}:force_original_aspect_ratio=decrease,"
+                f"pad=w={target_w}:h={target_h}:x='(ow-iw)/2':y='(oh-ih)/2':color={color_value},"
+                f"setsar=1"
+            )
         return filter_str, target_w, target_h
 
     if target_aspect == "9:16":
@@ -1085,7 +1166,7 @@ def _run_ffmpeg_export_process(
 def export_clip(
     source_media: MediaMetadata,
     clip: NormalizedClip,
-    transcript: TranscriptData,
+    transcript: Optional[TranscriptData],
     settings: ProjectSettings,
     output_dir: str,
     progress_callback: Optional[Callable[[float, str], None]] = None
@@ -1153,7 +1234,8 @@ def export_clip(
         if is_stale:
             edit_plan = None
 
-    has_editing = is_hook_active or is_silence_active or is_censor_active or (edit_plan is not None and len(edit_plan.segments) > 1)
+    effective_crop_mode = getattr(clip, "crop_mode", None) or getattr(settings, "crop_mode", "crop")
+    has_editing = is_hook_active or is_silence_active or is_censor_active or bool(getattr(clip, 'segments', None)) or (edit_plan is not None and len(edit_plan.segments) > 1) or effective_crop_mode == "fit_blur" or bool(getattr(settings, "loudness_normalization_enabled", False))
 
     if has_editing:
         if not edit_plan:
@@ -1178,10 +1260,11 @@ def export_clip(
                 hook_end_ms=getattr(clip, "hook_end_ms", None),
                 detected_silences=getattr(clip, "detected_silences", None),
                 censored_words_matches=censor_matches,
-                custom_replay_hook=getattr(clip, "replay_hook_in_context", None)
+                custom_replay_hook=getattr(clip, "replay_hook_in_context", None),
+                segments=getattr(clip, "segments", None)
             )
 
-        if settings.subtitle_style.export_srt:
+        if settings.subtitle_style.export_srt and (transcript or getattr(clip, "custom_subtitle_text", None)):
             output_stem = os.path.splitext(output_filename)[0]
             srt_path = os.path.join(output_dir, f"{output_stem}.srt")
             generate_srt_file(clip, transcript, srt_path)
@@ -1206,11 +1289,11 @@ def export_clip(
 
     if requested_gpu == "auto":
         encoder = hw_info.get("recommended_encoder", "libx264")
-    elif requested_gpu in ["qsv", "h264_qsv"] and hw_info.get("qsv"):
+    elif requested_gpu in ["qsv", "h264_qsv", "intel", "arc"] and hw_info.get("qsv"):
         encoder = "h264_qsv"
-    elif requested_gpu in ["nvenc", "h264_nvenc"] and hw_info.get("nvenc"):
+    elif requested_gpu in ["nvenc", "h264_nvenc", "nvidia"] and hw_info.get("nvenc"):
         encoder = "h264_nvenc"
-    elif requested_gpu in ["amf", "h264_amf"] and hw_info.get("amf"):
+    elif requested_gpu in ["amf", "h264_amf", "amd"] and hw_info.get("amf"):
         encoder = "h264_amf"
     elif requested_gpu in ["cpu", "libx264"]:
         encoder = "libx264"
@@ -1243,19 +1326,21 @@ def export_clip(
 
     crop_x_percent = clip.crop_x_percent if clip.crop_x_percent is not None else settings.crop_x_percent
     crop_mode = getattr(clip, "crop_mode", None) or getattr(settings, "crop_mode", "crop")
+    canvas_bg_color = getattr(clip, "canvas_bg_color", None) or getattr(settings, "canvas_bg_color", "#000000")
     base_filter, target_w, target_h = compute_crop_filter(
         source_media.width,
         source_media.height,
         settings.aspect_ratio,
         crop_x_percent,
         settings.resolution,
-        crop_mode=crop_mode
+        crop_mode=crop_mode,
+        canvas_bg_color=canvas_bg_color
     )
 
     filter_chains = [base_filter]
     ass_filename = None
 
-    if settings.subtitle_style.export_srt:
+    if settings.subtitle_style.export_srt and (transcript or getattr(clip, "custom_subtitle_text", None)):
         output_stem = os.path.splitext(output_filename)[0]
         srt_path = os.path.join(output_dir, f"{output_stem}.srt")
         generate_srt_file(clip, transcript, srt_path)
@@ -1281,7 +1366,8 @@ def export_clip(
             target_w,
             target_h,
             include_subtitles=should_burn_subtitles,
-            include_title=should_burn_title
+            include_title=should_burn_title,
+            preview_canvas_height=getattr(settings, "preview_canvas_height", None)
         )
         escaped_ass = ass_filename.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\''")
         filter_chains.append(f"subtitles='{escaped_ass}'")
@@ -1392,59 +1478,58 @@ def export_clip(
         if is_export_cancelled():
             raise RuntimeError("Export cancelled by user.")
 
-        # Fallback to CPU if hardware encoder or decoder fails
         if retcode != 0 and encoder != "libx264":
-            if is_export_cancelled():
-                raise RuntimeError("Export cancelled by user.")
-            if progress_callback:
-                progress_callback(30.0, f"{encoder} failed, falling back to CPU encoder (libx264)...")
+            encoder_pos = cmd.index("-c:v")
+            audio_pos = cmd.index("-c:a", encoder_pos)
+            original_prefix = cmd[:encoder_pos]
+            original_suffix = cmd[audio_pos:]
+            logical_cores = os.cpu_count() or 4
 
-            # Remove format=nv12 for pure CPU filter chain compatibility
-            fallback_filter_chains = [f for f in filter_chains if f != "format=nv12"]
-            fallback_filter = ",".join(fallback_filter_chains)
+            for fallback_encoder in _get_encoder_fallback_order(encoder, hw_info):
+                if is_export_cancelled():
+                    raise RuntimeError("Export cancelled by user.")
+                if progress_callback:
+                    progress_callback(30.0, f"{encoder} failed; retrying with {fallback_encoder}...")
 
-            cmd_fallback = [
-                ffmpeg_bin,
-                "-y",
-                "-ss", f"{start_sec:.3f}",
-                "-to", f"{end_sec:.3f}",
-                "-i", source_media.file_path,
-            ]
-            if should_burn_logo and complex_fallback_filter:
-                cmd_fallback.extend([
-                    "-filter_complex", complex_fallback_filter,
-                    "-map", "[outv]",
-                    "-map", "0:a?",
-                ])
-            else:
-                cmd_fallback.extend([
-                    "-vf", fallback_filter,
-                ])
-            cmd_fallback.extend([
-                "-c:v", "libx264",
-                "-preset", "fast",
-                "-crf", "22",
-                "-threads", optimal_threads,
-                "-c:a", "aac",
-                "-b:a", "192k",
-                "-ac", "2",
-                "-ar", "48000",
-                "-movflags", "+faststart",
-                "-progress", "pipe:1",
-                "-nostats",
-                output_filename
-            ])
-            retcode, last_stderr = _run_ffmpeg_export_process(
-                cmd=cmd_fallback,
-                cwd=output_dir,
-                duration_sec=duration_sec,
-                clip_title=clip.title,
-                progress_callback=progress_callback,
-                startupinfo=startupinfo
-            )
+                fallback_prefix = []
+                index = 0
+                while index < len(original_prefix):
+                    if original_prefix[index] == "-hwaccel":
+                        index += 2
+                        continue
+                    fallback_prefix.append(original_prefix[index])
+                    index += 1
 
-            if is_export_cancelled():
-                raise RuntimeError("Export cancelled by user.")
+                if "-filter_complex" in fallback_prefix:
+                    filter_index = fallback_prefix.index("-filter_complex") + 1
+                    fallback_filter = complex_filter
+                    if fallback_encoder == "libx264" and complex_fallback_filter:
+                        fallback_filter = complex_fallback_filter
+                    fallback_prefix[filter_index] = fallback_filter
+                elif fallback_encoder == "libx264":
+                    filter_index = fallback_prefix.index("-vf") + 1
+                    fallback_prefix[filter_index] = combined_filter.replace(",format=nv12", "")
+
+                if fallback_encoder == "h264_nvenc":
+                    fallback_args = ["-preset", "p4", "-cq", "23"]
+                elif fallback_encoder == "h264_qsv":
+                    fallback_args = ["-preset", "faster", "-global_quality", "23", "-async_depth", "4"]
+                elif fallback_encoder == "h264_amf":
+                    fallback_args = ["-quality", "balanced", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24"]
+                else:
+                    fallback_args = ["-preset", "fast", "-crf", "22", "-threads", optimal_threads]
+
+                fallback_cmd = fallback_prefix + ["-c:v", fallback_encoder] + fallback_args + original_suffix
+                retcode, last_stderr = _run_ffmpeg_export_process(
+                    cmd=fallback_cmd,
+                    cwd=output_dir,
+                    duration_sec=duration_sec,
+                    clip_title=clip.title,
+                    progress_callback=progress_callback,
+                    startupinfo=startupinfo
+                )
+                if retcode == 0:
+                    break
     finally:
         # Guarantee cleanup of temporary subtitle file in all exit paths
         if ass_filename:
@@ -1468,11 +1553,27 @@ def export_clip(
 
     return output_path
 
+
+def _build_canvas_filter_graph(input_label, output_label, base_filter, crop_mode, target_w, target_h, blur_strength=20):
+    """Build a deterministic FFmpeg graph for validated canvas settings."""
+    if crop_mode != "fit_blur":
+        return f"[{input_label}]{base_filter}[{output_label}]"
+
+    blur = max(0, min(50, int(blur_strength)))
+    blur_filter = f",boxblur=luma_radius={blur}:luma_power=2" if blur > 0 else ""
+    return (
+        f"[{input_label}]split=2[canvasbgsrc][canvasfgsrc];"
+        f"[canvasbgsrc]scale=w={target_w}:h={target_h}:force_original_aspect_ratio=increase,"
+        f"crop=w={target_w}:h={target_h}:x='trunc((in_w-out_w)/2)':y='trunc((in_h-out_h)/2)'"
+        f"{blur_filter},eq=brightness=-0.15[canvasbg];"
+        f"[canvasfgsrc]scale=w={target_w}:h={target_h}:force_original_aspect_ratio=decrease,setsar=1[canvasfg];"
+        f"[canvasbg][canvasfg]overlay=x=(W-w)/2:y=(H-h)/2:shortest=1[{output_label}]"
+    )
 def render_edit_plan(
     source_media: MediaMetadata,
     clip: NormalizedClip,
     edit_plan: EditPlan,
-    transcript: TranscriptData,
+    transcript: Optional[TranscriptData],
     settings: ProjectSettings,
     output_path: str,
     is_preview: bool = False,
@@ -1495,6 +1596,7 @@ def render_edit_plan(
     # Resolution & Crop
     crop_x_percent = clip.crop_x_percent if clip.crop_x_percent is not None else settings.crop_x_percent
     crop_mode = getattr(clip, "crop_mode", None) or getattr(settings, "crop_mode", "crop")
+    canvas_bg_color = getattr(clip, "canvas_bg_color", None) or getattr(settings, "canvas_bg_color", "#000000")
     res_setting = "720p" if is_preview else settings.resolution
     base_filter, target_w, target_h = compute_crop_filter(
         source_media.width,
@@ -1502,7 +1604,8 @@ def render_edit_plan(
         settings.aspect_ratio,
         crop_x_percent,
         res_setting,
-        crop_mode=crop_mode
+        crop_mode=crop_mode,
+        canvas_bg_color=canvas_bg_color
     )
 
     # Subtitles & Title
@@ -1532,7 +1635,8 @@ def render_edit_plan(
             include_title=should_burn_title,
             edit_plan=edit_plan,
             censor_style=getattr(settings, "censor_caption_style", "f_star_k"),
-            censor_words=getattr(settings, "censor_words", None)
+            censor_words=getattr(settings, "censor_words", None),
+            preview_canvas_height=getattr(settings, "preview_canvas_height", None)
         )
 
     # Logo / Watermark
@@ -1549,17 +1653,21 @@ def render_edit_plan(
         decoder_hwaccel = None
     else:
         hw_info = detect_hardware_acceleration()
+        if hw_info.get('recommended_encoder') == 'libx264':
+            hw_info = detect_hardware_acceleration(force_refresh=True)
         requested_gpu = (getattr(settings, "gpu_acceleration", "auto") or "auto").lower()
         if requested_gpu == "auto":
             encoder = hw_info.get("recommended_encoder", "libx264")
-        elif requested_gpu in ["qsv", "h264_qsv"] and hw_info.get("qsv"):
+        elif requested_gpu in ["qsv", "h264_qsv", "intel", "arc"] and hw_info.get("qsv"):
             encoder = "h264_qsv"
-        elif requested_gpu in ["nvenc", "h264_nvenc"] and hw_info.get("nvenc"):
+        elif requested_gpu in ["nvenc", "h264_nvenc", "nvidia"] and hw_info.get("nvenc"):
             encoder = "h264_nvenc"
-        elif requested_gpu in ["amf", "h264_amf"] and hw_info.get("amf"):
+        elif requested_gpu in ["amf", "h264_amf", "amd"] and hw_info.get("amf"):
             encoder = "h264_amf"
-        else:
+        elif requested_gpu in ["cpu", "libx264"]:
             encoder = "libx264"
+        else:
+            encoder = hw_info.get("recommended_encoder", "libx264")
 
         if encoder == "h264_qsv":
             encoder_args = ["-preset", "faster", "-global_quality", "23", "-async_depth", "4"]
@@ -1578,20 +1686,26 @@ def render_edit_plan(
     # Group edit plan segments into contiguous or proximate source clusters
     # This enables fast input seeking (-ss ... -to ... -i) per cluster, preventing FFmpeg
     # from scanning through hours of video from frame 0 and reducing export time by up to 500x.
-    sorted_segs = sorted(edit_plan.segments, key=lambda s: (s.source_start_ms, s.source_end_ms))
+    # CRITICAL: We preserve output playback sequence (edit_plan.segments) and only group
+    # segments into the same cluster if they progress forward monotonically in the source timeline
+    # (s.source_start_ms >= prev_s.source_start_ms) and are proximate (<= 3000ms pause, e.g. silence removal).
+    # Non-chronological segments (such as Hook-to-Context, where Hook is later in source time than Context start)
+    # MUST have separate input streams. Grouping them into one stream forces FFmpeg's concat filter to buffer
+    # tens of gigabytes of unconsumed frames in memory while waiting for the earlier stream, leading to OOM
+    # crashes and Windows display driver / desktop window manager resets (black screens).
     clusters = []
     cluster_spans = []  # tracks [min_source_start_ms, max_source_end_ms] for each cluster
 
-    for s in sorted_segs:
+    for s in edit_plan.segments:
         if not clusters:
             clusters.append([s])
             cluster_spans.append([s.source_start_ms, s.source_end_ms])
         else:
+            prev_s = clusters[-1][-1]
             curr_span = cluster_spans[-1]
-            if s.source_start_ms <= curr_span[1] + 3000:
+            if s.source_start_ms >= prev_s.source_start_ms and s.source_start_ms <= curr_span[1] + 3000:
                 clusters[-1].append(s)
                 curr_span[1] = max(curr_span[1], s.source_end_ms)
-                curr_span[0] = min(curr_span[0], s.source_start_ms)
             else:
                 clusters.append([s])
                 cluster_spans.append([s.source_start_ms, s.source_end_ms])
@@ -1638,6 +1752,8 @@ def render_edit_plan(
         sub_chain = f",subtitles='{escaped_ass}'"
 
     nv12_chain = ",format=nv12" if (encoder != "libx264" and not is_preview) else ""
+    blur_strength = clip.blur_strength if getattr(clip, "blur_strength", None) is not None else getattr(settings, "blur_strength", 20)
+    canvas_filter_graph = _build_canvas_filter_graph("vcat", "vbase", base_filter, crop_mode, target_w, target_h, blur_strength)
 
     if should_burn_logo and eff_logo_path:
         logo_w_pct = getattr(clip, "logo_width_percent", None) or getattr(settings, "logo_width_percent", 0.18) or 0.18
@@ -1655,14 +1771,18 @@ def render_edit_plan(
         alpha_val = max(0.05, min(1.0, float(logo_opacity)))
 
         filter_parts.append(
-            f"[vcat]{base_filter}[vbase];"
+            f"{canvas_filter_graph};"
             f"movie='{escaped_logo}',scale=w={logo_target_w}:h=-1,format=rgba,colorchannelmixer=aa={alpha_val:.2f}[logo];"
             f"[vbase][logo]overlay=x='{x_expr}':y='{y_expr}'{sub_chain}{nv12_chain}[outv]"
         )
     else:
-        filter_parts.append(f"[vcat]{base_filter}{sub_chain}{nv12_chain}[outv]")
+        post_filters = ",".join(value.lstrip(",") for value in (sub_chain, nv12_chain) if value)
+        video_post_chain = post_filters or "null"
+        filter_parts.append(f"{canvas_filter_graph};[vbase]{video_post_chain}[outv]")
 
     # Audio Pipeline on [acat]
+    loudness_enabled = bool(getattr(settings, "loudness_normalization_enabled", False))
+    audio_output_label = "a_pre_loudnorm" if loudness_enabled else "outa"
     if has_audio:
         audio_effects = edit_plan.audio_effects if edit_plan.censor_enabled else []
         if audio_effects:
@@ -1694,19 +1814,20 @@ def render_edit_plan(
                     beep_tags.append(b_delayed)
                 amix_inputs = len(beep_tags)
                 all_beeps_str = "".join(beep_tags)
-                filter_parts.append(f"{all_beeps_str}amix=inputs={amix_inputs}:duration=first:dropout_transition=0:normalize=0[outa]")
+                filter_parts.append(f"{all_beeps_str}amix=inputs={amix_inputs}:duration=first:dropout_transition=0:normalize=0[{audio_output_label}]")
             else:
-                filter_parts.append("[ducked]anull[outa]")
+                filter_parts.append(f"[ducked]anull[{audio_output_label}]")
         else:
-            filter_parts.append("[acat]anull[outa]")
+            filter_parts.append(f"[acat]anull[{audio_output_label}]")
     else:
-        filter_parts.append(f"aevalsrc=0:d={total_out_dur_sec:.3f}[outa]")
+        filter_parts.append(f"aevalsrc=0:d={total_out_dur_sec:.3f}[{audio_output_label}]")
+
+    if loudness_enabled:
+        filter_parts.append(f"[{audio_output_label}]loudnorm=I=-16:TP=-1.5:LRA=11[outa]")
 
     complex_filter = ";".join(filter_parts)
 
     cmd = [ffmpeg_bin, "-y"]
-    if decoder_hwaccel and not is_preview:
-        cmd.extend(["-hwaccel", decoder_hwaccel])
 
     # Fast input seek per cluster: prevents decoding unneeded video hours before the clip
     for c_idx, cl in enumerate(clusters):
@@ -1718,6 +1839,8 @@ def render_edit_plan(
         cl_end_seek = cl_end + 1.0
         if getattr(source_media, "duration_ms", 0) > 0:
             cl_end_seek = min(source_media.duration_ms / 1000.0, cl_end_seek)
+        if decoder_hwaccel and not is_preview:
+            cmd.extend(["-hwaccel", decoder_hwaccel])
         cmd.extend([
             "-ss", f"{cl_start:.3f}",
             "-to", f"{cl_end_seek:.3f}",
@@ -1761,57 +1884,54 @@ def render_edit_plan(
         startupinfo=startupinfo
     )
 
-    # Fallback to CPU if hardware encoder fails during render
     if retcode != 0 and encoder != "libx264" and not is_preview:
-        if is_export_cancelled():
-            raise RuntimeError("Export cancelled by user.")
-        if progress_callback:
-            progress_callback(25.0, f"{encoder} failed, falling back to CPU encoder (libx264)...")
-
-        # Strip format=nv12 from filter parts for CPU libx264 compatibility
-        cpu_filter_parts = [p.replace(",format=nv12", "") for p in filter_parts]
-        cpu_complex_filter = ";".join(cpu_filter_parts)
-
-        cmd_fallback = [ffmpeg_bin, "-y"]
-        for c_idx, cl in enumerate(clusters):
-            span = cluster_spans[c_idx]
-            cl_start = span[0] / 1000.0
-            cl_end = span[1] / 1000.0
-            cl_end_seek = cl_end + 1.0
-            if getattr(source_media, "duration_ms", 0) > 0:
-                cl_end_seek = min(source_media.duration_ms / 1000.0, cl_end_seek)
-            cmd_fallback.extend([
-                "-ss", f"{cl_start:.3f}",
-                "-to", f"{cl_end_seek:.3f}",
-                "-i", source_media.file_path
-            ])
+        encoder_pos = cmd.index("-c:v")
+        audio_pos = cmd.index("-c:a", encoder_pos)
+        original_prefix = cmd[:encoder_pos]
+        original_suffix = cmd[audio_pos:]
         logical_cores = os.cpu_count() or 4
-        cmd_fallback.extend([
-            "-filter_complex", cpu_complex_filter,
-            "-map", "[outv]",
-            "-map", "[outa]",
-            "-c:v", "libx264",
-            "-preset", "medium",
-            "-crf", "22",
-            "-threads", str(max(1, min(16, logical_cores - 1))),
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-ac", "2",
-            "-ar", "48000",
-            "-movflags", "+faststart",
-            "-progress", "pipe:1",
-            "-nostats",
-            output_path
-        ])
-        retcode, last_stderr = _run_ffmpeg_export_process(
-            cmd=cmd_fallback,
-            cwd=output_dir,
-            duration_sec=total_out_dur_sec,
-            clip_title=clip.title,
-            progress_callback=progress_callback,
-            startupinfo=startupinfo
-        )
 
+        for fallback_encoder in _get_encoder_fallback_order(encoder, hw_info):
+            if is_export_cancelled():
+                raise RuntimeError("Export cancelled by user.")
+            if progress_callback:
+                progress_callback(25.0, f"{encoder} failed; retrying with {fallback_encoder}...")
+
+            fallback_prefix = []
+            index = 0
+            while index < len(original_prefix):
+                if original_prefix[index] == "-hwaccel":
+                    index += 2
+                    continue
+                fallback_prefix.append(original_prefix[index])
+                index += 1
+
+            filter_index = fallback_prefix.index("-filter_complex") + 1
+            fallback_filter_parts = filter_parts
+            if fallback_encoder == "libx264":
+                fallback_filter_parts = [part.replace(",format=nv12", "") for part in filter_parts]
+            fallback_prefix[filter_index] = ";".join(fallback_filter_parts)
+
+            if fallback_encoder == "h264_nvenc":
+                fallback_args = ["-preset", "p4", "-cq", "23"]
+            elif fallback_encoder == "h264_qsv":
+                fallback_args = ["-preset", "faster", "-global_quality", "23", "-async_depth", "4"]
+            elif fallback_encoder == "h264_amf":
+                fallback_args = ["-quality", "balanced", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24"]
+            else:
+                fallback_args = ["-preset", "medium", "-crf", "22", "-threads", str(max(1, min(16, logical_cores - 1)))]
+
+            fallback_cmd = fallback_prefix + ["-c:v", fallback_encoder] + fallback_args + original_suffix
+            retcode, last_stderr = _run_ffmpeg_export_process(
+                cmd=fallback_cmd,
+                cwd=output_dir,
+                duration_sec=total_out_dur_sec,
+                clip_title=clip.title,
+                progress_callback=progress_callback,
+                startupinfo=startupinfo
+            )
+            if retcode == 0:
+                break
     if ass_filename:
         temp_ass_path = os.path.join(output_dir, ass_filename)
         if os.path.exists(temp_ass_path):
@@ -1843,7 +1963,7 @@ def generate_preview_proxy(
     source_media: MediaMetadata,
     clip: NormalizedClip,
     edit_plan: EditPlan,
-    transcript: TranscriptData,
+    transcript: Optional[TranscriptData],
     settings: ProjectSettings,
     preview_output_path: str,
     progress_callback: Optional[Callable[[float, str], None]] = None

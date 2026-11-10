@@ -68,7 +68,41 @@ function extractJson(rawText) {
   return null;
 }
 
-function normalizeClips(parsed, mediaDurationSec = 0) {
+function parseAiTimeSeconds(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const text = String(value ?? '').trim();
+  if (!text) return NaN;
+  if (text.includes(':')) {
+    const parts = text.split(':').map(Number);
+    if (parts.some(part => !Number.isFinite(part))) return NaN;
+    return parts.reduce((total, part) => total * 60 + part, 0);
+  }
+  return Number(text);
+}
+
+function trimSegmentedClipOvershoot(segments, maxDurationSec) {
+  const targetMs = Math.round(maxDurationSec * 1000);
+  let excessMs = segments.reduce((sum, segment) => sum + (segment.end_ms - segment.start_ms), 0) - targetMs;
+  if (excessMs <= 0) return true;
+
+  const toleranceMs = Math.min(2000, Math.max(500, Math.round(targetMs * 0.05)));
+  if (excessMs > toleranceMs) return false;
+
+  const trimmed = segments.map(segment => ({ ...segment }));
+  for (const segment of [...trimmed].sort((a, b) => (b.end_ms - b.start_ms) - (a.end_ms - a.start_ms))) {
+    const availableMs = Math.max(0, segment.end_ms - segment.start_ms - 500);
+    const trimMs = Math.min(excessMs, availableMs);
+    segment.end_ms -= trimMs;
+    excessMs -= trimMs;
+    if (excessMs <= 0) {
+      segments.splice(0, segments.length, ...trimmed);
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeClips(parsed, mediaDurationSec = 0, options = {}) {
   let list = [];
   if (Array.isArray(parsed)) {
     list = parsed;
@@ -77,16 +111,46 @@ function normalizeClips(parsed, mediaDurationSec = 0) {
   }
 
   const result = [];
+  const contentType = options.content_type || 'podcast';
+  const minDurationSec = Math.max(0, Number(options.min_duration_sec) || 0);
+  const maxDurationSec = Math.max(minDurationSec, Number(options.max_duration_sec) || Infinity);
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     if (!item) continue;
-    let startSec = parseFloat(item.start_sec ?? item.start ?? 0);
-    let endSec = parseFloat(item.end_sec ?? item.end ?? 0);
-    if (isNaN(startSec) || startSec < 0) startSec = 0;
-    if (isNaN(endSec) || endSec <= startSec) endSec = startSec + 30;
-    if (mediaDurationSec > 0 && endSec > mediaDurationSec) {
-      endSec = mediaDurationSec;
+    const rawSegments = Array.isArray(item.segments) ? item.segments
+      : (Array.isArray(item.edit_plan?.segments) ? item.edit_plan.segments : []);
+    const segments = rawSegments.map(segment => {
+      if (!segment || typeof segment !== 'object') return null;
+      let start = parseAiTimeSeconds(segment.start_sec ?? segment.start ?? segment.start_time);
+      let end = parseAiTimeSeconds(segment.end_sec ?? segment.end ?? segment.end_time);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+      start = Math.max(0, start);
+      end = mediaDurationSec > 0 ? Math.min(mediaDurationSec, end) : end;
+      return end > start ? {
+        start_ms: Math.round(start * 1000),
+        end_ms: Math.round(end * 1000),
+        role: String(segment.role || 'context')
+      } : null;
+    }).filter(Boolean);
+
+    if (segments.length > 0) {
+      trimSegmentedClipOvershoot(segments, maxDurationSec);
     }
+    if (contentType === 'montage_mixup' && segments.length < 2) continue;
+
+    let startSec = parseAiTimeSeconds(item.start_sec ?? item.start ?? 0);
+    let endSec = parseAiTimeSeconds(item.end_sec ?? item.end ?? 0);
+    if (segments.length > 0) {
+      startSec = Math.min(...segments.map(segment => segment.start_ms)) / 1000;
+      endSec = Math.max(...segments.map(segment => segment.end_ms)) / 1000;
+    }
+    if (!Number.isFinite(startSec) || startSec < 0) startSec = 0;
+    if (!Number.isFinite(endSec) || endSec <= startSec) continue;
+    if (mediaDurationSec > 0) endSec = Math.min(endSec, mediaDurationSec);
+    const assembledDurationSec = segments.length > 0
+      ? segments.reduce((sum, segment) => sum + (segment.end_ms - segment.start_ms), 0) / 1000
+      : endSec - startSec;
+    if (assembledDurationSec < minDurationSec || assembledDurationSec > maxDurationSec) continue;
     const title = String(item.title || `Viral Highlight #${i + 1}`).trim();
     const rationale = String(item.rationale || item.reason || item.hook || '').trim();
     const tags = Array.isArray(item.tags) ? item.tags.map(String) : ['highlight'];
@@ -130,14 +194,26 @@ function normalizeClips(parsed, mediaDurationSec = 0) {
       crop_mode: null,
       hook_start_ms: hookStartMs,
       hook_end_ms: hookEndMs,
-      hook_reason: hookReason
+      hook_reason: hookReason,
+      segments: segments.length > 0 ? segments : undefined
     });
   }
   return result;
 }
 
-function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOptions = {}) {
-  const target = Math.min(Math.max(1, parseInt(clipCount) || 5), 10);
+function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOptions = {}, generationOptions = {}) {
+  const target = Math.min(Math.max(1, parseInt(clipCount) || 5), 50);
+  const contentType = generationOptions.content_type || 'podcast';
+  const minDuration = Math.max(1, Number(generationOptions.min_duration_sec) || 15);
+  const maxDuration = Math.max(minDuration, Number(generationOptions.max_duration_sec) || 60);
+  const contentTypeInstructions = {
+    podcast: 'PODCAST: Favor compelling exchanges, strong questions, clear opinions, personal stories, reveals, and clean conversational payoffs. Preserve enough setup to understand each speaker.',
+    irl: 'IRL CONTENT: Favor genuine real-world interactions, surprising events, funny or emotional reactions, and moments with clear visual or conversational context. Do not invent actions that are absent from the transcript.',
+    gaming: 'GAMING CLIPS: Favor clutch plays, close calls, wins, losses, funny reactions, unexpected turns, and the short setup needed to understand the gameplay moment.',
+    montage_mixup: 'MONTAGE MIXUP: Every clip MUST contain at least two source segments in an intentional playback order. Pick the strongest hook or payoff first when it improves retention, then add only the context needed. The final assembled duration is the SUM of all segment durations and must stay within the requested range. Set start_sec/end_sec to the earliest/latest source bounds for compatibility; the segments array defines what is actually assembled.'
+  };
+  const contentBlock = `CONTENT TYPE: ${contentType.replace(/_/g, ' ').toUpperCase()}\n${contentTypeInstructions[contentType] || contentTypeInstructions.podcast}\n`;
+  const durationBlock = `FINAL CLIP LENGTH: Each assembled clip must be between ${minDuration} and ${maxDuration} seconds, inclusive. Whenever a clip uses segments, calculate its final duration as the sum of every segment's end_sec minus start_sec; do not use the outer source bounds or count gaps. Aim about one second below the maximum when the minimum allows.\n`;
   let focusBlock = '';
   if (customStyle && typeof customStyle === 'string' && customStyle.trim()) {
     focusBlock = `\nCUSTOM CLIPS REQUIREMENT / EDITORIAL MOMENT FOCUS:\n- The user specifically requested to find clips about: "${customStyle.trim()}".\n- Prioritize video moments, segments, and discussions focusing on this topic.\n`;
@@ -169,6 +245,7 @@ function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOpt
       "id": 1,
       "start_sec": 14.5,
       "end_sec": 42.0,
+      "segments": [{"start_sec": 14.5, "end_sec": 20.0, "role": "hook"}, {"start_sec": 32.0, "end_sec": 42.0, "role": "context"}],
       "title": "Engaging Hook Title",
       "rationale": "High curiosity and retention reason",
       "tags": ["hook", "viral"],
@@ -181,6 +258,16 @@ function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOpt
           "reason": "Highest energy moment creates immediate suspense"
         }
       }
+    },
+    {
+      "id": 2,
+      "start_sec": 14.5,
+      "end_sec": 42.0,
+      "segments": [{"start_sec": 30.0, "end_sec": 34.0, "role": "hook"}, {"start_sec": 14.5, "end_sec": 22.0, "role": "context"}],
+      "title": "Engaging Hook Title",
+      "rationale": "Strong moment with context",
+      "tags": ["hook", "viral"],
+      "score": 0.94
     }
   ]
 }` : `{
@@ -189,6 +276,7 @@ function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOpt
       "id": 1,
       "start_sec": 14.5,
       "end_sec": 42.0,
+      "segments": [{"start_sec": 14.5, "end_sec": 20.0, "role": "hook"}, {"start_sec": 32.0, "end_sec": 42.0, "role": "context"}],
       "title": "Engaging Hook Title",
       "rationale": "High curiosity and retention reason",
       "tags": ["hook", "viral"],
@@ -198,11 +286,11 @@ function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOpt
 }`;
 
   return `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.
-Analyze the following transcript and identify the top ${target} most engaging, high-retention video clips.
-${focusBlock}${editingBlock}
+Analyze the following transcript and identify exactly ${target} distinct, high-retention video clips.
+${contentBlock}${durationBlock}${focusBlock}${editingBlock}
 CRITICAL RULES:
 1. Every clip start_sec and end_sec MUST be expressed in DECIMAL SECONDS (e.g. 14.5, 42.0). DO NOT use MM:SS timecodes.
-2. Return between 1 and ${target} clips.
+2. Return exactly ${target} clips, no more and no fewer.
 3. Respond ONLY with valid JSON matching this schema:
 ${schemaBlock}
 
@@ -348,10 +436,20 @@ class ByokAdapters {
     }
 
     const targetModel = model || DEFAULT_MODELS[provider];
-    const clipCount = options.clip_count || 5;
+    const clipCount = Math.min(50, Math.max(1, parseInt(options.clip_count, 10) || 5));
     const mediaDurationMs = options.media_duration_ms || 0;
     const customStyle = options.custom_style || options.find_moment || '';
-    const prompt = buildClipPrompt(promptText, clipCount, customStyle);
+    const editingOptions = {
+      hook_to_context: !!options.hook_to_context,
+      remove_silences: !!options.remove_silences,
+      auto_censor: !!options.auto_censor
+    };
+    const generationOptions = {
+      content_type: options.content_type || 'podcast',
+      min_duration_sec: options.min_duration_sec,
+      max_duration_sec: options.max_duration_sec
+    };
+    const prompt = buildClipPrompt(promptText, clipCount, customStyle, editingOptions, generationOptions);
     const startTime = Date.now();
 
     let rawCompletion = '';
@@ -439,7 +537,16 @@ class ByokAdapters {
     }
 
     const mediaDurationSec = mediaDurationMs > 0 ? (mediaDurationMs / 1000) : 0;
-    const normalizedClips = normalizeClips(parsed, mediaDurationSec);
+    let normalizedClips = normalizeClips(parsed, mediaDurationSec, generationOptions);
+    if (normalizedClips.length < clipCount) {
+      throw new Error(`The AI returned ${normalizedClips.length} valid clips; ${clipCount} were requested. Review the prompt and generate again.`);
+    }
+    if (normalizedClips.length > clipCount) {
+      normalizedClips = normalizedClips
+        .sort((a, b) => (b.score || 0) - (a.score || 0))
+        .slice(0, clipCount)
+        .sort((a, b) => a.start_ms - b.start_ms);
+    }
 
     return {
       success: true,
