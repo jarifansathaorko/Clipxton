@@ -321,7 +321,8 @@ class SecureKeyStore {
     const defaultNames = {
       gemini: 'Google Gemini Key',
       openai: 'OpenAI ChatGPT Key',
-      claude: 'Anthropic Claude Key'
+      claude: 'Anthropic Claude Key',
+      openrouter: 'OpenRouter API Key'
     };
     const cleanName = String(name || '').trim();
     const data = this._load();
@@ -396,7 +397,8 @@ class SecureKeyStore {
     const defaultNames = {
       gemini: 'Google Gemini Key',
       openai: 'OpenAI ChatGPT Key',
-      claude: 'Anthropic Claude Key'
+      claude: 'Anthropic Claude Key',
+      openrouter: 'OpenRouter API Key'
     };
     const result = {
       activeMode: data.activeMode || 'byok',
