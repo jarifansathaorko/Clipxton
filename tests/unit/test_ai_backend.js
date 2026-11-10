@@ -34,7 +34,9 @@ test('1. SecureKeyStore — Initialization, defaults, and key masking', () => {
   try {
     const config = store.getPublicConfig();
     assert.strictEqual(config.activeMode, 'byok');
-    assert.strictEqual(config.activeProvider, 'openai');
+    assert.strictEqual(config.activeProvider, 'openrouter');
+    assert.strictEqual(config.providers.openrouter.hasKey, false);
+    assert.strictEqual(config.providers.openrouter.selectedModel, 'openrouter/free');
     assert.strictEqual(config.providers.openai.hasKey, false);
     assert.strictEqual(config.providers.openai.maskedKey, '');
     assert.strictEqual(config.providers.openai.selectedModel, 'gpt-4o');
@@ -338,6 +340,10 @@ test('9. ByokAdapters — Automatic provider detection from API key signature', 
   assert.strictEqual(detectProviderFromKey('sk-standardLegacyKey123'), 'openai');
   assert.strictEqual(ByokAdapters.detectProvider('sk-proj-xyz'), 'openai');
 
+  // OpenRouter detection must run before the generic sk- OpenAI rule.
+  assert.strictEqual(detectProviderFromKey('sk-or-v1-test-secret'), 'openrouter');
+  assert.strictEqual(ByokAdapters.detectProvider('sk-or-v1-test-secret'), 'openrouter');
+
   // Anthropic Claude detection (starts with sk-ant-)
   assert.strictEqual(detectProviderFromKey('sk-ant-api03-abcdef123456'), 'claude');
   assert.strictEqual(ByokAdapters.detectProvider('sk-ant-admin-999'), 'claude');
@@ -412,3 +418,91 @@ test('11. ByokAdapters — content types and Montage Mixup sequence validation',
   }] }, 60, { content_type: 'montage_mixup', min_duration_sec: 5, max_duration_sec: 20 });
   assert.strictEqual(invalidMontage.length, 0, 'Montages outside the assembled duration range must be rejected');
 });
+
+test('12. ByokAdapters — OpenRouter model discovery, connection, and generation', async () => {
+  const originalFetch = globalThis.fetch;
+  const modelList = {
+    data: [
+      { id: 'meta-llama/llama-3.3-70b-instruct:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'] } },
+      { id: 'qwen/qwen-2.5-vl-72b-instruct:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['image', 'text'] } },
+      { id: 'openai/gpt-4.1', pricing: { prompt: '0.000002', completion: '0.000008' }, architecture: { input_modalities: ['text'] } }
+    ]
+  };
+  const completion = {
+    choices: [{
+      message: {
+        content: JSON.stringify({
+          clips: [{
+            id: 1,
+            start_sec: 12,
+            end_sec: 34,
+            title: 'OpenRouter highlight',
+            rationale: 'Strong visual payoff',
+            tags: ['highlight'],
+            score: 0.93
+          }]
+        })
+      }
+    }],
+    model: 'meta-llama/llama-3.3-70b-instruct:free'
+  };
+
+  try {
+    let requestCount = 0;
+    globalThis.fetch = async (url, opts) => {
+      requestCount += 1;
+      assert(String(url).startsWith('https://openrouter.ai/api/v1/'));
+      assert.strictEqual(opts.headers.Authorization, 'Bearer sk-or-v1-test-secret');
+      assert.strictEqual(opts.headers['X-Title'], 'Clipxton');
+      if (String(url).endsWith('/models')) {
+        return { ok: true, status: 200, async json() { return modelList; } };
+      }
+      return { ok: true, status: 200, async json() { return completion; } };
+    };
+
+    const models = await ByokAdapters.listModels('openrouter', 'sk-or-v1-test-secret');
+    assert(models.includes('openrouter/free'));
+    assert(models.includes('meta-llama/llama-3.3-70b-instruct:free'));
+    assert(models.includes('qwen/qwen-2.5-vl-72b-instruct:free'));
+    assert(!models.includes('openai/gpt-4.1'), 'Paid model must be excluded from the free list');
+
+    const connection = await ByokAdapters.testConnection('openrouter', 'sk-or-v1-test-secret', 'openrouter/free');
+    assert.strictEqual(connection.success, true);
+    assert.strictEqual(connection.provider, 'openrouter');
+
+    const generated = await ByokAdapters.generateClips(
+      'openrouter',
+      'sk-or-v1-test-secret',
+      'openrouter/free',
+      'Sample transcript',
+      { clip_count: 1 }
+    );
+    assert.strictEqual(generated.success, true);
+    assert.strictEqual(generated.provider, 'openrouter');
+    assert.strictEqual(generated.clips[0].title, 'OpenRouter highlight');
+    assert.strictEqual(generated.clips[0].start_ms, 12000);
+    assert.strictEqual(requestCount, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('13. SecureKeyStore — OpenRouter BYOK key is encrypted and selectable', () => {
+  const { store, tempDir, storagePath } = createTestStore();
+  try {
+    const rawKey = 'sk-or-v1-secret-openrouter-key';
+    const saved = store.saveKey('openrouter', rawKey, 'openrouter/free');
+    assert.strictEqual(saved.success, true);
+    assert.strictEqual(store.getKey('openrouter'), rawKey);
+    const publicConfig = store.getPublicConfig();
+    assert.strictEqual(publicConfig.providers.openrouter.hasKey, true);
+    assert(publicConfig.providers.openrouter.maskedKey.includes('••••'));
+    assert(!fs.readFileSync(storagePath, 'utf8').includes(rawKey));
+    store.setDiscoveredModels('openrouter', ['meta-llama/llama-3.3-70b-instruct:free']);
+    store.setSelectedModel('openrouter', 'meta-llama/llama-3.3-70b-instruct:free');
+    assert.strictEqual(store.getSelectedModel('openrouter'), 'meta-llama/llama-3.3-70b-instruct:free');
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
