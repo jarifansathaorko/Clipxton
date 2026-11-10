@@ -1289,7 +1289,7 @@ async function initAiProvidersUi() {
   }
 
   // Render initial state
-  renderMode(cachedAiConfig.activeMode || 'byok');
+  renderMode(cachedAiConfig.activeMode || 'clipxton_ai');
 
   if (cloudAiBadge && cloudAiEntitlement) {
     const isEntitled = cachedAiConfig.isLicensed;
