@@ -1235,6 +1235,9 @@ async function initAiProvidersUi() {
   const cloudAiTestFeedback = document.getElementById('cloud-ai-test-feedback');
 
   const MODEL_CATALOG_META = {
+    openrouter: [
+      { id: 'openrouter/free', label: 'Auto Free Router', desc: 'Selects an available free model' }
+    ],
     gemini: [
       { id: 'gemini-3.8-flash', label: '3.8 Flash', desc: 'All-around help' },
       { id: 'gemini-3.5-flash-lite', label: '3.5 Flash-Lite', desc: 'Fastest answers' },
@@ -1320,6 +1323,7 @@ async function initAiProvidersUi() {
   function detectProviderFromKey(rawKey) {
     if (!rawKey || typeof rawKey !== 'string') return null;
     const key = rawKey.trim();
+    if (key.startsWith('sk-or-v1-')) return 'openrouter';
     if (key.startsWith('sk-ant-')) return 'claude';
     if (key.startsWith('sk-')) return 'openai';
     if (key.startsWith('AIzaSy') || key.startsWith('AIza') || key.startsWith('AQ.')) return 'gemini';
@@ -1327,6 +1331,7 @@ async function initAiProvidersUi() {
   }
 
   const provNames = {
+    openrouter: 'OpenRouter',
     openai: 'OpenAI',
     claude: 'Anthropic Claude',
     gemini: 'Google Gemini'
@@ -1335,7 +1340,8 @@ async function initAiProvidersUi() {
   const providerAutoTag = document.getElementById('provider-auto-detect-tag');
 
   function renderProvider(provider) {
-    const pConf = cachedAiConfig.providers?.[provider] || { hasKey: false, keyName: '', maskedKey: '', selectedModel: '', availableModels: [] };
+    const pConf = cachedAiConfig.providers?.[provider] || { hasKey: false, keyName: '', maskedKey: '', selectedModel: provider === 'openrouter' ? 'openrouter/free' : '', availableModels: provider === 'openrouter' ? ['openrouter/free'] : [] };
+    if (providerSelect) providerSelect.value = provider;
 
     if (keyStatusBadge) {
       if (pConf.hasKey) {
@@ -1363,7 +1369,7 @@ async function initAiProvidersUi() {
 
     if (apiKeyInput) {
       apiKeyInput.value = '';
-      apiKeyInput.placeholder = pConf.hasKey ? `Key saved: ${pConf.maskedKey}` : 'Paste ANY API key (OpenAI, Gemini, or Claude)...';
+      apiKeyInput.placeholder = pConf.hasKey ? `Key saved: ${pConf.maskedKey}` : (provider === 'openrouter' ? 'Paste OpenRouter key (sk-or-v1-...)...' : `Paste ${provNames[provider] || provider} API key...`);
     }
 
     if (btnRemoveKey) {
@@ -1375,7 +1381,9 @@ async function initAiProvidersUi() {
 
     if (modelSelect) {
       modelSelect.innerHTML = '';
-      const catalog = MODEL_CATALOG_META[provider] || [];
+      const catalog = provider === 'openrouter'
+        ? (pConf.availableModels || ['openrouter/free']).map(id => ({ id, label: id, desc: id === 'openrouter/free' ? 'Automatic free model routing' : 'Free model via OpenRouter' }))
+        : (MODEL_CATALOG_META[provider] || []);
       let matched = false;
       catalog.forEach(item => {
         const opt = document.createElement('option');
@@ -1442,6 +1450,7 @@ async function initAiProvidersUi() {
       `;
 
       const pThemes = {
+        openrouter: { icon: '🌐', badgeBg: 'rgba(59, 130, 246, 0.15)', badgeColor: '#60a5fa', border: 'rgba(59, 130, 246, 0.35)' },
         gemini: { icon: '✨', badgeBg: 'rgba(168, 85, 247, 0.15)', badgeColor: '#c084fc', border: 'rgba(168, 85, 247, 0.35)' },
         openai: { icon: '🟢', badgeBg: 'rgba(34, 197, 94, 0.15)', badgeColor: '#4ade80', border: 'rgba(34, 197, 94, 0.35)' },
         claude: { icon: '🟠', badgeBg: 'rgba(249, 115, 22, 0.15)', badgeColor: '#fb923c', border: 'rgba(249, 115, 22, 0.35)' }
@@ -1601,6 +1610,23 @@ async function initAiProvidersUi() {
   if (apiKeyInput) {
     apiKeyInput.addEventListener('input', handleKeyInputChange);
     apiKeyInput.addEventListener('paste', () => setTimeout(handleKeyInputChange, 40));
+  }
+
+  // Provider selector: all model requests go through the selected gateway adapter.
+  if (providerSelect) {
+    providerSelect.addEventListener('change', async (e) => {
+      const provider = e.target.value;
+      try {
+        await window.api.setAiProvider(provider);
+        activeProv = provider;
+        cachedAiConfig.activeProvider = provider;
+        renderProvider(provider);
+        renderAddedKeysList();
+        showToast(`AI gateway switched to ${provNames[provider] || provider}.`, 'info');
+      } catch (err) {
+        showToast(`Failed to switch AI gateway: ${err.message}`, 'error');
+      }
+    });
   }
 
   // Mode click listeners
