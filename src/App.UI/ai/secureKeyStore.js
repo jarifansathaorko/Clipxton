@@ -15,6 +15,9 @@ const os = require('os');
 
 // User requested curated model catalogs matching UI screenshots
 const MODEL_CATALOG = {
+  openrouter: [
+    { id: 'openrouter/free', label: 'OpenRouter Free Router', desc: 'Automatically selects an available free model' }
+  ],
   gemini: [
     { id: 'gemini-3.8-flash', label: '3.8 Flash', desc: 'All-around help' },
     { id: 'gemini-3.5-flash-lite', label: '3.5 Flash-Lite', desc: 'Fastest answers' },
@@ -36,6 +39,7 @@ const MODEL_CATALOG = {
 
 // Standard model catalogs per provider - user-requested models prioritized first
 const DEFAULT_PROVIDER_MODELS = {
+  openrouter: ['openrouter/free'],
   openai: [
     'gpt-6-luna',
     'gpt-5.6-terra',
@@ -65,12 +69,19 @@ const DEFAULT_PROVIDER_MODELS = {
 };
 
 const DEFAULT_MODELS = {
+  openrouter: 'openrouter/free',
   openai: 'gpt-6-luna',
   claude: 'claude-sonnet-5.5',
   gemini: 'gemini-3.8-flash'
 };
 
 function sanitizeProviderModels(provider, modelList) {
+  if (provider === 'openrouter') {
+    const discovered = Array.isArray(modelList)
+      ? modelList.filter(m => typeof m === 'string' && /^[a-z0-9][a-z0-9._-]{0,80}\/[a-z0-9][a-z0-9._:-]{0,120}$/i.test(m))
+      : [];
+    return ['openrouter/free', ...new Set(discovered.filter(m => m !== 'openrouter/free'))].slice(0, 201);
+  }
   const standard = DEFAULT_PROVIDER_MODELS[provider] || [];
   if (!Array.isArray(modelList) || modelList.length === 0) return standard;
 
@@ -173,8 +184,9 @@ class SecureKeyStore {
     const defaultData = {
       version: 1,
       activeMode: 'byok', // 'clipxton_ai' | 'byok' | 'manual_handoff'
-      activeProvider: 'openai',
+      activeProvider: 'openrouter',
       providers: {
+        openrouter: { encryptedKey: '', selectedModel: 'openrouter/free', customModels: ['openrouter/free'] },
         openai: { encryptedKey: '', selectedModel: 'gpt-4o', customModels: [] },
         claude: { encryptedKey: '', selectedModel: 'claude-3-5-sonnet-20241022', customModels: [] },
         gemini: { encryptedKey: '', selectedModel: 'gemini-1.5-flash', customModels: [] }
@@ -196,7 +208,7 @@ class SecureKeyStore {
         // Auto-heal: sanitize any invalid legacy models persisted in user data
         for (const [p, conf] of Object.entries(this._cache.providers)) {
           conf.customModels = sanitizeProviderModels(p, conf.customModels);
-          if (!DEFAULT_PROVIDER_MODELS[p]?.includes(conf.selectedModel)) {
+          if (!conf.selectedModel || (!sanitizeProviderModels(p, conf.customModels).includes(conf.selectedModel)) || (p !== 'openrouter' && !DEFAULT_PROVIDER_MODELS[p]?.includes(conf.selectedModel))) {
             conf.selectedModel = DEFAULT_MODELS[p] || conf.customModels[0] || '';
           }
         }
@@ -236,11 +248,11 @@ class SecureKeyStore {
   }
 
   getActiveProvider() {
-    return this._load().activeProvider || 'openai';
+    return this._load().activeProvider || 'openrouter';
   }
 
   setActiveProvider(provider) {
-    const valid = ['openai', 'claude', 'gemini'];
+    const valid = ['openai', 'claude', 'gemini', 'openrouter'];
     if (!valid.includes(provider)) {
       throw new Error(`Invalid provider: ${provider}`);
     }
@@ -263,7 +275,8 @@ class SecureKeyStore {
     const defaultNames = {
       gemini: 'Google Gemini Key',
       openai: 'OpenAI ChatGPT Key',
-      claude: 'Anthropic Claude Key'
+      claude: 'Anthropic Claude Key',
+      openrouter: 'OpenRouter API Key'
     };
 
     const data = this._load();
@@ -349,7 +362,8 @@ class SecureKeyStore {
 
   setSelectedModel(provider, model) {
     const valid = DEFAULT_PROVIDER_MODELS[provider] || [];
-    const chosen = valid.includes(model) ? model : (DEFAULT_MODELS[provider] || valid[0] || '');
+    const isOpenRouterModel = provider === 'openrouter' && sanitizeProviderModels(provider, [model]).includes(model);
+    const chosen = (valid.includes(model) || isOpenRouterModel) ? model : (DEFAULT_MODELS[provider] || valid[0] || '');
     const data = this._load();
     if (!data.providers[provider]) {
       data.providers[provider] = { encryptedKey: '', selectedModel: chosen, customModels: [] };
@@ -368,7 +382,7 @@ class SecureKeyStore {
       data.providers[provider] = { encryptedKey: '', selectedModel: DEFAULT_MODELS[provider], customModels: [] };
     }
     data.providers[provider].customModels = cleanList;
-    if (!cleanList.includes(data.providers[provider].selectedModel) || !DEFAULT_PROVIDER_MODELS[provider]?.includes(data.providers[provider].selectedModel)) {
+    if (!cleanList.includes(data.providers[provider].selectedModel) || (provider !== 'openrouter' && !DEFAULT_PROVIDER_MODELS[provider]?.includes(data.providers[provider].selectedModel))) {
       data.providers[provider].selectedModel = DEFAULT_MODELS[provider] || cleanList[0];
     }
     this._save();
@@ -386,7 +400,7 @@ class SecureKeyStore {
     };
     const result = {
       activeMode: data.activeMode || 'byok',
-      activeProvider: data.activeProvider || 'gemini',
+      activeProvider: data.activeProvider || 'openrouter',
       modelCatalog: MODEL_CATALOG,
       providers: {}
     };
@@ -396,7 +410,7 @@ class SecureKeyStore {
       const hasKey = Boolean(rawKey && rawKey.length > 5);
       const cleanModels = sanitizeProviderModels(p, conf.customModels);
       let selModel = conf.selectedModel;
-      if (!selModel || !cleanModels.includes(selModel) || !DEFAULT_PROVIDER_MODELS[p]?.includes(selModel)) {
+      if (!selModel || !cleanModels.includes(selModel) || (p !== 'openrouter' && !DEFAULT_PROVIDER_MODELS[p]?.includes(selModel))) {
         selModel = DEFAULT_MODELS[p] || cleanModels[0] || '';
       }
 
