@@ -939,12 +939,9 @@ export default {
       // 4. AI CLOUD STATUS (GET /api/v1/ai/status or /ai/status)
       if ((pathname === '/api/v1/ai/status' || pathname === '/ai/status') && request.method === 'GET') {
         const openRouterKey = env.OPENROUTER_API_KEY || '';
-        const legacyGeminiKey = env.GEMINI_API_KEY || env.CLIPXTON_AI_KEY || '';
-        const aiProvider = openRouterKey ? 'openrouter' : 'gemini';
-        const isConfigured = Boolean((openRouterKey || legacyGeminiKey).length > 5);
-        const aiModel = openRouterKey
-          ? (env.OPENROUTER_MODEL || 'openrouter/free')
-          : (env.GEMINI_MODEL || 'gemini-1.5-flash');
+        const isConfigured = openRouterKey.length > 5;
+        const aiProvider = 'openrouter';
+        const aiModel = env.OPENROUTER_MODEL || 'openrouter/free';
         return jsonResponse({
           success: true,
           enabled: isConfigured,
@@ -954,7 +951,7 @@ export default {
           features_required: ['cloud_ai'],
           message: isConfigured
             ? 'Clipxton AI managed gateway is active.'
-            : 'No managed AI provider key is configured on this server.'
+            : 'OpenRouter is not configured on this server. Manual AI Handoff remains available.'
         });
       }
 
@@ -1056,10 +1053,10 @@ export default {
         }
 
         // Verify Server Provider Key
-        // Prefer OpenRouter for managed AI while retaining Gemini compatibility for existing deployments.
-        const openRouterKey = env.OPENROUTER_API_KEY || '';
-        const aiProvider = openRouterKey ? 'openrouter' : 'gemini';
-        const apiKey = openRouterKey || env.GEMINI_API_KEY || env.CLIPXTON_AI_KEY;
+        // Managed Clipxton AI uses OpenRouter only. Provider failures return to the desktop
+        // app, which opens the existing Manual AI Handoff prompt workflow.
+        const aiProvider = 'openrouter';
+        const apiKey = env.OPENROUTER_API_KEY || '';
         if (!apiKey) {
           return jsonResponse({
             success: false,
@@ -1067,12 +1064,8 @@ export default {
           }, 503);
         }
 
-        const aiModel = aiProvider === 'openrouter'
-          ? (env.OPENROUTER_MODEL || 'openrouter/free')
-          : (env.GEMINI_MODEL || 'gemini-1.5-flash');
-        const aiUrl = aiProvider === 'openrouter'
-          ? 'https://openrouter.ai/api/v1/chat/completions'
-          : `https://generativelanguage.googleapis.com/v1beta/models/${aiModel}:generateContent?key=${apiKey}`;
+        const aiModel = env.OPENROUTER_MODEL || 'openrouter/free';
+        const aiUrl = 'https://openrouter.ai/api/v1/chat/completions';
 
         const targetClips = Math.min(Math.max(1, parseInt(clip_count) || 5), 50);
         const minClipDuration = Math.max(1, parseInt(min_duration_sec) || 15);
@@ -1090,30 +1083,27 @@ export default {
         }
         const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify exactly ${targetClips} distinct, high-retention clips.\nCONTENT TYPE: ${contentTypeKey.replace('_', ' ').toUpperCase()}. ${contentTypeGuidance}\nEach assembled clip must be between ${minClipDuration} and ${maxClipDuration} seconds inclusive. Whenever a clip uses segments, calculate assembled duration as the sum of each segment's end_sec minus start_sec; exclude source gaps and ignore the outer source bounds for duration. Aim about one second below the maximum when the minimum allows.\n${focusBlock}\nCRITICAL RULES:\n1. All timestamps MUST be decimal seconds.\n2. Return exactly ${targetClips} clips, no more and no fewer.\n3. For Montage Mixup, every clip must have at least two segments with start_sec, end_sec, and role; segment array order is playback order.\n4. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": 14.5,\n      "end_sec": 42.0,\n      "segments": [{"start_sec": 30.0, "end_sec": 34.0, "role": "hook"}, {"start_sec": 14.5, "end_sec": 22.0, "role": "context"}],\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
 
-        const providerPayload = aiProvider === 'openrouter'
-          ? {
-              model: aiModel,
-              messages: [
-                { role: 'system', content: 'You are an expert video editor and highlight-selection agent. Return only valid JSON.' },
-                { role: 'user', content: systemPrompt }
-              ],
-              response_format: { type: 'json_object' },
-              temperature: 0.7,
-              max_tokens: 8192
-            }
-          : {
-              contents: [{ parts: [{ text: systemPrompt }] }],
-              generationConfig: { responseMimeType: 'application/json', temperature: 0.7 }
-            };
+        const providerPayload = {
+          model: aiModel,
+          messages: [
+            { role: 'system', content: 'You are an expert video editor and highlight-selection agent. Return only valid JSON.' },
+            { role: 'user', content: systemPrompt }
+          ],
+          response_format: { type: 'json_object' },
+          temperature: 0.7,
+          max_tokens: 8192
+        };
 
         const startTime = Date.now();
         let providerRes;
         try {
           providerRes = await fetch(aiUrl, {
             method: 'POST',
-            headers: aiProvider === 'openrouter'
-              ? { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Title': 'Clipxton' }
-              : { 'Content-Type': 'application/json' },
+            headers: {
+              'Authorization': `Bearer ${apiKey}`,
+              'Content-Type': 'application/json',
+              'X-Title': 'Clipxton'
+            },
             body: JSON.stringify(providerPayload)
           });
         } catch (fetchErr) {
@@ -1160,9 +1150,7 @@ export default {
         }
 
         const providerData = await providerRes.json();
-        const candidateText = aiProvider === 'openrouter'
-          ? (providerData?.choices?.[0]?.message?.content || '')
-          : (providerData?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+        const candidateText = providerData?.choices?.[0]?.message?.content || '';
         // OpenRouter's free router can resolve to a concrete model; log the actual model when supplied.
         const modelUsed = providerData?.model || aiModel;
         const parsed = extractJsonFromText(candidateText);
