@@ -789,7 +789,7 @@ function getSettingsFormData() {
     aspect_ratio: state.defaultAspectRatio || (state.currentProject?.settings?.aspect_ratio || '9:16'),
     whisper_model: whisperModelEl ? whisperModelEl.value : 'base',
     default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
-    api_provider: apiProviderEl ? apiProviderEl.value : ((cachedAiConfig && cachedAiConfig.activeProvider) || 'openai'),
+    api_provider: apiProviderEl ? apiProviderEl.value : ((cachedAiConfig && cachedAiConfig.activeProvider) || 'openrouter'),
     api_key: apiKeyEl ? apiKeyEl.value.trim() : '',
     subtitle_preset: subtitlePresetEl ? subtitlePresetEl.value : 'tiktok_pop',
     subtitle_size: subtitleSizeEl ? subtitleSizeEl.value : '28',
@@ -932,7 +932,7 @@ async function saveAllPreferences() {
     whisper_model: whisperModelEl ? whisperModelEl.value : 'base',
     default_genre: defaultGenreEl ? defaultGenreEl.value : 'general',
 
-    api_provider: apiProviderEl ? apiProviderEl.value : ((cachedAiConfig && cachedAiConfig.activeProvider) || 'openai'),
+    api_provider: apiProviderEl ? apiProviderEl.value : ((cachedAiConfig && cachedAiConfig.activeProvider) || 'openrouter'),
     api_key: apiKeyEl ? apiKeyEl.value.trim() : '',
 
     ffmpeg_dir: cleanFf,
@@ -1056,7 +1056,7 @@ function resetAllPreferences() {
     if (document.getElementById('toggle-updates')) document.getElementById('toggle-updates').checked = true;
     if (document.getElementById('toggle-notifications')) document.getElementById('toggle-notifications').checked = true;
     if (document.getElementById('setting-default-genre')) document.getElementById('setting-default-genre').value = 'general';
-    if (document.getElementById('api-provider-select')) document.getElementById('api-provider-select').value = 'openai';
+    if (document.getElementById('api-provider-select')) document.getElementById('api-provider-select').value = 'openrouter';
     if (document.getElementById('api-key-input')) document.getElementById('api-key-input').value = '';
     if (document.getElementById('settings-preset-select')) document.getElementById('settings-preset-select').value = 'tiktok_pop';
     if (document.getElementById('preset-select')) document.getElementById('preset-select').value = 'tiktok_pop';
@@ -1307,7 +1307,7 @@ async function initAiProvidersUi() {
     }
   }
 
-  const activeProvInitial = cachedAiConfig.activeProvider || 'openai';
+  const activeProvInitial = cachedAiConfig.activeProvider || 'openrouter';
   let activeProv = activeProvInitial;
   // If active provider doesn't have a key but another does, prefer the one with a key
   if (cachedAiConfig.providers) {
@@ -1648,7 +1648,7 @@ async function initAiProvidersUi() {
   if (modelSelect) {
     modelSelect.addEventListener('change', async (e) => {
       const model = e.target.value;
-      const prov = activeProv || cachedAiConfig.activeProvider || 'openai';
+      const prov = activeProv || cachedAiConfig.activeProvider || 'openrouter';
       try {
         await window.api.setAiModel(prov, model);
         if (cachedAiConfig.providers[prov]) {
@@ -1725,7 +1725,7 @@ async function initAiProvidersUi() {
   // Remove key
   if (btnRemoveKey) {
     btnRemoveKey.addEventListener('click', async () => {
-      const prov = activeProv || cachedAiConfig.activeProvider || 'openai';
+      const prov = activeProv || cachedAiConfig.activeProvider || 'openrouter';
       try {
         await window.api.removeByokKey(prov);
         cachedAiConfig = await window.api.getAiConfig();
@@ -1741,7 +1741,7 @@ async function initAiProvidersUi() {
   // Refresh models
   if (btnRefreshModels) {
     btnRefreshModels.addEventListener('click', async () => {
-      const prov = activeProv || cachedAiConfig.activeProvider || 'openai';
+      const prov = activeProv || cachedAiConfig.activeProvider || 'openrouter';
       try {
         btnRefreshModels.disabled = true;
         btnRefreshModels.textContent = 'Fetching...';
@@ -1762,7 +1762,7 @@ async function initAiProvidersUi() {
   // Test BYOK connection
   if (btnTestByok) {
     btnTestByok.addEventListener('click', async () => {
-      const prov = activeProv || cachedAiConfig.activeProvider || 'openai';
+      const prov = activeProv || cachedAiConfig.activeProvider || 'openrouter';
       const keyInputVal = apiKeyInput ? apiKeyInput.value.trim() : '';
       const model = modelSelect ? modelSelect.value : null;
 
