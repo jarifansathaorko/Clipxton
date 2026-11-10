@@ -318,7 +318,15 @@ class ByokAdapters {
         if (!res.ok) throw new Error(`OpenRouter model discovery failed (HTTP ${res.status})`);
         const data = await res.json();
         const models = (data.data || [])
-          .filter(m => m && typeof m.id === 'string' && (m.id.endsWith(':free') || Number(m.pricing?.prompt || 0) === 0))
+          .filter(m => {
+            if (!m || typeof m.id !== 'string') return false;
+            const hasExplicitFreePricing = m.pricing
+              && m.pricing.prompt !== undefined
+              && m.pricing.completion !== undefined
+              && Number(m.pricing.prompt) === 0
+              && Number(m.pricing.completion) === 0;
+            return m.id.endsWith(':free') || hasExplicitFreePricing;
+          })
           .filter(m => !m.architecture?.input_modalities || m.architecture.input_modalities.includes('text'))
           .map(m => m.id);
         return ['openrouter/free', ...new Set(models.filter(id => id !== 'openrouter/free'))].slice(0, 201);
