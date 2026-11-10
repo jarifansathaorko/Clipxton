@@ -938,18 +938,23 @@ export default {
 
       // 4. AI CLOUD STATUS (GET /api/v1/ai/status or /ai/status)
       if ((pathname === '/api/v1/ai/status' || pathname === '/ai/status') && request.method === 'GET') {
-        const apiKey = env.GEMINI_API_KEY || env.CLIPXTON_AI_KEY;
-        const isConfigured = Boolean(apiKey && apiKey.length > 5);
+        const openRouterKey = env.OPENROUTER_API_KEY || '';
+        const legacyGeminiKey = env.GEMINI_API_KEY || env.CLIPXTON_AI_KEY || '';
+        const aiProvider = openRouterKey ? 'openrouter' : 'gemini';
+        const isConfigured = Boolean((openRouterKey || legacyGeminiKey).length > 5);
+        const aiModel = openRouterKey
+          ? (env.OPENROUTER_MODEL || 'openrouter/free')
+          : (env.GEMINI_MODEL || 'gemini-1.5-flash');
         return jsonResponse({
           success: true,
           enabled: isConfigured,
-          provider: 'gemini',
-          model: env.GEMINI_MODEL || 'gemini-1.5-flash',
+          provider: aiProvider,
+          model: aiModel,
           entitled_plans: ['pro', 'studio', 'creator', 'trial'],
           features_required: ['cloud_ai'],
           message: isConfigured
-            ? 'Clipxton AI cloud generation service is active.'
-            : 'Clipxton AI cloud provider key is not yet configured on this server.'
+            ? 'Clipxton AI managed gateway is active.'
+            : 'No managed AI provider key is configured on this server.'
         });
       }
 
@@ -1051,7 +1056,10 @@ export default {
         }
 
         // Verify Server Provider Key
-        const apiKey = env.GEMINI_API_KEY || env.CLIPXTON_AI_KEY;
+        // Prefer OpenRouter for managed AI while retaining Gemini compatibility for existing deployments.
+        const openRouterKey = env.OPENROUTER_API_KEY || '';
+        const aiProvider = openRouterKey ? 'openrouter' : 'gemini';
+        const apiKey = openRouterKey || env.GEMINI_API_KEY || env.CLIPXTON_AI_KEY;
         if (!apiKey) {
           return jsonResponse({
             success: false,
@@ -1059,8 +1067,12 @@ export default {
           }, 503);
         }
 
-        const geminiModel = env.GEMINI_MODEL || 'gemini-1.5-flash';
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
+        const aiModel = aiProvider === 'openrouter'
+          ? (env.OPENROUTER_MODEL || 'openrouter/free')
+          : (env.GEMINI_MODEL || 'gemini-1.5-flash');
+        const aiUrl = aiProvider === 'openrouter'
+          ? 'https://openrouter.ai/api/v1/chat/completions'
+          : `https://generativelanguage.googleapis.com/v1beta/models/${aiModel}:generateContent?key=${apiKey}`;
 
         const targetClips = Math.min(Math.max(1, parseInt(clip_count) || 5), 50);
         const minClipDuration = Math.max(1, parseInt(min_duration_sec) || 15);
@@ -1078,30 +1090,38 @@ export default {
         }
         const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify exactly ${targetClips} distinct, high-retention clips.\nCONTENT TYPE: ${contentTypeKey.replace('_', ' ').toUpperCase()}. ${contentTypeGuidance}\nEach assembled clip must be between ${minClipDuration} and ${maxClipDuration} seconds inclusive. Whenever a clip uses segments, calculate assembled duration as the sum of each segment's end_sec minus start_sec; exclude source gaps and ignore the outer source bounds for duration. Aim about one second below the maximum when the minimum allows.\n${focusBlock}\nCRITICAL RULES:\n1. All timestamps MUST be decimal seconds.\n2. Return exactly ${targetClips} clips, no more and no fewer.\n3. For Montage Mixup, every clip must have at least two segments with start_sec, end_sec, and role; segment array order is playback order.\n4. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": 14.5,\n      "end_sec": 42.0,\n      "segments": [{"start_sec": 30.0, "end_sec": 34.0, "role": "hook"}, {"start_sec": 14.5, "end_sec": 22.0, "role": "context"}],\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
 
-        const geminiPayload = {
-          contents: [
-            { parts: [{ text: systemPrompt }] }
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.7
-          }
-        };
+        const providerPayload = aiProvider === 'openrouter'
+          ? {
+              model: aiModel,
+              messages: [
+                { role: 'system', content: 'You are an expert video editor and highlight-selection agent. Return only valid JSON.' },
+                { role: 'user', content: systemPrompt }
+              ],
+              response_format: { type: 'json_object' },
+              temperature: 0.7,
+              max_tokens: 8192
+            }
+          : {
+              contents: [{ parts: [{ text: systemPrompt }] }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.7 }
+            };
 
         const startTime = Date.now();
-        let geminiRes;
+        let providerRes;
         try {
-          geminiRes = await fetch(geminiUrl, {
+          providerRes = await fetch(aiUrl, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(geminiPayload)
+            headers: aiProvider === 'openrouter'
+              ? { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Title': 'Clipxton' }
+              : { 'Content-Type': 'application/json' },
+            body: JSON.stringify(providerPayload)
           });
         } catch (fetchErr) {
           await recordAiUsage(env, {
             licenseId: lic.id,
             deviceId: device_id,
-            provider: 'gemini',
-            model: geminiModel,
+            provider: aiProvider,
+            model: aiModel,
             promptChars: promptPayload.length,
             completionChars: 0,
             clipCount: 0,
@@ -1118,29 +1138,31 @@ export default {
 
         const durationMs = Date.now() - startTime;
 
-        if (!geminiRes.ok) {
-          const errText = await geminiRes.text();
+        if (!providerRes.ok) {
+          const errText = await providerRes.text();
           await recordAiUsage(env, {
             licenseId: lic.id,
             deviceId: device_id,
-            provider: 'gemini',
-            model: geminiModel,
+            provider: aiProvider,
+            model: aiModel,
             promptChars: promptPayload.length,
             completionChars: errText.length,
             clipCount: 0,
             durationMs,
             status: 'error',
-            errorCode: `HTTP_${geminiRes.status}`,
+            errorCode: `HTTP_${providerRes.status}`,
             ip: clientIp
           });
           return jsonResponse({
             success: false,
-            error: `Clipxton AI provider returned error (${geminiRes.status}). You can switch to Bring Your Own Key or Manual AI Handoff.`
+            error: `Clipxton AI provider returned error (${providerRes.status}). You can switch to Bring Your Own Key or Manual AI Handoff.`
           }, 502);
         }
 
-        const geminiData = await geminiRes.json();
-        const candidateText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const providerData = await providerRes.json();
+        const candidateText = aiProvider === 'openrouter'
+          ? (providerData?.choices?.[0]?.message?.content || '')
+          : (providerData?.candidates?.[0]?.content?.parts?.[0]?.text || '');
         const parsed = extractJsonFromText(candidateText);
 
         const mediaDurationSec = media_duration_ms > 0 ? (media_duration_ms / 1000) : 0;
@@ -1161,8 +1183,8 @@ export default {
           await recordAiUsage(env, {
             licenseId: lic.id,
             deviceId: device_id,
-            provider: 'gemini',
-            model: geminiModel,
+            provider: aiProvider,
+            model: aiModel,
             promptChars: promptPayload.length,
             completionChars: candidateText.length,
             clipCount: normalizedClips.length,
@@ -1180,8 +1202,8 @@ export default {
         await recordAiUsage(env, {
           licenseId: lic.id,
           deviceId: device_id,
-          provider: 'gemini',
-          model: geminiModel,
+          provider: aiProvider,
+          model: aiModel,
           promptChars: promptPayload.length,
           completionChars: candidateText.length,
           clipCount: normalizedClips.length,
@@ -1193,8 +1215,8 @@ export default {
 
         return jsonResponse({
           success: true,
-          provider: 'gemini',
-          model: geminiModel,
+          provider: aiProvider,
+          model: aiModel,
           clips: normalizedClips,
           usage: {
             clip_count: normalizedClips.length,
