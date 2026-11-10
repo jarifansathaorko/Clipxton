@@ -886,8 +886,8 @@ ipcMain.handle('ai:generate', async (_, opts) => {
       return {
         success: true,
         mode: 'clipxton_ai',
-        provider: res.data.provider || 'gemini',
-        model: res.data.model || 'gemini-1.5-flash',
+        provider: res.data.provider || 'openrouter',
+        model: res.data.model || 'openrouter/free',
         clips: res.data.clips || [],
         usage: res.data.usage
       };
