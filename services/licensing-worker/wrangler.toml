@@ -22,6 +22,5 @@ database_id = "624b5f62-b14e-4ce1-96c4-c241ac7ea7b5"
 
 # Secret environment variables (Set via `wrangler secret put <NAME>`):
 # - OPENROUTER_API_KEY: Shared managed AI gateway credential (never store in vars)
-# - GEMINI_API_KEY: Legacy managed provider fallback
 # - ADMIN_SETUP_SECRET: Temporary token used to create the very first admin user
 # - ED25519_PRIVATE_KEY: (Optional) Base64 or PEM private key for signing device leases
