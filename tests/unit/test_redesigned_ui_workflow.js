@@ -262,4 +262,3 @@ test('10. Managed AI outage opens the existing Manual AI Handoff prompt', () => 
   assert(js.includes('await generateManualHandoffPacket();'), 'Fallback must prepare the existing manual prompt packet');
   assert(js.includes('await openManualHandoffFallback(errMsg);'), 'Managed provider errors must open Manual AI Handoff');
 });
-\n

@@ -473,26 +473,27 @@ test('10. Client LicensingService Offline Resilience (No Grace Countdown)', asyn
   }
 });
 
-test('11. AI Cloud Status - returns configured or unconfigured status based on GEMINI_API_KEY', async () => {
+test('11. AI Cloud Status - returns configured or unconfigured status based on OPENROUTER_API_KEY', async () => {
   const env = createTestEnv();
 
-  // Without GEMINI_API_KEY
+  // Without OPENROUTER_API_KEY
   const resUnconfigured = await callWorker(env, '/api/v1/ai/status', 'GET');
   assert.strictEqual(resUnconfigured.status, 200);
   assert.strictEqual(resUnconfigured.data.enabled, false);
 
-  // With GEMINI_API_KEY
-  env.GEMINI_API_KEY = 'ai-secret-gemini-test-key-12345';
+  // With OPENROUTER_API_KEY
+  env.OPENROUTER_API_KEY = 'sk-or-v1-test-key-1234567890';
   const resConfigured = await callWorker(env, '/api/v1/ai/status', 'GET');
   assert.strictEqual(resConfigured.status, 200);
   assert.strictEqual(resConfigured.data.enabled, true);
-  assert.strictEqual(resConfigured.data.provider, 'gemini');
-  assert.deepStrictEqual(resConfigured.data.entitled_plans, ['pro', 'studio', 'creator', 'trial']);
+  assert.strictEqual(resConfigured.data.provider, 'openrouter');
+  assert.strictEqual(resConfigured.data.model, 'openrouter/free');
+  assert.deepStrictEqual(resConfigured.data.features_required, ['cloud_ai']);
 });
 
 test('12. Cloud AI Clips Generation - validates entitlement, rate limit, normalizes clips, and logs usage in D1', async () => {
   const env = createTestEnv();
-  env.GEMINI_API_KEY = 'ai-secret-gemini-test-key-12345';
+  env.OPENROUTER_API_KEY = 'sk-or-v1-test-key-1234567890';
 
   // 1. Setup admin and create Pro license
   await callWorker(env, '/api/admin/setup', 'POST', {
@@ -532,12 +533,14 @@ test('12. Cloud AI Clips Generation - validates entitlement, rate limit, normali
   });
   assert.strictEqual(actRes.status, 200);
 
-  // 4. Mock global fetch for Gemini API
+  // 4. Mock global fetch for OpenRouter API
   const originalFetch = globalThis.fetch;
   try {
     globalThis.fetch = async (url, opts) => {
-      assert(url.includes('generativelanguage.googleapis.com'));
-      assert(url.includes('gemini-1.5-flash'));
+      assert(url.includes('openrouter.ai/api/v1/chat/completions'));
+      assert.strictEqual(opts.headers['Authorization'], 'Bearer sk-or-v1-test-key-1234567890');
+      const reqBody = JSON.parse(opts.body);
+      assert.strictEqual(reqBody.model, 'openrouter/free');
       return {
         ok: true,
         status: 200,
@@ -546,35 +549,31 @@ test('12. Cloud AI Clips Generation - validates entitlement, rate limit, normali
         },
         async json() {
           return {
-            candidates: [
+            choices: [
               {
-                content: {
-                  parts: [
-                    {
-                      text: JSON.stringify({
-                        clips: [
-                          {
-                            id: 1,
-                            start_sec: 15.2,
-                            end_sec: 45.8,
-                            title: 'The Breakthrough Moment',
-                            rationale: 'High excitement hook with immediate resolution',
-                            tags: ['breakthrough', 'viral'],
-                            score: 0.96
-                          },
-                          {
-                            id: 2,
-                            start_sec: 60.0,
-                            end_sec: 90.5,
-                            title: 'Pro Tip Secret',
-                            rationale: 'Valuable advice that keeps viewers engaged',
-                            tags: ['protip', 'insight'],
-                            score: 0.91
-                          }
-                        ]
-                      })
-                    }
-                  ]
+                message: {
+                  content: JSON.stringify({
+                    clips: [
+                      {
+                        id: 1,
+                        start_sec: 15.2,
+                        end_sec: 45.8,
+                        title: 'The Breakthrough Moment',
+                        rationale: 'High excitement hook with immediate resolution',
+                        tags: ['breakthrough', 'viral'],
+                        score: 0.96
+                      },
+                      {
+                        id: 2,
+                        start_sec: 60.0,
+                        end_sec: 90.5,
+                        title: 'Pro Tip Secret',
+                        rationale: 'Valuable advice that keeps viewers engaged',
+                        tags: ['protip', 'insight'],
+                        score: 0.91
+                      }
+                    ]
+                  })
                 }
               }
             ]
@@ -603,7 +602,7 @@ test('12. Cloud AI Clips Generation - validates entitlement, rate limit, normali
     // 6. Verify D1 ai_usage record was created
     const usageRow = await env.DB.prepare('SELECT * FROM ai_usage WHERE device_id = ?').bind(deviceId).first();
     assert(usageRow !== null);
-    assert.strictEqual(usageRow.provider, 'gemini');
+    assert.strictEqual(usageRow.provider, 'openrouter');
     assert.strictEqual(usageRow.clip_count, 2);
     assert.strictEqual(usageRow.status, 'success');
 
