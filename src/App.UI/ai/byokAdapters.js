@@ -24,6 +24,7 @@ const { DEFAULT_PROVIDER_MODELS, DEFAULT_MODELS } = require('./secureKeyStore');
 function detectProviderFromKey(rawKey) {
   if (!rawKey || typeof rawKey !== 'string') return null;
   const key = rawKey.trim();
+  if (key.startsWith('sk-or-v1-')) return 'openrouter';
   if (key.startsWith('sk-ant-')) return 'claude';
   if (key.startsWith('sk-')) return 'openai';
   if (key.startsWith('AIzaSy') || key.startsWith('AIza') || key.startsWith('AQ.')) return 'gemini';
@@ -310,6 +311,19 @@ class ByokAdapters {
     if (!apiKey) return DEFAULT_PROVIDER_MODELS[provider] || [];
 
     try {
+      if (provider === 'openrouter') {
+        const res = await fetch('https://openrouter.ai/api/v1/models', {
+          headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Title': 'Clipxton' }
+        });
+        if (!res.ok) throw new Error(`OpenRouter model discovery failed (HTTP ${res.status})`);
+        const data = await res.json();
+        const models = (data.data || [])
+          .filter(m => m && typeof m.id === 'string' && (m.id.endsWith(':free') || Number(m.pricing?.prompt || 0) === 0))
+          .filter(m => !m.architecture?.input_modalities || m.architecture.input_modalities.includes('text'))
+          .map(m => m.id);
+        return ['openrouter/free', ...new Set(models.filter(id => id !== 'openrouter/free'))].slice(0, 201);
+      }
+
       if (provider === 'openai') {
         const res = await fetch('https://api.openai.com/v1/models', {
           headers: { 'Authorization': `Bearer ${apiKey}` }
@@ -353,7 +367,58 @@ class ByokAdapters {
     const targetModel = model || DEFAULT_MODELS[provider];
     const startTime = Date.now();
 
-    if (provider === 'openai') {
+    if (provider === 'openrouter') {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'X-Title': 'Clipxton'
+        },
+        body: JSON.stringify({
+          model: targetModel,
+          messages: [{ role: 'user', content: 'Reply with the single word: connected' }],
+          max_tokens: 12
+        })
+      });
+      const latencyMs = Date.now() - startTime;
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        const errText = errJson.error?.message || `HTTP ${res.status}`;
+        throw new Error(`OpenRouter Error (${res.status}): ${errText}`);
+      }
+      const data = await res.json();
+      if (!data.choices?.[0]?.message?.content) throw new Error('OpenRouter returned an empty completion.');
+      return { success: true, provider, model: data.model || targetModel, latencyMs };
+    }
+
+    if (provider === 'openrouter') {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'X-Title': 'Clipxton'
+        },
+        body: JSON.stringify({
+          model: targetModel,
+          messages: [
+            { role: 'system', content: 'You are an expert video editor. Return only valid JSON matching the requested clips schema.' },
+            { role: 'user', content: prompt }
+          ],
+          response_format: { type: 'json_object' },
+          temperature: 0.7,
+          max_tokens: 4096
+        })
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        const msg = errJson.error?.message || `HTTP ${res.status}`;
+        throw new Error(`OpenRouter API error (${res.status}): ${msg}`);
+      }
+      const data = await res.json();
+      rawCompletion = data.choices?.[0]?.message?.content || '';
+    } else if (provider === 'openai') {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
