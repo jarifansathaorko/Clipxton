@@ -33,7 +33,7 @@ test('1. SecureKeyStore — Initialization, defaults, and key masking', () => {
   const { store, tempDir } = createTestStore();
   try {
     const config = store.getPublicConfig();
-    assert.strictEqual(config.activeMode, 'byok');
+    assert.strictEqual(config.activeMode, 'clipxton_ai');
     assert.strictEqual(config.activeProvider, 'openrouter');
     assert.strictEqual(config.providers.openrouter.hasKey, false);
     assert.strictEqual(config.providers.openrouter.selectedModel, 'openrouter/free');
