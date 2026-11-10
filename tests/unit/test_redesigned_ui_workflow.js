@@ -250,3 +250,16 @@ test('10. Video Selection & Replacement: Complete Clearance of Transcripts, Prom
   assert.strictEqual(mockDOM.customGenreValue, '', 'Custom genre input must be empty');
   assert.strictEqual(mockDOM.chunkControlsVisible, false, 'Chunk pagination controls must be hidden');
 });
+
+test('10. Managed AI outage opens the existing Manual AI Handoff prompt', () => {
+  const workerPath = path.join(__dirname, '../../services/licensing-worker/src/index.js');
+  const worker = fs.readFileSync(workerPath, 'utf8');
+
+  assert(worker.includes('env.OPENROUTER_API_KEY'), 'Managed AI must use the OpenRouter secret');
+  assert(!worker.includes('env.GEMINI_API_KEY'), 'Managed AI must not fall back to a Gemini server secret');
+  assert(!worker.includes('env.CLIPXTON_AI_KEY'), 'Managed AI must not use the legacy generic Gemini secret');
+  assert(js.includes('const openManualHandoffFallback = async (reason)'), 'Renderer must expose the Manual AI Handoff fallback');
+  assert(js.includes('await generateManualHandoffPacket();'), 'Fallback must prepare the existing manual prompt packet');
+  assert(js.includes('await openManualHandoffFallback(errMsg);'), 'Managed provider errors must open Manual AI Handoff');
+});
+\n
