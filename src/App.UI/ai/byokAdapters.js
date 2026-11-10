@@ -392,33 +392,7 @@ class ByokAdapters {
       return { success: true, provider, model: data.model || targetModel, latencyMs };
     }
 
-    if (provider === 'openrouter') {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'X-Title': 'Clipxton'
-        },
-        body: JSON.stringify({
-          model: targetModel,
-          messages: [
-            { role: 'system', content: 'You are an expert video editor. Return only valid JSON matching the requested clips schema.' },
-            { role: 'user', content: prompt }
-          ],
-          response_format: { type: 'json_object' },
-          temperature: 0.7,
-          max_tokens: 4096
-        })
-      });
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        const msg = errJson.error?.message || `HTTP ${res.status}`;
-        throw new Error(`OpenRouter API error (${res.status}): ${msg}`);
-      }
-      const data = await res.json();
-      rawCompletion = data.choices?.[0]?.message?.content || '';
-    } else if (provider === 'openai') {
+    if (provider === 'openai') {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -519,7 +493,33 @@ class ByokAdapters {
 
     let rawCompletion = '';
 
-    if (provider === 'openai') {
+    if (provider === 'openrouter') {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'X-Title': 'Clipxton'
+        },
+        body: JSON.stringify({
+          model: targetModel,
+          messages: [
+            { role: 'system', content: 'You are an expert video editor. Return only valid JSON matching the requested clips schema.' },
+            { role: 'user', content: prompt }
+          ],
+          response_format: { type: 'json_object' },
+          temperature: 0.7,
+          max_tokens: 4096
+        })
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        const msg = errJson.error?.message || `HTTP ${res.status}`;
+        throw new Error(`OpenRouter API error (${res.status}): ${msg}`);
+      }
+      const data = await res.json();
+      rawCompletion = data.choices?.[0]?.message?.content || '';
+    } else if (provider === 'openai') {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
