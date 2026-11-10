@@ -12718,7 +12718,23 @@ async function handleGenerateAiClipsAction() {
       } catch (_) {}
     }
 
-    const activeMode = aiConfig?.activeMode || 'byok';
+    const activeMode = aiConfig?.activeMode || 'clipxton_ai';
+
+    // Managed AI failures use the existing prompt-based Manual AI Handoff.
+    // Keep the user's saved AI mode unchanged so the managed service can be retried later.
+    const openManualHandoffFallback = async (reason) => {
+      clearInterval(pollInterval);
+      state.isTranscribing = false;
+      if (loadingScreen) loadingScreen.style.display = 'none';
+      if (deckSteps) deckSteps.style.display = 'grid';
+      const manualDrawer = document.getElementById('manual-handoff-drawer');
+      const toggleAutoClips = document.getElementById('toggle-auto-clips');
+      if (toggleAutoClips) toggleAutoClips.checked = false;
+      if (manualDrawer) manualDrawer.style.display = 'block';
+      if (reason) log('warn', `Opening Manual AI Handoff fallback: ${reason}`);
+      await generateManualHandoffPacket();
+      showToast('Clipxton AI is unavailable. Your Manual AI Handoff prompt is ready to copy.', 'warning');
+    };
 
     if (activeMode === 'manual_handoff') {
       clearInterval(pollInterval);
@@ -12773,10 +12789,18 @@ async function handleGenerateAiClipsAction() {
         } else {
           const errMsg = aiRes?.error || 'AI generation failed.';
           log('warn', `Automated AI generation issue: ${errMsg}`);
+          if (activeMode === 'clipxton_ai') {
+            await openManualHandoffFallback(errMsg);
+            return;
+          }
           showToast(`${errMsg} — You can switch to Manual AI Handoff.`, 'warning');
         }
       } catch (aiErr) {
         log('warn', `Automated AI generation encountered error: ${aiErr.message}`);
+        if (activeMode === 'clipxton_ai') {
+          await openManualHandoffFallback(aiErr.message);
+          return;
+        }
         showToast(`${aiErr.message} — Falling back to local segment detector.`, 'warning');
       }
     }
