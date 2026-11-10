@@ -263,7 +263,7 @@ class SecureKeyStore {
   }
 
   saveKey(provider, rawApiKey, selectedModel = null, keyName = null) {
-    const valid = ['openai', 'claude', 'gemini'];
+    const valid = ['openai', 'claude', 'gemini', 'openrouter'];
     if (!valid.includes(provider)) {
       throw new Error(`Unsupported provider: ${provider}`);
     }
@@ -314,7 +314,7 @@ class SecureKeyStore {
   }
 
   setKeyName(provider, name) {
-    const valid = ['openai', 'claude', 'gemini'];
+    const valid = ['openai', 'claude', 'gemini', 'openrouter'];
     if (!valid.includes(provider)) {
       throw new Error(`Unsupported provider: ${provider}`);
     }
