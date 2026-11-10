@@ -1303,7 +1303,7 @@ async function initAiProvidersUi() {
     } else {
       cloudAiBadge.textContent = 'Unconfigured';
       cloudAiBadge.className = 'storage-status-tag';
-      cloudAiEntitlement.textContent = 'Server provider key not configured. Please use BYOK or Manual AI Handoff.';
+      cloudAiEntitlement.textContent = 'OpenRouter is not configured on the Clipxton server. Managed AI will open Manual AI Handoff instead. You can also use BYOK.';
     }
   }
 
