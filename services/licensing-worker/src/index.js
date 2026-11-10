@@ -1060,7 +1060,7 @@ export default {
         if (!apiKey) {
           return jsonResponse({
             success: false,
-            error: 'Clipxton AI cloud provider key is not configured on this server. Please use "Bring Your Own Key" or "Manual AI Handoff".'
+            error: 'Clipxton AI OpenRouter key is not configured on this server. Manual AI Handoff is available, or use Bring Your Own Key.'
           }, 503);
         }
 
