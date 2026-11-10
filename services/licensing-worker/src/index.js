@@ -1163,6 +1163,8 @@ export default {
         const candidateText = aiProvider === 'openrouter'
           ? (providerData?.choices?.[0]?.message?.content || '')
           : (providerData?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+        // OpenRouter's free router can resolve to a concrete model; log the actual model when supplied.
+        const modelUsed = providerData?.model || aiModel;
         const parsed = extractJsonFromText(candidateText);
 
         const mediaDurationSec = media_duration_ms > 0 ? (media_duration_ms / 1000) : 0;
@@ -1184,7 +1186,7 @@ export default {
             licenseId: lic.id,
             deviceId: device_id,
             provider: aiProvider,
-            model: aiModel,
+            model: modelUsed,
             promptChars: promptPayload.length,
             completionChars: candidateText.length,
             clipCount: normalizedClips.length,
@@ -1203,7 +1205,7 @@ export default {
           licenseId: lic.id,
           deviceId: device_id,
           provider: aiProvider,
-          model: aiModel,
+          model: modelUsed,
           promptChars: promptPayload.length,
           completionChars: candidateText.length,
           clipCount: normalizedClips.length,
@@ -1216,7 +1218,7 @@ export default {
         return jsonResponse({
           success: true,
           provider: aiProvider,
-          model: aiModel,
+          model: modelUsed,
           clips: normalizedClips,
           usage: {
             clip_count: normalizedClips.length,
