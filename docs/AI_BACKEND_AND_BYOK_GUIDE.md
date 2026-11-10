@@ -31,14 +31,14 @@ Then deploy:
 
     npx wrangler deploy
 
-The worker prefers OPENROUTER_API_KEY. For backwards compatibility, it falls back to the existing GEMINI_API_KEY / CLIPXTON_AI_KEY and GEMINI_MODEL settings when no OpenRouter key is configured.
+The managed worker uses OPENROUTER_API_KEY only. It does not fall back to a Gemini server secret or any other hosted provider. If the OpenRouter key is missing, the upstream request fails, or OpenRouter returns an error, the desktop app opens Clipxton's existing Manual AI Handoff prompt workflow. The user can copy the generated prompt into ChatGPT, Claude, Gemini, or another web AI and paste the returned JSON back into Clipxton. Direct Gemini BYOK remains available as a separate user-managed option.
 
 Managed endpoints:
 
 - GET /api/v1/ai/status — reports whether the managed gateway is configured, the selected provider, and model.
 - POST /api/v1/ai/clips — validates license and device activation, applies per-license quotas, routes the request, validates/normalizes the response, and records usage in D1.
 
-The current license quotas are still enforced by the Cloudflare Worker (Studio: 60 successful requests per 24 hours; other eligible plans: 25). OpenRouter free models have separate upstream limits. A free model is not a sustainable promise of unlimited shared service: monitor usage and configure a paid model or paid OpenRouter credits when needed.
+The current license quotas are still enforced by the Cloudflare Worker (Studio: 60 successful requests per 24 hours; other eligible plans: 25). OpenRouter free models have separate upstream limits. A free model is not a sustainable promise of unlimited shared service: monitor usage and configure a paid model or paid OpenRouter credits when needed. When managed AI cannot complete a request, Clipxton switches to Manual AI Handoff rather than silently substituting another hosted model.
 
 ## 3. User BYOK setup
 
