@@ -183,7 +183,7 @@ class SecureKeyStore {
     const filePath = this._getStoragePath();
     const defaultData = {
       version: 1,
-      activeMode: 'byok', // 'clipxton_ai' | 'byok' | 'manual_handoff'
+      activeMode: 'clipxton_ai', // 'clipxton_ai' | 'byok' | 'manual_handoff'
       activeProvider: 'openrouter',
       providers: {
         openrouter: { encryptedKey: '', selectedModel: 'openrouter/free', customModels: ['openrouter/free'] },
@@ -233,7 +233,7 @@ class SecureKeyStore {
   }
 
   getActiveMode() {
-    return this._load().activeMode || 'byok';
+    return this._load().activeMode || 'clipxton_ai';
   }
 
   setActiveMode(mode) {
@@ -401,7 +401,7 @@ class SecureKeyStore {
       openrouter: 'OpenRouter API Key'
     };
     const result = {
-      activeMode: data.activeMode || 'byok',
+      activeMode: data.activeMode || 'clipxton_ai',
       activeProvider: data.activeProvider || 'openrouter',
       modelCatalog: MODEL_CATALOG,
       providers: {}
