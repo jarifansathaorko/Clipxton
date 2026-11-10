@@ -149,52 +149,79 @@ function buildClientEditPlan(arg1, arg2 = {}, arg3 = null, arg4 = null) {
 
   const effSilences = detectedSilences || clip.detected_silences || null;
 
-  let retainedSlices = [[startMs, endMs]];
-  if (removeSilences && effSilences) {
-    retainedSlices = sliceIntervalsExcludingSilences(startMs, endMs, effSilences, minPause, retainedPause);
-  }
-
-  let validHook = false;
-  let hS = 0, hE = 0;
-  const hookStart = clip.hook_start_ms !== undefined ? clip.hook_start_ms : null;
-  const hookEnd = clip.hook_end_ms !== undefined ? clip.hook_end_ms : null;
-  if (hookEnabled && hookStart !== null && hookEnd !== null) {
-    hS = Math.max(startMs, hookStart);
-    hE = Math.min(endMs, hookEnd);
-    if (hE - hS >= 1000) {
-      validHook = true;
-    }
-  }
-
+  const clipSegments = (arg1 && arg1.segments) || clip.segments || null;
   const rawSegments = [];
-  if (validHook) {
-    let hookSlices = [[hS, hE]];
-    if (removeSilences && effSilences) {
-      hookSlices = sliceIntervalsExcludingSilences(hS, hE, effSilences, minPause, retainedPause);
-    }
-    for (const [hs, he] of hookSlices) {
-      if (he > hs) rawSegments.push({ role: 'hook', sourceStartMs: hs, sourceEndMs: he });
-    }
+  let validHook = false;
 
-    if (replayHook) {
-      for (const [cs, ce] of retainedSlices) {
-        if (ce > cs) rawSegments.push({ role: 'context', sourceStartMs: cs, sourceEndMs: ce });
+  if (Array.isArray(clipSegments) && clipSegments.length > 0) {
+    // MULTI-SEGMENT / MOMENT MIX-UP: Build cuts directly from custom segments
+    for (let idx = 0; idx < clipSegments.length; idx++) {
+      const s = clipSegments[idx];
+      const sRole = s.role || 'context';
+      if (sRole === 'hook') validHook = true;
+      let sS = s.start_ms !== undefined ? s.start_ms : (s.sourceStartMs !== undefined ? s.sourceStartMs : (s.source_start_ms !== undefined ? s.source_start_ms : (s.start_sec !== undefined ? Math.round(s.start_sec * 1000) : 0)));
+      let sE = s.end_ms !== undefined ? s.end_ms : (s.sourceEndMs !== undefined ? s.sourceEndMs : (s.source_end_ms !== undefined ? s.source_end_ms : (s.end_sec !== undefined ? Math.round(s.end_sec * 1000) : 0)));
+      if (endMs > startMs) {
+        sS = Math.max(sS, startMs);
+        sE = Math.min(sE, endMs);
       }
-    } else {
-      for (const [cs, ce] of retainedSlices) {
-        if (cs < hS) {
-          const segEnd = Math.min(ce, hS);
-          if (segEnd > cs) rawSegments.push({ role: 'context_pre_hook', sourceStartMs: cs, sourceEndMs: segEnd });
-        }
-        if (ce > hE) {
-          const segStart = Math.max(cs, hE);
-          if (ce > segStart) rawSegments.push({ role: 'context_post_hook', sourceStartMs: segStart, sourceEndMs: ce });
+      if (sE > sS) {
+        if (removeSilences && effSilences) {
+          const subSlices = sliceIntervalsExcludingSilences(sS, sE, effSilences, minPause, retainedPause);
+          for (const [subS, subE] of subSlices) {
+            if (subE > subS) rawSegments.push({ role: sRole, sourceStartMs: subS, sourceEndMs: subE });
+          }
+        } else {
+          rawSegments.push({ role: sRole, sourceStartMs: sS, sourceEndMs: sE });
         }
       }
     }
   } else {
-    for (const [cs, ce] of retainedSlices) {
-      if (ce > cs) rawSegments.push({ role: 'context', sourceStartMs: cs, sourceEndMs: ce });
+    let retainedSlices = [[startMs, endMs]];
+    if (removeSilences && effSilences) {
+      retainedSlices = sliceIntervalsExcludingSilences(startMs, endMs, effSilences, minPause, retainedPause);
+    }
+
+    let hS = 0, hE = 0;
+    const hookStart = clip.hook_start_ms !== undefined ? clip.hook_start_ms : null;
+    const hookEnd = clip.hook_end_ms !== undefined ? clip.hook_end_ms : null;
+    if (hookEnabled && hookStart !== null && hookEnd !== null) {
+      hS = Math.max(startMs, hookStart);
+      hE = Math.min(endMs, hookEnd);
+      if (hE - hS >= 1000) {
+        validHook = true;
+      }
+    }
+
+    if (validHook) {
+      let hookSlices = [[hS, hE]];
+      if (removeSilences && effSilences) {
+        hookSlices = sliceIntervalsExcludingSilences(hS, hE, effSilences, minPause, retainedPause);
+      }
+      for (const [hs, he] of hookSlices) {
+        if (he > hs) rawSegments.push({ role: 'hook', sourceStartMs: hs, sourceEndMs: he });
+      }
+
+      if (replayHook) {
+        for (const [cs, ce] of retainedSlices) {
+          if (ce > cs) rawSegments.push({ role: 'context', sourceStartMs: cs, sourceEndMs: ce });
+        }
+      } else {
+        for (const [cs, ce] of retainedSlices) {
+          if (cs < hS) {
+            const segEnd = Math.min(ce, hS);
+            if (segEnd > cs) rawSegments.push({ role: 'context_pre_hook', sourceStartMs: cs, sourceEndMs: segEnd });
+          }
+          if (ce > hE) {
+            const segStart = Math.max(cs, hE);
+            if (ce > segStart) rawSegments.push({ role: 'context_post_hook', sourceStartMs: segStart, sourceEndMs: ce });
+          }
+        }
+      }
+    } else {
+      for (const [cs, ce] of retainedSlices) {
+        if (ce > cs) rawSegments.push({ role: 'context', sourceStartMs: cs, sourceEndMs: ce });
+      }
     }
   }
 
@@ -215,11 +242,14 @@ function buildClientEditPlan(arg1, arg2 = {}, arg3 = null, arg4 = null) {
     currentOut += dur;
   }
 
+  const effStartMs = segments.length > 0 ? Math.min(...segments.map(s => s.sourceStartMs)) : startMs;
+  const effEndMs = segments.length > 0 ? Math.max(...segments.map(s => s.sourceEndMs)) : endMs;
+
   return {
     schemaVersion: '2.0',
     clipId: clip.id,
-    sourceStartMs: startMs,
-    sourceEndMs: endMs,
+    sourceStartMs: effStartMs,
+    sourceEndMs: effEndMs,
     totalDurationMs: currentOut,
     outputDurationMs: currentOut,
     segments,
@@ -227,6 +257,64 @@ function buildClientEditPlan(arg1, arg2 = {}, arg3 = null, arg4 = null) {
     silenceRemovalEnabled: !!(removeSilences && effSilences),
     censorEnabled: autoCensor
   };
+}
+
+function getSegmentSourceBounds(segment) {
+  if (!segment || typeof segment !== 'object') return null;
+  const startMs = Number(segment.sourceStartMs ?? segment.source_start_ms ?? segment.start_ms ?? (segment.start_sec !== undefined ? segment.start_sec * 1000 : NaN));
+  const endMs = Number(segment.sourceEndMs ?? segment.source_end_ms ?? segment.end_ms ?? (segment.end_sec !== undefined ? segment.end_sec * 1000 : NaN));
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+  return { startMs, endMs };
+}
+
+function resolveSourceSegmentIndex(segments, sourceTimeMs, preferredIndex = -1) {
+  if (!Array.isArray(segments) || segments.length === 0 || !Number.isFinite(sourceTimeMs)) return -1;
+  const bounds = segments.map(getSegmentSourceBounds);
+  const contains = (range) => range && sourceTimeMs >= range.startMs - 80 && sourceTimeMs <= range.endMs + 250;
+
+  if (Number.isInteger(preferredIndex) && preferredIndex >= 0 && preferredIndex < bounds.length && contains(bounds[preferredIndex])) {
+    return preferredIndex;
+  }
+
+  for (let index = 0; index < bounds.length; index++) {
+    if (contains(bounds[index])) return index;
+  }
+
+  let nearestIndex = -1;
+  let nearestDistance = Infinity;
+  for (let index = 0; index < bounds.length; index++) {
+    const range = bounds[index];
+    if (!range) continue;
+    const distance = sourceTimeMs < range.startMs ? range.startMs - sourceTimeMs : sourceTimeMs - range.endMs;
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestIndex = index;
+    }
+  }
+  return nearestIndex;
+}
+
+function getEffectiveClipDurationMs(clip) {
+  if (!clip || typeof clip !== 'object') return 0;
+  const editPlan = clip.edit_plan || clip.editPlan || null;
+  const plannedDuration = Number(editPlan?.output_duration_ms ?? editPlan?.outputDurationMs);
+  if (Number.isFinite(plannedDuration) && plannedDuration > 0) return plannedDuration;
+
+  const segments = Array.isArray(editPlan?.segments) && editPlan.segments.length > 0
+    ? editPlan.segments
+    : (Array.isArray(clip.segments) ? clip.segments : []);
+  if (segments.length > 0) {
+    return segments.reduce((total, segment) => {
+      const explicitDuration = Number(segment.durationMs ?? segment.duration_ms);
+      if (Number.isFinite(explicitDuration) && explicitDuration > 0) return total + explicitDuration;
+      const bounds = getSegmentSourceBounds(segment);
+      return total + (bounds ? bounds.endMs - bounds.startMs : 0);
+    }, 0);
+  }
+
+  const startMs = Number(clip.start_ms ?? clip.startMs ?? 0);
+  const endMs = Number(clip.end_ms ?? clip.endMs ?? 0);
+  return Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, endMs - startMs) : 0;
 }
 
 function mapSourceTimeToOutput(arg1, arg2, arg3) {
@@ -241,14 +329,14 @@ function mapSourceTimeToOutput(arg1, arg2, arg3) {
   if (!plan || !Array.isArray(plan.segments)) return sourceMs;
   const matches = [];
   for (const seg of plan.segments) {
-    if (seg.sourceStartMs <= sourceMs && sourceMs <= seg.sourceEndMs) {
+    if (seg.sourceStartMs <= sourceMs && sourceMs < seg.sourceEndMs) {
       const offset = sourceMs - seg.sourceStartMs;
       matches.push({ role: seg.role, outMs: seg.outputStartMs + offset });
     }
   }
   if (matches.length === 0) return sourceMs;
   if (preferredRole) {
-    const roleMatch = matches.find(m => preferredRole === 'hook' ? m.role === 'hook' : m.role !== 'hook');
+    const roleMatch = matches.find(m => m.role === preferredRole);
     if (roleMatch) return roleMatch.outMs;
   }
   return matches[0].outMs;
@@ -262,8 +350,10 @@ function mapOutputTimeToSource(arg1, arg2) {
     plan = arg2;
   }
   if (!plan || !Array.isArray(plan.segments) || plan.segments.length === 0) return outputMs;
-  for (const seg of plan.segments) {
-    if (seg.outputStartMs <= outputMs && outputMs <= seg.outputEndMs) {
+  for (let index = 0; index < plan.segments.length; index++) {
+    const seg = plan.segments[index];
+    const isFinalEndpoint = index === plan.segments.length - 1 && outputMs === seg.outputEndMs;
+    if (seg.outputStartMs <= outputMs && (outputMs < seg.outputEndMs || isFinalEndpoint)) {
       const offset = outputMs - seg.outputStartMs;
       return seg.sourceStartMs + offset;
     }
@@ -336,6 +426,9 @@ if (typeof module !== 'undefined' && module.exports) {
     isWordCensored,
     sliceIntervalsExcludingSilences,
     buildClientEditPlan,
+    getSegmentSourceBounds,
+    resolveSourceSegmentIndex,
+    getEffectiveClipDurationMs,
     mapSourceTimeToOutput,
     mapOutputTimeToSource,
     remapTranscriptWords

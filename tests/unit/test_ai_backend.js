@@ -202,7 +202,7 @@ test('5. ByokAdapters — OpenAI Mocked Connection & Generation', async () => {
     assert(testResult.latencyMs >= 0);
 
     // Test Generation
-    const genResult = await ByokAdapters.generateClips('openai', 'sk-test-key', 'gpt-4o', 'Sample transcript', { clip_count: 3 });
+    const genResult = await ByokAdapters.generateClips('openai', 'sk-test-key', 'gpt-4o', 'Sample transcript', { clip_count: 1 });
     assert.strictEqual(genResult.success, true);
     assert.strictEqual(genResult.clips.length, 1);
     assert.strictEqual(genResult.clips[0].title, 'OpenAI Generated Clip');
@@ -252,7 +252,7 @@ test('6. ByokAdapters — Google Gemini Mocked Connection & Generation', async (
       };
     };
 
-    const genResult = await ByokAdapters.generateClips('gemini', 'gemini-test-key', 'gemini-1.5-flash', 'Gemini test transcript');
+    const genResult = await ByokAdapters.generateClips('gemini', 'gemini-test-key', 'gemini-1.5-flash', 'Gemini test transcript', { clip_count: 1 });
     assert.strictEqual(genResult.success, true);
     assert.strictEqual(genResult.provider, 'gemini');
     assert.strictEqual(genResult.clips[0].title, 'Gemini Clip Title');
@@ -296,7 +296,7 @@ test('7. ByokAdapters — Anthropic Claude Mocked Connection & Generation', asyn
       };
     };
 
-    const genResult = await ByokAdapters.generateClips('claude', 'claude-test-key', 'claude-3-5-sonnet-20241022', 'Claude transcript text');
+    const genResult = await ByokAdapters.generateClips('claude', 'claude-test-key', 'claude-3-5-sonnet-20241022', 'Claude transcript text', { clip_count: 1 });
     assert.strictEqual(genResult.success, true);
     assert.strictEqual(genResult.provider, 'claude');
     assert.strictEqual(genResult.clips[0].title, 'Claude Insights');
@@ -354,11 +354,61 @@ test('9. ByokAdapters — Automatic provider detection from API key signature', 
 
 test('10. ByokAdapters — buildClipPrompt includes custom moment requirement when provided', () => {
   const basePrompt = buildClipPrompt('Transcript text', 5);
-  assert(basePrompt.includes('identify the top 5 most engaging'), 'Must request top 5 clips');
+  assert(basePrompt.includes('exactly 5 distinct'), 'Must request exactly 5 clips');
   assert(!basePrompt.includes('CUSTOM CLIPS REQUIREMENT'), 'Should not include requirement block when empty');
 
   const customMomentPrompt = buildClipPrompt('Transcript text', 3, 'When Sam talks about GPT-5');
-  assert(customMomentPrompt.includes('identify the top 3 most engaging'), 'Must request top 3 clips');
+  assert(customMomentPrompt.includes('exactly 3 distinct'), 'Must request exactly 3 clips');
   assert(customMomentPrompt.includes('CUSTOM CLIPS REQUIREMENT / EDITORIAL MOMENT FOCUS:'), 'Must include custom moment requirement header');
   assert(customMomentPrompt.includes('When Sam talks about GPT-5'), 'Must include the custom moment query text');
+});
+
+test('11. ByokAdapters — content types and Montage Mixup sequence validation', () => {
+  const montagePrompt = buildClipPrompt('Transcript text', 20, '', {}, {
+    content_type: 'montage_mixup',
+    min_duration_sec: 5,
+    max_duration_sec: 20
+  });
+  assert(montagePrompt.includes('exactly 20 distinct'), 'Prompt must carry the exact requested count');
+  assert(montagePrompt.includes('MONTAGE MIXUP'), 'Prompt must identify the selected content type');
+  assert(montagePrompt.includes('at least two source segments'), 'Every montage clip must use multiple source moments');
+  assert(montagePrompt.includes('between 5 and 20 seconds'), 'Prompt must carry selected duration bounds');
+  assert(montagePrompt.includes('SUM of all segment durations'), 'Montage duration must count assembled segments, not source gaps');
+
+  for (const [type, label] of [['podcast', 'PODCAST'], ['irl', 'IRL CONTENT'], ['gaming', 'GAMING CLIPS']]) {
+    assert(buildClipPrompt('Transcript text', 2, '', {}, { content_type: type }).includes(label),
+      `Prompt must carry ${type} content guidance`);
+  }
+
+  const normalized = normalizeClips({ clips: [{
+    title: 'Mixed moment',
+    segments: [
+      { start_sec: 120, end_sec: 125, role: 'hook' },
+      { start_sec: 4, end_sec: 9, role: 'context' }
+    ]
+  }] }, 300, { content_type: 'montage_mixup', min_duration_sec: 10, max_duration_sec: 10 });
+  assert.strictEqual(normalized.length, 1, 'A valid montage should be retained');
+  assert.strictEqual(normalized[0].segments.length, 2);
+  assert.strictEqual(normalized[0].segments[0].start_ms, 120000, 'Playback order must follow the AI segment array');
+  assert.strictEqual(normalized[0].segments[1].start_ms, 4000, 'Playback order must not be sorted by source time');
+  assert.strictEqual(normalized[0].start_ms, 4000, 'Clip source bounds should include every selected moment');
+
+  const slightlyOver = normalizeClips({ clips: [{
+    title: 'Small duration overrun',
+    segments: [
+      { start_sec: 120, end_sec: 125, role: 'hook' },
+      { start_sec: 4, end_sec: 9.2, role: 'payoff' }
+    ]
+  }] }, 300, { content_type: 'montage_mixup', min_duration_sec: 10, max_duration_sec: 10 });
+  assert.strictEqual(slightlyOver.length, 1, 'A small model timing overrun should be corrected instead of dropping the clip');
+  assert.strictEqual(slightlyOver[0].segments.reduce((sum, segment) => sum + segment.end_ms - segment.start_ms, 0), 10000);
+
+  const invalidMontage = normalizeClips({ clips: [{
+    title: 'Too short',
+    segments: [
+      { start_sec: 1, end_sec: 2, role: 'hook' },
+      { start_sec: 8, end_sec: 9, role: 'context' }
+    ]
+  }] }, 60, { content_type: 'montage_mixup', min_duration_sec: 5, max_duration_sec: 20 });
+  assert.strictEqual(invalidMontage.length, 0, 'Montages outside the assembled duration range must be rejected');
 });

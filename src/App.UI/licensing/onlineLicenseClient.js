@@ -120,6 +120,9 @@ class OnlineLicenseClient {
       media_duration_ms: payload.media_duration_ms || 0,
       genre: payload.genre || 'general',
       clip_count: payload.clip_count || 5,
+      min_duration_sec: payload.min_duration_sec || 15,
+      max_duration_sec: payload.max_duration_sec || 60,
+      content_type: payload.content_type || 'podcast',
       custom_style: payload.custom_style || payload.find_moment || ''
     }, 65000); // 65-second timeout for LLM generation
   }

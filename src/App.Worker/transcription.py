@@ -160,7 +160,11 @@ def transcribe_audio_file_openvino(
         if progress_callback:
             progress_callback(pct, f"Transcribed {len(segments_list)} segments ({curr_proc_sec}s / {int(total_audio_sec)}s)...")
 
-        res = pipeline.generate(chunk_audio, return_timestamps=True)
+        gen_kwargs = {"return_timestamps": True}
+        if language and str(language).strip() and str(language).strip().lower() != "auto":
+            clean_lang = str(language).strip().lower()
+            gen_kwargs["language"] = f"<|{clean_lang}|>" if not clean_lang.startswith("<|") else clean_lang
+        res = pipeline.generate(chunk_audio, **gen_kwargs)
 
         if is_transcription_cancelled():
             raise RuntimeError("Transcription cancelled by user.")
@@ -220,7 +224,7 @@ def transcribe_audio_file_openvino(
     total_dur_ms = int(total_audio_sec * 1000)
     result = TranscriptData(
         version="2.0.0",
-        language="en",
+        language=language or "en",
         duration_ms=total_dur_ms,
         model_used=f"openvino-arc-{model_size}",
         segments=segments_list
@@ -295,9 +299,10 @@ def transcribe_audio_file(
 
     # Check if Intel Arc GPU OpenVINO transcription should be used
     use_openvino = False
-    if device in ["arc", "openvino", "gpu", "qsv"]:
+    dev_lower = str(device).lower().strip()
+    if dev_lower in ["arc", "openvino", "qsv"]:
         use_openvino = True
-    elif device == "auto":
+    elif dev_lower in ["auto", "gpu"]:
         try:
             from tool_manager import detect_intel_arc_gpu, check_openvino_whisper_status
             arc_info = detect_intel_arc_gpu()
@@ -331,7 +336,7 @@ def transcribe_audio_file(
     selected_device = "cpu"
     selected_compute = "int8"
 
-    if device == "auto" or device == "cuda":
+    if dev_lower in ["auto", "cuda", "gpu"]:
         try:
             import ctranslate2
             cuda_avail = ctranslate2.get_cuda_device_count() > 0
@@ -372,7 +377,9 @@ def transcribe_audio_file(
             audio_path,
             beam_size=5,
             word_timestamps=True,
-            language=target_lang
+            language=target_lang,
+            vad_filter=True,
+            vad_parameters=dict(min_silence_duration_ms=500)
         )
 
         segments_list = []

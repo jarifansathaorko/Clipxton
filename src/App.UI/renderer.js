@@ -187,6 +187,8 @@ let state = {
   totalChunks: 1,
   selectedClips: new Set(),
   projectsList: [],
+  currentSegmentIndex: 0,
+  pendingSegmentSeek: false,
   preferredWhisperModel: '',
   applyToAllClips: false,
   exportSrt: true,
@@ -201,6 +203,7 @@ let subtitleDragState = {
 
 // UI Elements Cache
 const videoPlayer = document.getElementById('preview-player');
+const previewBackgroundVideo = document.getElementById('preview-bg-player');
 const thumbPreviewPlayer = document.getElementById('thumb-preview-player');
 const timecodeDisplay = document.getElementById('timecode-display');
 const mediaDropzone = document.getElementById('media-dropzone');
@@ -564,8 +567,6 @@ function renderGeneratorSubviews() {
 
   const editingOptions = document.getElementById('editing-options-container');
   const step1Slot = document.getElementById('step1-editing-options-slot');
-  const stageSlot = document.getElementById('stage-editing-options-slot');
-
   if (state.currentGenStep === 1) {
     if (deckSteps12) deckSteps12.style.display = 'grid';
     if (deckStep3) deckStep3.style.display = 'none';
@@ -579,8 +580,10 @@ function renderGeneratorSubviews() {
     if (loadingScreen) loadingScreen.style.display = 'none';
     const btnBackToHandoff = document.getElementById('btn-back-to-handoff');
     if (btnBackToHandoff) btnBackToHandoff.style.display = 'none';
-    if (editingOptions && stageSlot && editingOptions.parentElement !== stageSlot) {
-      stageSlot.appendChild(editingOptions);
+    // Editing choices were made on the customization step. Keep that control
+    // row there instead of duplicating it under the clip review workspace.
+    if (editingOptions && step1Slot && editingOptions.parentElement !== step1Slot) {
+      step1Slot.appendChild(editingOptions);
     }
     updateCropOverlay();
   }
@@ -609,6 +612,7 @@ async function handleRegenerateClipsWorkflow() {
     deckState.selectedLanguage = 'auto';
     deckState.autoClips = true;
     deckState.targetLength = '30_60';
+    deckState.contentType = 'podcast';
     deckState.selectedTemplateId = 'tpl_default';
 
     // 3. Reset Step 1 & 2 Form Controls (Remove previous configurations)
@@ -625,6 +629,11 @@ async function handleRegenerateClipsWorkflow() {
     // Number of clips
     const clipCountInput = document.getElementById('deck-clip-count');
     if (clipCountInput) clipCountInput.value = 5;
+    const contentTypeSelect = document.getElementById('deck-content-type-select');
+    if (contentTypeSelect) {
+      contentTypeSelect.value = 'podcast';
+      contentTypeSelect.dispatchEvent(new Event('change'));
+    }
 
     // Find clip moment / custom inputs
     const clipMomentInput = document.getElementById('deck-clip-moment-input');
@@ -2251,6 +2260,7 @@ function setupEventListeners() {
   const btnStepBack = document.getElementById('btn-step-back');
   if (btnStepBack) {
     btnStepBack.addEventListener('click', () => {
+      markPendingSegmentSeek();
       videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - 1.0);
       if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
       handleVideoTimeUpdate();
@@ -2259,6 +2269,7 @@ function setupEventListeners() {
   const btnStepFwd = document.getElementById('btn-step-fwd');
   if (btnStepFwd) {
     btnStepFwd.addEventListener('click', () => {
+      markPendingSegmentSeek();
       videoPlayer.currentTime = Math.min(videoPlayer.duration || 0, videoPlayer.currentTime + 1.0);
       if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
       handleVideoTimeUpdate();
@@ -2288,6 +2299,7 @@ function setupEventListeners() {
     } else if (e.code === 'ArrowLeft') {
       e.preventDefault();
       const step = e.shiftKey ? 5.0 : 1.0;
+      markPendingSegmentSeek();
       videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - step);
       if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
       handleVideoTimeUpdate();
@@ -2295,6 +2307,7 @@ function setupEventListeners() {
       e.preventDefault();
       const step = e.shiftKey ? 5.0 : 1.0;
       const maxT = Number.isFinite(videoPlayer.duration) ? videoPlayer.duration : 7200;
+      markPendingSegmentSeek();
       videoPlayer.currentTime = Math.min(maxT, videoPlayer.currentTime + step);
       if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
       handleVideoTimeUpdate();
@@ -2311,6 +2324,7 @@ function setupEventListeners() {
   videoPlayer.addEventListener('timeupdate', handleVideoTimeUpdate);
   videoPlayer.addEventListener('seeked', handleVideoTimeUpdate);
   videoPlayer.addEventListener('seeking', () => {
+    if (getClipSourceSegments(getActiveClip()).length > 1) state.pendingSegmentSeek = true;
     const curMs = videoPlayer.currentTime * 1000;
     const totalMs = (Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0)
       ? videoPlayer.duration * 1000
@@ -2373,6 +2387,7 @@ function setupEventListeners() {
     if (!rect.width) return;
     const clickX = e.clientX - rect.left;
     const pct = Math.max(0, Math.min(1, clickX / rect.width));
+    markPendingSegmentSeek();
     videoPlayer.currentTime = pct * totalDuration;
     if (typeof syncPlaybackPhaseAfterSeek === 'function') syncPlaybackPhaseAfterSeek();
     handleVideoTimeUpdate();
@@ -2394,6 +2409,7 @@ function setupEventListeners() {
   const customGenreInputEl = document.getElementById('custom-genre-input');
   const clipMomentInputEl = document.getElementById('deck-clip-moment-input');
   const genreSelectEl = document.getElementById('genre-select');
+  const contentTypeSelectEl = document.getElementById('deck-content-type-select');
   const deckClipCountEl = document.getElementById('deck-clip-count');
   const deckMinDurEl = document.getElementById('deck-min-dur');
   const deckMaxDurEl = document.getElementById('deck-max-dur');
@@ -2408,6 +2424,7 @@ function setupEventListeners() {
     if (state.currentProject && state.currentProject.settings) {
       state.currentProject.settings.custom_style = momentVal;
       if (genreSelectEl) state.currentProject.settings.genre = genreSelectEl.value;
+      if (contentTypeSelectEl) state.currentProject.settings.content_type = contentTypeSelectEl.value;
       if (deckClipCountEl) state.currentProject.settings.clip_count = parseInt(deckClipCountEl.value, 10) || 1;
       if (deckMinDurEl) state.currentProject.settings.min_duration_sec = parseInt(deckMinDurEl.value, 10) || 15;
       if (deckMaxDurEl) state.currentProject.settings.max_duration_sec = parseInt(deckMaxDurEl.value, 10) || 60;
@@ -2455,6 +2472,14 @@ function setupEventListeners() {
     btnModeFit.addEventListener('click', () => setActiveCropMode('fit'));
   }
 
+  const blurModeButton = document.getElementById('btn-mode-fit-blur');
+  if (blurModeButton) blurModeButton.addEventListener('click', () => setActiveCropMode('fit_blur'));
+  const solidModeButton = document.getElementById('btn-mode-fit-solid');
+  if (solidModeButton) solidModeButton.addEventListener('click', () => setActiveCropMode('fit_solid'));
+  const canvasColorInput = document.getElementById('canvas-bg-color');
+  if (canvasColorInput) canvasColorInput.addEventListener('input', event => setCanvasBackgroundColor(event.target.value));
+  const canvasBlurInput = document.getElementById('canvas-blur-strength');
+  if (canvasBlurInput) canvasBlurInput.addEventListener('input', event => setCanvasBlurStrength(event.target.value));
   // Draggable Crop Box Overlay & In-Player Viewport Dragging
   let isDraggingCrop = false;
   let dragStartX = 0;
@@ -2871,6 +2896,12 @@ function resetToNewProject() {
   if (momentInput) momentInput.value = '';
   const customGenreInput = document.getElementById('custom-genre-input');
   if (customGenreInput) customGenreInput.value = '';
+  deckState.contentType = 'podcast';
+  const contentTypeSelect = document.getElementById('deck-content-type-select');
+  if (contentTypeSelect) {
+    contentTypeSelect.value = 'podcast';
+    contentTypeSelect.dispatchEvent(new Event('change'));
+  }
   const chunkControls = document.getElementById('packet-chunk-controls');
   if (chunkControls) chunkControls.style.display = 'none';
   
@@ -3385,6 +3416,7 @@ async function loadVideoFile(filePath) {
     const chosenCount = parseInt(document.getElementById('deck-clip-count')?.value, 10) || 1;
     const chosenMinDur = parseInt(document.getElementById('deck-min-dur')?.value, 10) || 30;
     const chosenMaxDur = parseInt(document.getElementById('deck-max-dur')?.value, 10) || 60;
+    const chosenContentType = document.getElementById('deck-content-type-select')?.value || 'podcast';
     const chosenGenre = document.getElementById('genre-select')?.value || 'general';
     const chosenCustom = document.getElementById('custom-genre-input')?.value || '';
 
@@ -3404,6 +3436,7 @@ async function loadVideoFile(filePath) {
         resolution: '1080p',
         crop_x_percent: 0.5,
         genre: chosenGenre,
+        content_type: chosenContentType,
         custom_style: chosenCustom,
         clip_count: chosenCount,
         min_duration_sec: chosenMinDur,
@@ -4030,6 +4063,7 @@ const generateManualHandoffPacket = function(idx) { return fetchAndDisplayChunk(
 
 async function fetchAndDisplayChunk(chunkIdx) {
   const genre = document.getElementById('genre-select')?.value || 'general';
+  const contentType = document.getElementById('deck-content-type-select')?.value || deckState.contentType || 'podcast';
   const customGenreEl = document.getElementById('custom-genre-input');
   const customStyle = customGenreEl ? customGenreEl.value.trim() : (state.currentProject?.settings?.custom_style || '');
   const clipCount = parseInt(document.getElementById('deck-clip-count')?.value, 10) || 
@@ -4041,15 +4075,11 @@ async function fetchAndDisplayChunk(chunkIdx) {
   const maxDur = parseInt(document.getElementById('deck-max-dur')?.value, 10) || 
                  state.currentProject?.settings?.max_duration_sec || 
                  parseInt(document.getElementById('setting-max-dur')?.value, 10) || 60;
-
   if (!state.currentTranscript || !state.currentTranscript.segments || state.currentTranscript.segments.length === 0) {
     const previewBox = document.getElementById('packet-preview-box');
     if (previewBox) {
-      if (customStyle) {
-        previewBox.textContent = `[Live Editorial Focus: "${customStyle}"]\n[Target: ${clipCount} clip(s), ${minDur}s - ${maxDur}s]\n\nFull AI request prompt with transcript timestamps will appear here once audio transcription completes.`;
-      } else {
-        previewBox.textContent = 'Request packet will automatically generate from your video transcript...';
-      }
+      const focusLine = customStyle ? `\n[Editorial focus: "${customStyle}"]` : '';
+      previewBox.textContent = `[Request: exactly ${clipCount} ${contentType.replace(/_/g, ' ')} clips, ${minDur}–${maxDur} seconds each]${focusLine}\n\nThe complete prompt will appear here after transcription finishes.`;
     }
     return;
   }
@@ -4062,6 +4092,7 @@ async function fetchAndDisplayChunk(chunkIdx) {
     const packetRes = await window.api.getManualHandoffPacket({
       transcript: state.currentTranscript,
       genre: genre,
+      content_type: contentType,
       custom_style: customStyle,
       clip_count: clipCount,
       min_duration_sec: minDur,
@@ -4125,6 +4156,8 @@ async function handleValidateAndApplyClips() {
   const maxDur = parseInt(document.getElementById('deck-max-dur')?.value, 10) || 
                  state.currentProject?.settings?.max_duration_sec || 
                  parseInt(document.getElementById('setting-max-dur')?.value, 10) || 60;
+  const requestedClipCount = Math.min(50, Math.max(1, parseInt(document.getElementById('deck-clip-count')?.value, 10) || state.currentProject?.settings?.clip_count || 1));
+  const contentType = document.getElementById('deck-content-type-select')?.value || deckState.contentType || 'podcast';
 
   updateBottomBar({ title: 'Validating Clips', detail: 'Parsing JSON response...', status: 'busy' });
 
@@ -4133,8 +4166,28 @@ async function handleValidateAndApplyClips() {
       raw_text: sanitizedText,
       media_duration_ms: mediaDurMs,
       min_duration_sec: minDur,
-      max_duration_sec: maxDur
+      max_duration_sec: maxDur,
+      requested_clip_count: requestedClipCount,
+      content_type: contentType
     });
+
+    if (!Array.isArray(res?.clips) || res.clips.length !== requestedClipCount) {
+      const actualCount = Array.isArray(res?.clips) ? res.clips.length : 0;
+      throw new Error(`The AI returned ${actualCount} valid clips; exactly ${requestedClipCount} were requested. Update the response and try again.`);
+    }
+    if (contentType === 'montage_mixup' && res.clips.some(clip => {
+      if (!Array.isArray(clip.segments) || clip.segments.length < 2) return true;
+      const assembledMs = clip.segments.reduce((sum, segment) => sum + Math.max(0, (segment.end_ms || 0) - (segment.start_ms || 0)), 0);
+      return assembledMs < minDur * 1000 || assembledMs > maxDur * 1000;
+    })) {
+      throw new Error(`Each Montage Mixup needs at least two valid segments and a combined duration between ${minDur} and ${maxDur} seconds.`);
+    }
+
+    state.currentProject.settings.content_type = contentType;
+    state.currentProject.settings.clip_count = requestedClipCount;
+    state.currentProject.settings.min_duration_sec = minDur;
+    state.currentProject.settings.max_duration_sec = maxDur;
+    res.clips.forEach(applyGeneratorStyleToClip);
 
     const activeCropMode = state.currentProject?.settings?.crop_mode || 'crop';
     res.clips.forEach(clip => {
@@ -4176,15 +4229,17 @@ async function handleValidateAndApplyClips() {
 
     const allWords = (state.currentTranscript?.segments || []).flatMap(s => s.words || []);
     for (const clip of res.clips) {
-      if (isSilencesEnabled || isHookEnabled || isCensorEnabled || clip.edit_plan) {
+      if (isSilencesEnabled || isHookEnabled || isCensorEnabled || clip.edit_plan || (Array.isArray(clip.segments) && clip.segments.length > 0)) {
         const clipWords = allWords.filter(w => w.end_ms > clip.start_ms && w.start_ms < clip.end_ms);
         const hookStart = clip.hook_start_ms !== undefined ? clip.hook_start_ms : null;
         const hookEnd = clip.hook_end_ms !== undefined ? clip.hook_end_ms : null;
 
         if (typeof buildClientEditPlan === 'function') {
           const plan = buildClientEditPlan({
+            clipId: clip.id,
             clipStartMs: clip.start_ms,
             clipEndMs: clip.end_ms,
+            segments: clip.segments,
             hookStartMs: isHookEnabled ? hookStart : null,
             hookEndMs: isHookEnabled ? hookEnd : null,
             replayHookInContext: replayHook,
@@ -4267,13 +4322,25 @@ function renderClipsDeck() {
     card.className = `clip-card ${clip.id === state.activeClipId ? 'active' : ''}`;
     card.dataset.clipId = clip.id;
 
-    const durSec = (clip.end_ms - clip.start_ms) / 1000.0;
+    const durSec = getEffectiveClipDurationMs(clip) / 1000.0;
     const planDurMs = clip.edit_plan ? (clip.edit_plan.outputDurationMs || clip.edit_plan.output_duration_ms) : null;
     const effDurSec = (planDurMs && planDurMs > 0) ? (planDurMs / 1000.0) : durSec;
     const scoreVal = Math.round((clip.score > 1 ? clip.score : clip.score * 100) || 85);
     const captionText = (clip.custom_subtitle_text !== undefined && clip.custom_subtitle_text !== null)
       ? clip.custom_subtitle_text
       : getClipTranscriptText(clip);
+    const safeTitle = escapeHtml(clip.title || '');
+    const safeRationale = escapeHtml(clip.rationale || clip.hook || 'High engagement viral hook');
+    const safeCaption = escapeHtml(captionText || '');
+    const montageSegments = Array.isArray(clip.segments) ? clip.segments : [];
+    const segmentSequenceHtml = montageSegments.length > 1
+      ? `<div class="clip-sequence-preview"><span class="clip-sequence-label">Playback sequence</span><span class="clip-sequence-parts">${montageSegments.map((segment, index) => {
+        const start = formatShortTime(segment.start_ms || 0);
+        const end = formatShortTime(segment.end_ms || 0);
+        const role = escapeHtml(segment.role || `Moment ${index + 1}`);
+        return `<span class="clip-sequence-part" title="${role}">${index + 1}. ${start}–${end}</span>`;
+      }).join('')}</span></div>`
+      : '';
 
     const isAccepted = clip.status === 'accepted' || clip.status === 'edited';
     const hookInfo = getClipHookInfo(clip);
@@ -4284,7 +4351,7 @@ function renderClipsDeck() {
         <div class="clip-thumb-box">
           <span class="clip-thumb-badge">${Math.round(effDurSec)}s</span>
         </div>
-        <input type="text" class="clip-title-input" value="${clip.title}">
+        <input type="text" class="clip-title-input" value="${safeTitle}">
         <span class="score-badge">${scoreVal}</span>
       </div>
 
@@ -4297,13 +4364,15 @@ function renderClipsDeck() {
         ` : ''}
       </div>
 
+      ${segmentSequenceHtml}
+
       <div class="clip-rationale-text">
-        "${clip.rationale || clip.hook || 'High engagement viral hook'}"
+        "${safeRationale}"
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 4px;">
         <span style="font-size: 10px; color: var(--text-dim);">Captions & Subtitles:</span>
-        <textarea class="clip-sub-input" placeholder="Edit caption text...">${captionText}</textarea>
+        <textarea class="clip-sub-input" placeholder="Edit caption text...">${safeCaption}</textarea>
       </div>
 
       <div class="clip-actions-deck">
@@ -4495,8 +4564,9 @@ function rebuildClipEditPlan(clip) {
   const hasHook = Boolean(isHookEnabled && clip.hook_start_ms !== undefined && clip.hook_start_ms !== null && clip.hook_end_ms > clip.hook_start_ms && (Math.min(clip.end_ms, clip.hook_end_ms) - Math.max(clip.start_ms, clip.hook_start_ms) >= 1000));
   const hasSilences = Boolean(isSilencesEnabled && clip.detected_silences && clip.detected_silences.length > 0);
   const hasCensor = Boolean(isCensorEnabled);
+  const hasSegments = Boolean(Array.isArray(clip.segments) && clip.segments.length > 0);
 
-  if (!hasHook && !hasSilences && !hasCensor) {
+  if (!hasHook && !hasSilences && !hasCensor && !hasSegments) {
     clip.edit_plan = null;
     clip.remapped_words = null;
     return;
@@ -4504,8 +4574,10 @@ function rebuildClipEditPlan(clip) {
 
   if (typeof buildClientEditPlan === 'function') {
     clip.edit_plan = buildClientEditPlan({
+      clipId: clip.id,
       clipStartMs: clip.start_ms,
       clipEndMs: clip.end_ms,
+      segments: clip.segments,
       hookStartMs: hasHook ? clip.hook_start_ms : null,
       hookEndMs: hasHook ? clip.hook_end_ms : null,
       hookToContextEnabled: hasHook,
@@ -4559,6 +4631,10 @@ function syncPlaybackPhaseAfterSeek() {
 }
 
 function selectClip(clipId) {
+  if (state.activeClipId !== clipId) {
+    state.currentSegmentIndex = 0;
+    state.pendingSegmentSeek = false;
+  }
   state.activeClipId = clipId;
   const clip = getActiveClip();
   if (!clip) return;
@@ -4588,7 +4664,7 @@ function selectClip(clipId) {
     (Boolean(clip.edit_plan.censorEnabled) !== isCensorEnabled)
   );
 
-  if ((!clip.edit_plan && (isHookEnabled || isSilencesEnabled || isCensorEnabled)) || planIsStale) {
+  if ((!clip.edit_plan && (isHookEnabled || isSilencesEnabled || isCensorEnabled || (Array.isArray(clip.segments) && clip.segments.length > 0))) || planIsStale) {
     rebuildClipEditPlan(clip);
   }
 
@@ -4603,13 +4679,17 @@ function selectClip(clipId) {
 
   const targetSec = (clip.start_ms || 0) / 1000.0;
   const hookInfo = getClipHookInfo(clip);
-  const playheadSec = hookInfo ? (hookInfo.hookStartMs / 1000.0) : targetSec;
+  const clipSegments = getClipSourceSegments(clip);
+  const playheadSec = clipSegments.length > 1
+    ? clipSegments[0].startMs / 1000.0
+    : (hookInfo ? (hookInfo.hookStartMs / 1000.0) : targetSec);
   state.clipPlaybackPhase = hookInfo ? 'hook' : 'context';
 
   try {
     const hasEditing = Boolean(
       clip.preview_video_path ||
       (clip.edit_plan && (clip.detected_silences?.length > 0 || clip.hook_start_ms !== undefined || clip.censored_intervals?.length > 0))
+      || clipSegments.length > 1
     );
     if (hasEditing && clip.preview_video_path) {
       const previewUrl = toLocalVideoUrl(clip.preview_video_path);
@@ -4625,6 +4705,7 @@ function selectClip(clipId) {
         videoPlayer.src = srcUrl;
         videoPlayer.load();
       }
+      state.pendingSegmentSeek = clipSegments.length > 1;
       videoPlayer.currentTime = playheadSec;
     }
   } catch (err) {
@@ -4674,6 +4755,21 @@ function getActiveClip() {
   return state.currentProject.clips.find(c => c.id === state.activeClipId);
 }
 
+function getClipSourceSegments(clip) {
+  const planSegments = clip?.edit_plan?.segments;
+  const sourceSegments = Array.isArray(planSegments) && planSegments.length > 0
+    ? planSegments
+    : (Array.isArray(clip?.segments) ? clip.segments : []);
+  return sourceSegments.map(segment => {
+    const bounds = getSegmentSourceBounds(segment);
+    return bounds ? { ...bounds, role: segment.role || 'context', original: segment } : null;
+  }).filter(Boolean);
+}
+
+function markPendingSegmentSeek() {
+  if (getClipSourceSegments(getActiveClip()).length > 1) state.pendingSegmentSeek = true;
+}
+
 // ==================== TIMELINE & SLIDERS ====================
 function syncTimelineSlidersWithActiveClip() {
   const clip = getActiveClip();
@@ -4683,19 +4779,48 @@ function syncTimelineSlidersWithActiveClip() {
   trimStartSlider.max = totalDurMs;
   trimEndSlider.max = totalDurMs;
 
+  const clipSegments = getClipSourceSegments(clip);
+  const hasMultiSegments = clipSegments.length > 1;
+  trimStartSlider.disabled = hasMultiSegments;
+  trimEndSlider.disabled = hasMultiSegments;
+  const setInButton = document.getElementById('btn-set-in');
+  const setOutButton = document.getElementById('btn-set-out');
+  if (setInButton) {
+    setInButton.disabled = hasMultiSegments;
+    setInButton.title = hasMultiSegments ? 'In/Out trimming is unavailable for spliced clips.' : 'Set current time as In Point (I)';
+  }
+  if (setOutButton) {
+    setOutButton.disabled = hasMultiSegments;
+    setOutButton.title = hasMultiSegments ? 'In/Out trimming is unavailable for spliced clips.' : 'Set current time as Out Point (O)';
+  }
   trimStartSlider.value = clip.start_ms;
   trimEndSlider.value = clip.end_ms;
 
   trimStartVal.textContent = formatShortTime(clip.start_ms);
   trimEndVal.textContent = formatShortTime(clip.end_ms);
 
-  const durSec = (clip.end_ms - clip.start_ms) / 1000.0;
+  const durSec = getEffectiveClipDurationMs(clip) / 1000.0;
   timelineDurationLabel.textContent = `Selected Duration: ${durSec.toFixed(1)}s`;
 
-  const leftPct = (clip.start_ms / totalDurMs) * 100;
-  const widthPct = ((clip.end_ms - clip.start_ms) / totalDurMs) * 100;
-  timelineClipRange.style.left = `${leftPct}%`;
-  timelineClipRange.style.width = `${widthPct}%`;
+  timelineClipRange.style.display = hasMultiSegments ? 'none' : 'block';
+  timelineTrack.querySelectorAll('.timeline-segment-highlight').forEach(marker => marker.remove());
+  if (hasMultiSegments && totalDurMs > 0) {
+    clipSegments.forEach((segment, index) => {
+      const marker = document.createElement('div');
+      const roleClass = String(segment.role).toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+      marker.className = `timeline-segment-highlight timeline-segment-${roleClass}`;
+      marker.style.left = `${(segment.startMs / totalDurMs) * 100}%`;
+      marker.style.width = `${Math.max(0.15, ((segment.endMs - segment.startMs) / totalDurMs) * 100)}%`;
+      marker.style.zIndex = String(index + 1);
+      marker.title = `${segment.role}: ${formatShortTime(segment.startMs)} - ${formatShortTime(segment.endMs)}`;
+      timelineTrack.appendChild(marker);
+    });
+  } else if (totalDurMs > 0) {
+    const leftPct = (clip.start_ms / totalDurMs) * 100;
+    const widthPct = ((clip.end_ms - clip.start_ms) / totalDurMs) * 100;
+    timelineClipRange.style.left = `${leftPct}%`;
+    timelineClipRange.style.width = `${widthPct}%`;
+  }
 
   const hookInfo = getClipHookInfo(clip);
   const timelineHookRange = document.getElementById('timeline-hook-range');
@@ -4715,6 +4840,10 @@ function syncTimelineSlidersWithActiveClip() {
 function setClipInPoint() {
   const clip = getActiveClip();
   if (!clip) return;
+  if (getClipSourceSegments(clip).length > 1) {
+    showToast('In/Out trimming is unavailable for spliced clips.', 'info', 2000);
+    return;
+  }
   const curMs = Math.round(videoPlayer.currentTime * 1000);
   if (curMs >= clip.end_ms) {
     showToast('In point must be before Out point', 'warning', 2000);
@@ -4732,6 +4861,10 @@ function setClipInPoint() {
 function setClipOutPoint() {
   const clip = getActiveClip();
   if (!clip) return;
+  if (getClipSourceSegments(clip).length > 1) {
+    showToast('In/Out trimming is unavailable for spliced clips.', 'info', 2000);
+    return;
+  }
   const curMs = Math.round(videoPlayer.currentTime * 1000);
   if (curMs <= clip.start_ms) {
     showToast('Out point must be after In point', 'warning', 2000);
@@ -4768,6 +4901,13 @@ function handleVideoTimeUpdate() {
 
   const activeClip = getActiveClip();
   const hookInfo = getClipHookInfo(activeClip);
+  const previewSegments = getClipSourceSegments(activeClip);
+
+  if (previewSegments.length > 1 && state.pendingSegmentSeek && !videoPlayer.seeking) {
+    const resolvedIndex = resolveSourceSegmentIndex(previewSegments, curMs, state.currentSegmentIndex);
+    if (resolvedIndex >= 0) state.currentSegmentIndex = resolvedIndex;
+    state.pendingSegmentSeek = false;
+  }
 
   if (hookInfo && state.clipPlaybackPhase === 'hook') {
     timecodeDisplay.innerHTML = `<span style="color:#c084fc; font-weight:700; margin-right:4px;">[Hook]</span>${formatMs(curMs)} / ${formatMs(totalMs)}`;
@@ -4788,6 +4928,34 @@ function handleVideoTimeUpdate() {
     if (isPlayingProxy) {
       if (totalMs > 0 && curMs >= totalMs - 150) {
         videoPlayer.currentTime = 0;
+      }
+    } else if (previewSegments.length > 1) {
+      const segmentIndex = state.currentSegmentIndex;
+      const segment = previewSegments[segmentIndex];
+      if (!segment) {
+        state.currentSegmentIndex = 0;
+        state.pendingSegmentSeek = true;
+        videoPlayer.currentTime = previewSegments[0].startMs / 1000.0;
+        return;
+      }
+
+      if (curMs >= segment.endMs - 60) {
+        const nextIndex = (segmentIndex + 1) % previewSegments.length;
+        state.currentSegmentIndex = nextIndex;
+        state.pendingSegmentSeek = true;
+        videoPlayer.currentTime = previewSegments[nextIndex].startMs / 1000.0;
+        return;
+      }
+
+      if (curMs < segment.startMs - 300) {
+        const resolvedIndex = resolveSourceSegmentIndex(previewSegments, curMs, segmentIndex);
+        if (resolvedIndex >= 0) state.currentSegmentIndex = resolvedIndex;
+        const resolvedSegment = previewSegments[state.currentSegmentIndex];
+        if (curMs < resolvedSegment.startMs - 300 || curMs > resolvedSegment.endMs + 250) {
+          state.pendingSegmentSeek = true;
+          videoPlayer.currentTime = resolvedSegment.startMs / 1000.0;
+          return;
+        }
       }
     } else if (hookInfo) {
       if (state.clipPlaybackPhase === 'hook') {
@@ -4821,7 +4989,7 @@ function handleVideoTimeUpdate() {
     }
   }
 
-  renderActiveSubtitles(curMs);
+  renderActiveSubtitles(curMs)
 }
 
 function findNearestClipSegment(curMs, activeClip) {
@@ -5143,7 +5311,7 @@ function renderActiveSubtitles(curMs) {
     const effStrokeColor = (isAdvOpen && advStroke) ? advStroke : (activeClip?.subtitle_stroke_color || projectStyle.stroke_color || presetObj.stroke_color || '#000000');
     const effStrokeW = (isAdvOpen && advStrokeW !== undefined) ? parseInt(advStrokeW, 10) : ((activeClip?.subtitle_stroke_width !== undefined) ? activeClip.subtitle_stroke_width : ((projectStyle.stroke_width !== undefined) ? projectStyle.stroke_width : (presetObj.stroke_width ?? 3)));
 
-    const effFont = (isAdvOpen && document.getElementById('adv-sub-font')?.value) || activeClip?.subtitle_font_family || projectStyle.font_family || presetObj.font_family || 'Arial, sans-serif';
+    const effFont = cssFontStack((isAdvOpen && document.getElementById('adv-sub-font')?.value) || activeClip?.subtitle_font_family || projectStyle.font_family || presetObj.font_family || 'Arial');
     const effCase = (isAdvOpen && document.getElementById('adv-sub-case')?.value) || activeClip?.subtitle_text_case || projectStyle.text_case || (presetKey === 'mrbeast_bold' ? 'uppercase' : 'normal');
     const effTransform = (effCase === 'uppercase') ? 'uppercase' : (effCase === 'bold' ? 'capitalize' : 'none');
 
@@ -5211,13 +5379,13 @@ function applySubtitlePresetStyle() {
                      preset.font_size || 28;
 
   const advFont = isAdvOpen ? document.getElementById('adv-sub-font')?.value : null;
-  const fontFamily = advFont || activeClip?.subtitle_font_family || projectStyle.font_family || preset.font_family || 'Arial, sans-serif';
+  const fontFamily = cssFontStack(advFont || activeClip?.subtitle_font_family || projectStyle.font_family || preset.font_family || 'Arial');
   const fontWeight = preset.font_weight || '800';
   const advCase = isAdvOpen ? document.getElementById('adv-sub-case')?.value : null;
   const customCase = advCase || activeClip?.subtitle_text_case || projectStyle.text_case || (presetKey === 'mrbeast_bold' ? 'uppercase' : 'none');
   const textTransform = (customCase === 'uppercase') ? 'uppercase' : (customCase === 'bold' ? 'capitalize' : 'none');
   const customBg = activeClip?.subtitle_background_box || projectStyle.background_box;
-  const isBoxed = (customBg === 'boxed' || customBg === true || presetKey === 'boxed_badge');
+  const isBoxed = (customBg === 'boxed' || customBg === 'semi_black' || customBg === 'solid_black' || customBg === true || presetKey === 'boxed_badge');
   const isHighlightBg = (customBg === 'highlight');
   const hasShadow = (activeClip?.subtitle_shadow !== undefined) ? activeClip.subtitle_shadow : ((projectStyle.shadow !== undefined) ? projectStyle.shadow : true);
   const advStrokeW = isAdvOpen ? document.getElementById('adv-sub-stroke-slider')?.value : null;
@@ -5291,7 +5459,7 @@ function applySubtitlePresetStyle() {
     subtitleOverlay.classList.toggle('no-shadow', !hasShadow);
 
     if (isBoxed) {
-      subtitleOverlay.style.background = preset.background_box || 'rgba(0, 0, 0, 0.78)';
+      subtitleOverlay.style.background = customBg === 'solid_black' ? '#000000' : (customBg === 'semi_black' ? 'rgba(0, 0, 0, 0.75)' : (preset.background_box || 'rgba(0, 0, 0, 0.78)'));
       subtitleOverlay.style.borderRadius = '8px';
       subtitleOverlay.style.padding = '8px 18px';
       subtitleOverlay.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.6)';
@@ -5342,6 +5510,48 @@ function applySubtitlePresetStyle() {
   }
 }
 
+function syncCanvasPreviewBackground() {
+  const background = previewBackgroundVideo;
+  if (!background || !videoPlayer) return;
+  if (getActiveCropMode() !== 'fit_blur') {
+    if (!background.paused) background.pause();
+    return;
+  }
+  const source = videoPlayer.currentSrc || videoPlayer.src;
+  if (source && background.src !== source) {
+    background.src = source;
+    background.load();
+  }
+  if (background.readyState >= 1 && videoPlayer.readyState >= 1 && !background.seeking && Math.abs(background.currentTime - videoPlayer.currentTime) > 0.4) {
+    try { background.currentTime = videoPlayer.currentTime; } catch (_) {}
+  }
+  // Keep the filtered layer on the latest sought frame; continuous mirror
+  // playback decodes every source frame twice and can stutter high-resolution media.
+  if (!background.paused) background.pause();
+}
+if (previewBackgroundVideo) {
+  previewBackgroundVideo.addEventListener('loadedmetadata', syncCanvasPreviewBackground);
+}
+if (videoPlayer) {
+  ['play', 'pause', 'seeked'].forEach(eventName => {
+    videoPlayer.addEventListener(eventName, syncCanvasPreviewBackground);
+  });
+}
+function setCanvasBackgroundColor(value) {
+  if (!/^#[0-9a-f]{6}$/i.test(value) || !state.currentProject?.settings) return;
+  state.currentProject.settings.canvas_bg_color = value.toUpperCase();
+  (state.currentProject.clips || []).forEach(clip => { clip.canvas_bg_color = value.toUpperCase(); });
+  updateCropOverlay();
+  debouncedSaveProject();
+}
+function setCanvasBlurStrength(value) {
+  if (!state.currentProject?.settings) return;
+  const strength = Math.max(0, Math.min(50, parseInt(value, 10) || 0));
+  state.currentProject.settings.blur_strength = strength;
+  (state.currentProject.clips || []).forEach(clip => { clip.blur_strength = strength; });
+  updateCropOverlay();
+  debouncedSaveProject();
+}
 function getActiveCropMode() {
   const activeClip = getActiveClip();
   if (activeClip && activeClip.crop_mode) return activeClip.crop_mode;
@@ -5352,7 +5562,8 @@ function getActiveCropMode() {
 }
 
 function setActiveCropMode(mode) {
-  const chosen = (mode === 'fit') ? 'fit' : 'crop';
+  const supportedModes = ['crop', 'fit', 'fit_blur', 'fit_solid'];
+  const chosen = supportedModes.includes(mode) ? mode : 'crop';
   if (state.currentProject && state.currentProject.settings) {
     state.currentProject.settings.crop_mode = chosen;
     const activeClip = getActiveClip();
@@ -5412,14 +5623,16 @@ function updateCropOverlay() {
   const fitBadge = document.getElementById('fit-mode-badge');
   const sliderInner = document.getElementById('crop-slider-inner');
   const fitInfoInner = document.getElementById('fit-info-inner');
+  const canvasOptionsInner = document.getElementById('canvas-options-inner');
+  const canvas = document.getElementById('viewport-canvas');
   if (!viewport || !overlay) return;
 
   const ratio = state.currentProject ? state.currentProject.settings.aspect_ratio : '9:16';
   const cropMode = getActiveCropMode();
 
   // Reset viewport classes
-  viewport.classList.remove('mode-crop', 'mode-fit', 'ratio-9-16', 'ratio-16-9', 'ratio-1-1', 'ratio-source');
-  viewport.classList.add(`mode-${cropMode}`);
+  viewport.classList.remove('mode-crop', 'mode-fit', 'mode-fit-blur', 'mode-fit-solid', 'ratio-9-16', 'ratio-16-9', 'ratio-1-1', 'ratio-source');
+  viewport.classList.add(`mode-${cropMode.replace(/_/g, '-')}`);
 
   const ratioClass = (ratio || '9:16').replace(':', '-');
   viewport.classList.add(`ratio-${ratioClass}`);
@@ -5429,6 +5642,9 @@ function updateCropOverlay() {
   const btnFit = document.getElementById('btn-mode-fit');
   if (btnCrop) btnCrop.classList.toggle('active', cropMode === 'crop');
   if (btnFit) btnFit.classList.toggle('active', cropMode === 'fit');
+  document.querySelectorAll('.framing-btn[data-mode]').forEach(button => {
+    button.classList.toggle('active', button.dataset.mode === cropMode);
+  });
 
   // Sync aspect ratio buttons
   document.querySelectorAll('.aspect-btn').forEach(b => {
@@ -5436,10 +5652,29 @@ function updateCropOverlay() {
   });
 
   // FIT TO SCREEN MODE (Image 2 style letterboxing)
-  if (cropMode === 'fit') {
+  const isFitMode = cropMode !== 'crop';
+  const activeCanvasClip = getActiveClip();
+  const canvasBgColor = activeCanvasClip?.canvas_bg_color || state.currentProject?.settings?.canvas_bg_color || '#000000';
+  const blurStrength = activeCanvasClip?.blur_strength ?? state.currentProject?.settings?.blur_strength ?? 20;
+  const colorInput = document.getElementById('canvas-bg-color');
+  const blurInput = document.getElementById('canvas-blur-strength');
+  const blurValue = document.getElementById('canvas-blur-value');
+  if (colorInput) colorInput.value = canvasBgColor;
+  if (blurInput) blurInput.value = blurStrength;
+  if (blurValue) blurValue.textContent = String(blurStrength);
+  if (videoPlayer) videoPlayer.style.objectFit = isFitMode ? 'contain' : 'cover';
+  if (canvas) {
+    canvas.style.setProperty('--canvas-bg-color', canvasBgColor);
+    canvas.style.setProperty('--canvas-blur-strength', `${blurStrength}px`);
+    canvas.style.backgroundColor = cropMode === 'fit_solid' ? canvasBgColor : '#000000';
+  }
+  if (previewBackgroundVideo) previewBackgroundVideo.style.display = cropMode === 'fit_blur' ? 'block' : 'none';
+  if (canvasOptionsInner) canvasOptionsInner.style.display = (cropMode === 'fit_blur' || cropMode === 'fit_solid') ? 'flex' : 'none';
+  syncCanvasPreviewBackground();
+  if (isFitMode) {
     overlay.style.display = 'none';
     if (sliderInner) sliderInner.style.display = 'none';
-    if (fitInfoInner) fitInfoInner.style.display = 'flex';
+    if (fitInfoInner) fitInfoInner.style.display = (cropMode === 'fit') ? 'flex' : 'none';
 
     if (fitBadge) {
       fitBadge.style.display = 'flex';
@@ -5453,6 +5688,7 @@ function updateCropOverlay() {
   if (fitBadge) fitBadge.style.display = 'none';
   if (sliderInner) sliderInner.style.display = 'flex';
   if (fitInfoInner) fitInfoInner.style.display = 'none';
+  if (canvasOptionsInner) canvasOptionsInner.style.display = 'none';
 
   if (ratio === '16:9' || ratio === 'source') {
     overlay.style.display = 'none';
@@ -5621,23 +5857,23 @@ function getEffectiveExportSettings() {
   // Title / hook parameters: prioritize active clip / live DOM overlay
   const overlay = document.getElementById('onscreen-text-overlay');
   const cssTitleSize = overlay ? parseInt(getComputedStyle(overlay).getPropertyValue('--title-font-size'), 10) : null;
-  const titleFontSize = activeClip?.on_screen_text_font_size || cssTitleSize || 24;
+  const titleFontSize = activeClip?.on_screen_text_font_size || cssTitleSize || s.subtitle_style?.title_font_size || 24;
   const titlePosX = (activeClip?.on_screen_text_pos_x_percent !== undefined && activeClip?.on_screen_text_pos_x_percent !== null)
     ? activeClip.on_screen_text_pos_x_percent
-    : 0.5;
+    : (s.subtitle_style?.title_pos_x_percent ?? 0.5);
   const titlePosY = (activeClip?.on_screen_text_pos_y_percent !== undefined && activeClip?.on_screen_text_pos_y_percent !== null)
     ? activeClip.on_screen_text_pos_y_percent
-    : 0.18;
+    : (s.subtitle_style?.title_pos_y_percent ?? 0.18);
   const titleWidthPct = (activeClip?.on_screen_text_width_percent !== undefined && activeClip?.on_screen_text_width_percent !== null)
     ? activeClip.on_screen_text_width_percent
-    : 0.82;
+    : (s.subtitle_style?.title_width_percent ?? 0.82);
 
   s.subtitle_style = {
     preset: presetKey,
     burn_in: isBurnIn,
     export_srt: isExportSrt,
     font_size: fontSize,
-    font_family: activeClip?.subtitle_font_family || s.subtitle_style?.font_family || (isCustomMode ? customSub.font : presetObj.font_family) || 'Arial',
+    font_family: resolveAvailableFontFamily(activeClip?.subtitle_font_family || s.subtitle_style?.font_family || (isCustomMode ? customSub.font : presetObj.font_family) || 'Arial'),
     text_case: activeClip?.subtitle_text_case || s.subtitle_style?.text_case || (presetKey === 'mrbeast_bold' ? 'uppercase' : 'normal'),
     primary_color: activeClip?.subtitle_primary_color || s.subtitle_style?.primary_color || (isCustomMode ? customSub.color : presetObj.primary_color) || '#FFFFFF',
     highlight_color: activeClip?.subtitle_highlight_color || s.subtitle_style?.highlight_color || (isCustomMode ? customSub.highlightColor : presetObj.highlight_color) || '#FFE600',
@@ -5658,22 +5894,27 @@ function getEffectiveExportSettings() {
     pos_x_percent: subPosX,
     pos_y_percent: subPosY,
     title_font_size: titleFontSize,
-    title_font_family: activeClip?.on_screen_text_font_family || s.title_font_family || 'Montserrat',
-    title_color: activeClip?.on_screen_text_color || s.title_color || '#FFFFFF',
-    title_stroke_color: activeClip?.on_screen_text_stroke_color || '#000000',
-    title_stroke_width: (activeClip?.on_screen_text_stroke_width !== undefined) ? activeClip.on_screen_text_stroke_width : 2,
-    title_case: activeClip?.on_screen_text_case || 'uppercase',
+    title_font_family: resolveAvailableFontFamily(activeClip?.on_screen_text_font_family || s.subtitle_style?.title_font_family || 'Arial'),
+    title_color: activeClip?.on_screen_text_color || s.subtitle_style?.title_color || '#FFFFFF',
+    title_stroke_color: activeClip?.on_screen_text_stroke_color || s.subtitle_style?.title_stroke_color || '#000000',
+    title_stroke_width: (activeClip?.on_screen_text_stroke_width !== undefined) ? activeClip.on_screen_text_stroke_width : (s.subtitle_style?.title_stroke_width ?? 2),
+    title_case: activeClip?.on_screen_text_case || s.subtitle_style?.title_case || 'uppercase',
     title_pos_x_percent: titlePosX,
     title_pos_y_percent: titlePosY,
-    title_width_percent: titleWidthPct
+    title_width_percent: titleWidthPct,
+    title_background_box: activeClip?.on_screen_text_background_box || s.subtitle_style?.title_background_box || 'none',
+    title_shadow: activeClip?.on_screen_text_shadow !== false
   };
 
   s.burn_in_title = isBurnInTitle;
   if (activeClip) {
     activeClip.subtitle_burn_in = isBurnIn;
     activeClip.on_screen_text_enabled = isBurnInTitle;
+    // Use the same installed family the preview selected. A legacy project may
+    // still carry a font name that cannot be rendered by either canvas or FFmpeg.
+    activeClip.subtitle_font_family = s.subtitle_style.font_family;
+    activeClip.on_screen_text_font_family = s.subtitle_style.title_font_family;
     if (activeClip.subtitle_preset === undefined) activeClip.subtitle_preset = presetKey;
-    if (activeClip.subtitle_font_family === undefined) activeClip.subtitle_font_family = s.subtitle_style.font_family;
     if (activeClip.subtitle_font_size === undefined) activeClip.subtitle_font_size = fontSize;
     if (activeClip.subtitle_primary_color === undefined) activeClip.subtitle_primary_color = s.subtitle_style.primary_color;
     if (activeClip.subtitle_highlight_color === undefined) activeClip.subtitle_highlight_color = s.subtitle_style.highlight_color;
@@ -5681,10 +5922,11 @@ function getEffectiveExportSettings() {
     if (activeClip.subtitle_stroke_width === undefined) activeClip.subtitle_stroke_width = s.subtitle_style.stroke_width;
     if (activeClip.subtitle_width_percent === undefined) activeClip.subtitle_width_percent = s.subtitle_style.width_percent;
     if (activeClip.on_screen_text_font_size === undefined) activeClip.on_screen_text_font_size = titleFontSize;
-    if (activeClip.on_screen_text_font_family === undefined) activeClip.on_screen_text_font_family = s.subtitle_style.title_font_family;
     if (activeClip.on_screen_text_color === undefined) activeClip.on_screen_text_color = s.subtitle_style.title_color;
     if (activeClip.on_screen_text_stroke_color === undefined) activeClip.on_screen_text_stroke_color = s.subtitle_style.title_stroke_color;
     if (activeClip.on_screen_text_stroke_width === undefined) activeClip.on_screen_text_stroke_width = s.subtitle_style.title_stroke_width;
+    if (activeClip.on_screen_text_background_box === undefined) activeClip.on_screen_text_background_box = s.subtitle_style.title_background_box || 'none';
+    if (activeClip.on_screen_text_shadow === undefined) activeClip.on_screen_text_shadow = s.subtitle_style.title_shadow !== false;
     if (activeClip.on_screen_text_case === undefined) activeClip.on_screen_text_case = s.subtitle_style.title_case;
     if (activeClip.on_screen_text_pos_x_percent === undefined) activeClip.on_screen_text_pos_x_percent = titlePosX;
     if (activeClip.on_screen_text_pos_y_percent === undefined) activeClip.on_screen_text_pos_y_percent = titlePosY;
@@ -5763,6 +6005,15 @@ function getEffectiveExportSettings() {
   s.aspect_ratio = state.currentProject.settings.aspect_ratio || '9:16';
   s.crop_x_percent = (state.currentProject.settings.crop_x_percent !== undefined) ? state.currentProject.settings.crop_x_percent : 0.5;
 
+  // Preview font sizes are CSS pixels. Pass the live canvas height to the
+  // worker so it can scale subtitle/title typography from the exact same
+  // reference surface, including compact or resized editor layouts.
+  const previewCanvas = document.getElementById('viewport-canvas');
+  const previewCanvasHeight = previewCanvas?.getBoundingClientRect().height;
+  if (Number.isFinite(previewCanvasHeight) && previewCanvasHeight > 1) {
+    s.preview_canvas_height = previewCanvasHeight;
+  }
+
   const liveGpuSetting = document.getElementById('setting-gpu')?.value;
   s.gpu_acceleration = liveGpuSetting || state.currentProject.settings.gpu_acceleration || 'auto';
   state.currentProject.settings.gpu_acceleration = s.gpu_acceleration;
@@ -5828,9 +6079,10 @@ async function exportSingleClip(clip) {
     const res = await window.api.exportClip({
       source_media: state.currentProject.source_media,
       clip: clip,
-      transcript: state.currentTranscript,
+      transcript: state.currentTranscript || null,
       settings: activeSettings,
-      output_dir: state.exportDir
+      output_dir: state.exportDir,
+      project_id: state.currentProject?.project_id
     });
 
     if (res && (res.cancelled || res.status === 'cancelled')) {
@@ -5917,6 +6169,8 @@ async function handleExportAllAcceptedClips() {
   state.isExporting = true;
   btnGlobalExport.disabled = true;
   let wasCancelled = false;
+  let successCount = 0;
+  let failCount = 0;
 
   try {
     for (let i = 0; i < accepted.length; i++) {
@@ -5964,9 +6218,10 @@ async function handleExportAllAcceptedClips() {
         const res = await window.api.exportClip({
           source_media: state.currentProject.source_media,
           clip: clip,
-          transcript: state.currentTranscript,
+          transcript: state.currentTranscript || null,
           settings: batchSettings,
-          output_dir: state.exportDir
+          output_dir: state.exportDir,
+          project_id: state.currentProject?.project_id
         });
 
         if (res && (res.cancelled || res.status === 'cancelled')) {
@@ -5976,6 +6231,7 @@ async function handleExportAllAcceptedClips() {
 
         clip.export_status = 'completed';
         clip.exported_file_path = res.exported_file_path;
+        successCount++;
         renderClipsDeck();
 
         recordExportInHistory({
@@ -5992,6 +6248,7 @@ async function handleExportAllAcceptedClips() {
           break;
         }
         log('error', `Batch export failed on clip ${clip.id}: ${err.message}`);
+        failCount++;
       } finally {
         clearInterval(clipPollTimer);
       }
@@ -6006,15 +6263,33 @@ async function handleExportAllAcceptedClips() {
         status: 'online',
         showCancel: false
       });
-    } else {
+    } else if (failCount > 0 && successCount === 0) {
       updateBottomBar({
-        title: 'Batch Export Completed! 🎉',
-        detail: `All clips saved in ${state.exportDir}`,
+        title: 'Batch Export Failed',
+        detail: `${failCount} clip(s) failed to export. Check logs for details.`,
+        percent: 0,
+        status: 'error',
+        showCancel: false
+      });
+      showToast(`Batch export failed: 0 of ${accepted.length} clips exported. Check logs.`, 'error', 8000);
+    } else if (failCount > 0) {
+      updateBottomBar({
+        title: 'Batch Export Completed with Warnings',
+        detail: `${successCount} succeeded, ${failCount} failed. Saved in ${state.exportDir}`,
         percent: 100,
         status: 'online',
         showCancel: false
       });
-      showToast(`Batch export completed! All clips saved in ${state.exportDir}`, 'success', 8000);
+      showToast(`Batch export finished: ${successCount} succeeded, ${failCount} failed.`, 'warning', 8000);
+    } else {
+      updateBottomBar({
+        title: 'Batch Export Completed! 🎉',
+        detail: `All ${successCount} clips saved in ${state.exportDir}`,
+        percent: 100,
+        status: 'online',
+        showCancel: false
+      });
+      showToast(`Batch export completed! All ${successCount} clips saved in ${state.exportDir}`, 'success', 8000);
     }
 
   } finally {
@@ -6449,7 +6724,6 @@ async function loadProjectById(id) {
 
     if (state.currentTranscript && state.currentTranscript.segments && state.currentTranscript.segments.length > 0) {
       renderTranscriptBox(state.currentTranscript);
-      await fetchAndDisplayChunk(0);
     } else {
       resetTranscriptBoxToPrompt();
     }
@@ -6465,6 +6739,42 @@ async function loadProjectById(id) {
           s.hook_to_context_enabled = true;
         }
       }
+
+      const contentTypeSelect = document.getElementById('deck-content-type-select');
+      if (contentTypeSelect) {
+        const supportedTypes = ['podcast', 'irl', 'gaming', 'montage_mixup'];
+        const contentType = supportedTypes.includes(s.content_type) ? s.content_type : 'podcast';
+        contentTypeSelect.value = contentType;
+        deckState.contentType = contentType;
+        const typeHelp = document.getElementById('clip-content-type-help');
+        const typeHelpText = {
+          podcast: 'Find strong podcast exchanges, stories, and reveals.',
+          irl: 'Look for memorable real-life moments, reactions, and natural interactions.',
+          gaming: 'Find gameplay peaks, clutch moments, funny reactions, and the context that makes them land.',
+          montage_mixup: 'Build each clip from reordered source moments. The total assembled duration stays within your selected range.'
+        };
+        if (typeHelp) typeHelp.textContent = typeHelpText[contentType];
+      }
+
+      const clipCountInput = document.getElementById('deck-clip-count');
+      if (clipCountInput) clipCountInput.value = String(Math.min(50, Math.max(1, Number(s.clip_count) || 5)));
+      const minDurationInput = document.getElementById('deck-min-dur');
+      const maxDurationInput = document.getElementById('deck-max-dur');
+      const savedMinDuration = Math.min(300, Math.max(5, Number(s.min_duration_sec) || 30));
+      const savedMaxDuration = Math.min(600, Math.max(savedMinDuration, Number(s.max_duration_sec) || 60));
+      if (minDurationInput) minDurationInput.value = String(savedMinDuration);
+      if (maxDurationInput) maxDurationInput.value = String(savedMaxDuration);
+      const lengthSelect = document.getElementById('clip-target-length-select');
+      if (lengthSelect) {
+        const savedRange = savedMinDuration === 10 && savedMaxDuration === 30 ? 'under_30'
+          : (savedMinDuration === 30 && savedMaxDuration === 60 ? '30_60' : 'custom');
+        lengthSelect.value = savedRange;
+        deckState.targetLength = savedRange;
+        const customDurationRow = document.getElementById('custom-duration-row');
+        if (customDurationRow) customDurationRow.style.display = savedRange === 'custom' ? 'grid' : 'none';
+      }
+      const genreSelect = document.getElementById('genre-select');
+      if (genreSelect && s.genre) genreSelect.value = s.genre;
 
       const subStyle = s.subtitle_style || {};
       const presetKey = subStyle.preset || 'tiktok_pop';
@@ -6556,6 +6866,10 @@ async function loadProjectById(id) {
           rebuildClipEditPlan(c);
         }
       });
+    }
+
+    if (state.currentTranscript && state.currentTranscript.segments?.length) {
+      await fetchAndDisplayChunk(0);
     }
 
     renderClipsDeck();
@@ -8798,15 +9112,23 @@ function applyOnscreenTextFontSize(sizePx) {
 function getOnscreenTextVisualLines() {
   const display = document.getElementById('onscreen-text-display');
   if (!display) return null;
-  const text = (display.innerText || display.textContent || '').trim();
+  const text = (display.textContent || '').trim();
   if (!text) return '';
   const words = text.split(/\s+/);
   if (words.length <= 1) return text;
 
   try {
-    const originalHtml = display.innerHTML;
-    display.innerHTML = words.map((w, idx) => `<span class="__wrap_w_${idx}" style="display:inline;">${w}</span>`).join(' ');
-    const spans = display.querySelectorAll('span');
+    const fragment = document.createDocumentFragment();
+    const spans = words.map((word, idx) => {
+      if (idx > 0) fragment.appendChild(document.createTextNode(' '));
+      const span = document.createElement('span');
+      span.className = `__wrap_w_${idx}`;
+      span.style.display = 'inline';
+      span.textContent = word;
+      fragment.appendChild(span);
+      return span;
+    });
+    display.replaceChildren(fragment);
     const lines = [];
     let curLine = [];
     let lastTop = -1;
@@ -8821,9 +9143,10 @@ function getOnscreenTextVisualLines() {
       lastTop = top;
     });
     if (curLine.length > 0) lines.push(curLine.join(' '));
-    display.innerHTML = originalHtml;
+    display.textContent = text;
     return lines.join('\n');
   } catch (e) {
+    display.textContent = text;
     return text;
   }
 }
@@ -8885,12 +9208,19 @@ function updateOnscreenTextForActiveClip() {
   applyOnscreenTextFontSize(fontSize);
 
   // Custom typography and styling
-  const fontFamily = clip.on_screen_text_font_family || state.currentProject?.settings?.title_font_family || 'Montserrat';
+  const fontFamily = cssFontStack(clip.on_screen_text_font_family || state.currentProject?.settings?.title_font_family || 'Arial');
   const color = clip.on_screen_text_color || '#FFFFFF';
   const strokeColor = clip.on_screen_text_stroke_color || '#000000';
   const strokeW = (clip.on_screen_text_stroke_width !== undefined) ? clip.on_screen_text_stroke_width : 2;
   const rawCase = clip.on_screen_text_case || 'uppercase';
   const textTransform = (rawCase === 'uppercase') ? 'uppercase' : (rawCase === 'bold' ? 'capitalize' : 'none');
+  const titleBackground = clip.on_screen_text_background_box || 'none';
+  const titleBackgroundColors = {
+    semi_black: 'rgba(0, 0, 0, 0.7)',
+    solid_black: '#000000',
+    crimson: 'rgba(220, 38, 38, 0.85)',
+    yellow: '#FFE600'
+  };
 
   overlay.style.setProperty('--title-font-family', fontFamily);
   overlay.style.setProperty('--title-color', color);
@@ -8903,6 +9233,10 @@ function updateOnscreenTextForActiveClip() {
   display.style.textTransform = textTransform;
   display.style.webkitTextStroke = `${strokeW}px ${strokeColor}`;
   display.style.paintOrder = 'stroke fill';
+  display.style.textShadow = clip.on_screen_text_shadow === false ? 'none' : '0 2px 5px rgba(0,0,0,0.85)';
+  overlay.style.background = titleBackgroundColors[titleBackground] || 'transparent';
+  overlay.style.borderRadius = titleBackground === 'none' ? '8px' : '8px';
+  overlay.style.padding = titleBackground === 'none' ? '4px 10px' : '8px 14px';
 }
 
 function startEditingOnscreenText() {
@@ -9511,7 +9845,7 @@ function applySubtitleCustomStyleLive() {
   const isSubEnabled = subToggleEl ? subToggleEl.checked : true;
   const isBurnIn = isSubEnabled;
 
-  const fontFamily = fontEl ? fontEl.value : 'Poppins';
+  const fontFamily = resolveAvailableFontFamily(fontEl ? fontEl.value : 'Arial');
   const sizePx = sizeSlider ? (parseInt(sizeSlider.value, 10) || 28) : 28;
   if (sizeVal) sizeVal.textContent = `${sizePx}px`;
 
@@ -9531,7 +9865,7 @@ function applySubtitleCustomStyleLive() {
 
   // Set CSS Variables on documentElement & document.body
   const cssVars = {
-    '--sub-font-family': fontFamily,
+    '--sub-font-family': cssFontStack(fontFamily),
     '--sub-font-size': `${sizePx}px`,
     '--sub-text-transform': textTransform,
     '--sub-primary-color': priColor,
@@ -9553,7 +9887,7 @@ function applySubtitleCustomStyleLive() {
     }
     subOverlay.style.width = `${(widthPct * 100).toFixed(1)}%`;
     subOverlay.style.maxWidth = `${(widthPct * 100).toFixed(1)}%`;
-    subOverlay.style.fontFamily = fontFamily;
+    subOverlay.style.fontFamily = cssFontStack(fontFamily);
     subOverlay.style.fontSize = `${sizePx}px`;
     subOverlay.classList.toggle('no-shadow', !hasShadow);
     subOverlay.classList.toggle('burn-in-disabled', !isBurnIn);
@@ -9561,8 +9895,9 @@ function applySubtitleCustomStyleLive() {
       subOverlay.style.display = 'none';
     }
 
-    if (bg === 'boxed') {
-      subOverlay.style.background = 'rgba(0, 0, 0, 0.78)';
+    if (bg === 'boxed' || bg === 'semi_black' || bg === 'solid_black') {
+      const backgroundColor = bg === 'solid_black' ? '#000000' : (bg === 'semi_black' ? 'rgba(0, 0, 0, 0.75)' : 'rgba(0, 0, 0, 0.78)');
+      subOverlay.style.background = backgroundColor;
       subOverlay.style.borderRadius = '8px';
       subOverlay.style.padding = '8px 18px';
       subOverlay.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.6)';
@@ -9585,7 +9920,7 @@ function applySubtitleCustomStyleLive() {
   // Direct element style overrides
   const subText = document.getElementById('subtitle-text');
   if (subText) {
-    subText.style.fontFamily = fontFamily;
+    subText.style.fontFamily = cssFontStack(fontFamily);
     subText.style.fontSize = `${sizePx}px`;
     subText.style.textTransform = textTransform;
     subText.style.color = priColor;
@@ -9699,7 +10034,7 @@ function applyOnscreenTextStyleLive() {
   display.textContent = titleText;
   if (input) input.value = titleText;
 
-  const fontFamily = fontEl ? fontEl.value : 'Poppins';
+  const fontFamily = resolveAvailableFontFamily(fontEl ? fontEl.value : 'Arial');
   const sizePx = sizeSlider ? (parseInt(sizeSlider.value, 10) || 24) : 24;
   const rawCase = caseEl ? caseEl.value : 'uppercase';
   const textTransform = (rawCase === 'uppercase') ? 'uppercase' : (rawCase === 'bold' ? 'capitalize' : 'none');
@@ -9719,7 +10054,7 @@ function applyOnscreenTextStyleLive() {
 
   overlay.style.width = `${(widthPct * 100).toFixed(1)}%`;
 
-  display.style.fontFamily = fontFamily;
+  display.style.fontFamily = cssFontStack(fontFamily);
   display.style.fontSize = `${sizePx}px`;
   display.style.textTransform = textTransform;
   display.style.color = color;
@@ -9735,6 +10070,7 @@ function applyOnscreenTextStyleLive() {
     clip.on_screen_text_color = color;
     clip.on_screen_text_stroke_color = strokeColor;
     clip.on_screen_text_stroke_width = strokeW;
+    clip.on_screen_text_shadow = true;
     clip.on_screen_text_width_percent = widthPct;
   }
 
@@ -9774,6 +10110,8 @@ function syncActiveClipStylesToAllClips() {
     clip.on_screen_text_color = activeClip.on_screen_text_color;
     clip.on_screen_text_stroke_color = activeClip.on_screen_text_stroke_color;
     clip.on_screen_text_stroke_width = activeClip.on_screen_text_stroke_width;
+    clip.on_screen_text_background_box = activeClip.on_screen_text_background_box;
+    clip.on_screen_text_shadow = activeClip.on_screen_text_shadow;
     clip.on_screen_text_width_percent = activeClip.on_screen_text_width_percent;
     if (activeClip.on_screen_text_pos_x_percent !== undefined) clip.on_screen_text_pos_x_percent = activeClip.on_screen_text_pos_x_percent;
     if (activeClip.on_screen_text_pos_y_percent !== undefined) clip.on_screen_text_pos_y_percent = activeClip.on_screen_text_pos_y_percent;
@@ -9803,7 +10141,7 @@ function syncSidebarFromActiveClip() {
   if (subPreset) subPreset.value = clip?.subtitle_preset || subStyle.preset || 'tiktok_pop';
 
   const subFont = document.getElementById('adv-sub-font');
-  if (subFont) subFont.value = clip?.subtitle_font_family || subStyle.font_family || 'Poppins';
+  if (subFont) subFont.value = resolveAvailableFontFamily(clip?.subtitle_font_family || subStyle.font_family || 'Arial');
 
   const subSizeSlider = document.getElementById('adv-sub-size-slider');
   const subSizeVal = document.getElementById('adv-sub-size-val');
@@ -9846,7 +10184,7 @@ function syncSidebarFromActiveClip() {
 
   const subBg = document.getElementById('adv-sub-bg');
   const curSubBg = clip?.subtitle_background_box || subStyle.background_box || 'none';
-  if (subBg) subBg.value = (curSubBg === true || curSubBg === 'boxed') ? 'boxed' : ((curSubBg === 'highlight') ? 'highlight' : 'none');
+  if (subBg) subBg.value = (curSubBg === true ? 'boxed' : (['boxed', 'semi_black', 'solid_black', 'highlight'].includes(curSubBg) ? curSubBg : 'none'));
 
   const subShadow = document.getElementById('adv-sub-shadow');
   if (subShadow) subShadow.checked = (clip?.subtitle_shadow !== undefined) ? clip.subtitle_shadow : (subStyle.shadow !== false);
@@ -9887,27 +10225,27 @@ function syncSidebarFromActiveClip() {
   const isTitleOn = (clip?.on_screen_text_enabled !== undefined && clip?.on_screen_text_enabled !== null) ? (clip.on_screen_text_enabled !== false) : (settings.burn_in_title !== false);
   if (titleToggle) titleToggle.checked = isTitleOn;
   if (titleInput) titleInput.value = clip?.on_screen_text || clip?.title || '';
-  if (titleFont) titleFont.value = clip?.on_screen_text_font_family || 'Poppins';
+  if (titleFont) titleFont.value = resolveAvailableFontFamily(clip?.on_screen_text_font_family || subStyle.title_font_family || 'Arial');
 
-  const curTitleSize = clip?.on_screen_text_font_size || 22;
+  const curTitleSize = clip?.on_screen_text_font_size || subStyle.title_font_size || 24;
   if (titleSizeSlider) titleSizeSlider.value = curTitleSize;
   if (titleSizeVal) titleSizeVal.textContent = `${curTitleSize}px`;
 
-  if (titleCase) titleCase.value = clip?.on_screen_text_case || 'uppercase';
+  if (titleCase) titleCase.value = clip?.on_screen_text_case || subStyle.title_case || 'uppercase';
 
-  const curTitleW = Math.round((clip?.on_screen_text_width_percent || 0.82) * 100);
+  const curTitleW = Math.round((clip?.on_screen_text_width_percent || subStyle.title_width_percent || 0.82) * 100);
   if (titleWidthSlider) titleWidthSlider.value = curTitleW;
   if (titleWidthVal) titleWidthVal.textContent = `${curTitleW}%`;
 
-  const curTitleColor = clip?.on_screen_text_color || '#FFFFFF';
+  const curTitleColor = clip?.on_screen_text_color || subStyle.title_color || '#FFFFFF';
   if (titleColorPicker) titleColorPicker.value = curTitleColor;
   if (titleColorText) titleColorText.value = curTitleColor;
 
-  const curTitleStroke = clip?.on_screen_text_stroke_color || '#000000';
+  const curTitleStroke = clip?.on_screen_text_stroke_color || subStyle.title_stroke_color || '#000000';
   if (titleStrokePicker) titleStrokePicker.value = curTitleStroke;
   if (titleStrokeText) titleStrokeText.value = curTitleStroke;
 
-  const curTitleStrokeW = (clip?.on_screen_text_stroke_width !== undefined) ? clip.on_screen_text_stroke_width : 2;
+  const curTitleStrokeW = (clip?.on_screen_text_stroke_width !== undefined) ? clip.on_screen_text_stroke_width : (subStyle.title_stroke_width ?? 2);
   if (titleStrokeSlider) titleStrokeSlider.value = curTitleStrokeW;
   if (titleStrokeVal) titleStrokeVal.textContent = `${curTitleStrokeW}px`;
 
@@ -10509,6 +10847,7 @@ let deckState = {
   selectedModel: 'v1', // 'v1' (base.en) or 'v2' (large-v3-turbo)
   selectedLanguage: 'auto',
   autoClips: true,
+  contentType: 'podcast',
   selectedAspectRatio: '9:16',
   targetLength: '30_60',
   selectedTemplateId: 'tpl_default',
@@ -10546,6 +10885,7 @@ let deckState = {
 };
 
 function setupRedesignedGeneratorDeck() {
+  prepareAvailableFontChoices();
   // 1. AI Model Selection Cards (V1 vs V2)
   const cardV1 = document.getElementById('card-model-v1');
   const cardV2 = document.getElementById('card-model-v2');
@@ -10688,6 +11028,31 @@ function setupRedesignedGeneratorDeck() {
   const minDurInput = document.getElementById('deck-min-dur');
   const maxDurInput = document.getElementById('deck-max-dur');
   const customDurRow = document.getElementById('custom-duration-row');
+  const contentTypeSelect = document.getElementById('deck-content-type-select');
+  const contentTypeHelp = document.getElementById('clip-content-type-help');
+
+  const contentTypeHelpText = {
+    podcast: 'Find strong podcast exchanges, stories, and reveals.',
+    irl: 'Look for memorable real-life moments, reactions, and natural interactions.',
+    gaming: 'Find gameplay peaks, clutch moments, funny reactions, and the context that makes them land.',
+    montage_mixup: 'Build each clip from reordered source moments. The total assembled duration stays within your selected range.'
+  };
+
+  function updateContentTypeSelection(value) {
+    const supported = Object.prototype.hasOwnProperty.call(contentTypeHelpText, value) ? value : 'podcast';
+    deckState.contentType = supported;
+    if (contentTypeSelect && contentTypeSelect.value !== supported) contentTypeSelect.value = supported;
+    if (contentTypeHelp) contentTypeHelp.textContent = contentTypeHelpText[supported];
+    if (state.currentProject?.settings) state.currentProject.settings.content_type = supported;
+  }
+
+  if (contentTypeSelect) {
+    updateContentTypeSelection(state.currentProject?.settings?.content_type || contentTypeSelect.value || deckState.contentType);
+    contentTypeSelect.addEventListener('change', (e) => {
+      updateContentTypeSelection(e.target.value);
+      if (state.currentProject) debouncedSaveProject();
+    });
+  }
 
   function updateCustomDurationVisibility() {
     if (!lengthSelect) return;
@@ -10817,15 +11182,15 @@ function updateDeckLiveTitlePreview() {
   titleEl.style.display = 'inline-flex';
   const targetTextEl = innerEl || titleEl;
   targetTextEl.textContent = cfg.text || 'YOUR HEADLINE GOES HERE';
-  targetTextEl.style.fontFamily = cfg.font || 'Poppins';
+  targetTextEl.style.fontFamily = cssFontStack(cfg.font || 'Arial');
   targetTextEl.style.color = cfg.color || '#FFFFFF';
 
-  const previewScale = 0.55;
+  const previewScale = 1.0;
   targetTextEl.style.fontSize = Math.max(12, Math.round((cfg.size || 36) * previewScale)) + 'px';
 
   if (cfg.case === 'uppercase') targetTextEl.style.textTransform = 'uppercase';
   else if (cfg.case === 'normal') targetTextEl.style.textTransform = 'none';
-  else targetTextEl.style.textTransform = 'uppercase';
+  else targetTextEl.style.textTransform = 'capitalize';
 
   if (cfg.outlineWidth > 0) {
     const scaledOutline = Math.max(1, Math.round((cfg.outlineWidth || 4) * previewScale));
@@ -11337,14 +11702,14 @@ function updateDeckLiveSubtitlePreview() {
   const cfg = deckState.subCustom;
 
   const targetTextEl = innerEl || subEl;
-  targetTextEl.style.fontFamily = cfg.font || 'Poppins';
-  const previewScale = 0.45;
+  targetTextEl.style.fontFamily = cssFontStack(cfg.font || 'Arial');
+  const previewScale = 1.0;
   targetTextEl.style.fontSize = Math.max(13, Math.round((cfg.size || 42) * previewScale)) + 'px';
   targetTextEl.style.color = cfg.color || '#FFE600';
 
   if (cfg.case === 'uppercase') targetTextEl.style.textTransform = 'uppercase';
   else if (cfg.case === 'normal') targetTextEl.style.textTransform = 'none';
-  else targetTextEl.style.textTransform = 'uppercase';
+  else targetTextEl.style.textTransform = 'capitalize';
 
   if (cfg.outlineWidth > 0) {
     const scaledOutline = Math.max(1, Math.round((cfg.outlineWidth || 6) * previewScale));
@@ -11402,11 +11767,19 @@ function updateDeckPreviewSubtitles(curSec) {
           }
         }
         if (targetChunk) {
-          const html = targetChunk.map(w => {
-            const isActive = (curMs >= w.start_ms && curMs <= w.end_ms);
-            return `<span style="${isActive ? 'color: var(--sub-active-color, #FFE600); font-weight: 800;' : ''}">${w.word}</span>`;
-          }).join(' ');
-          innerEl.innerHTML = html;
+          const fragment = document.createDocumentFragment();
+          targetChunk.forEach((word, index) => {
+            if (index > 0) fragment.appendChild(document.createTextNode(' '));
+            const wordNode = document.createElement('span');
+            const isActive = curMs >= word.start_ms && curMs <= word.end_ms;
+            wordNode.textContent = word.word || '';
+            if (isActive) {
+              wordNode.style.color = 'var(--sub-active-color, #FFE600)';
+              wordNode.style.fontWeight = '800';
+            }
+            fragment.appendChild(wordNode);
+          });
+          innerEl.replaceChildren(fragment);
           return;
         }
       }
@@ -11416,13 +11789,15 @@ function updateDeckPreviewSubtitles(curSec) {
         return;
       }
     } else {
-      innerEl.innerHTML = '<span style="opacity: 0.25;">•••</span>';
+      innerEl.textContent = '•••';
+      innerEl.style.opacity = '0.25';
       return;
     }
   }
 
   if (subEl) subEl.style.display = 'inline-flex';
-  innerEl.innerHTML = 'Your subtitle<br>here';
+  innerEl.style.opacity = '';
+  innerEl.textContent = 'Your subtitle here';
 }
 window.updateDeckPreviewSubtitles = updateDeckPreviewSubtitles;
 
@@ -11924,6 +12299,120 @@ function setupTemplateModal() {
 
 // ==================== AI GENERATION PIPELINE & LOADING SCREEN ====================
 
+function resolveAvailableFontFamily(requestedFamily, fallbackFamily = 'Arial') {
+  const family = String(requestedFamily || '').split(',')[0].replace(/["']/g, '').trim();
+  if (!family || typeof document === 'undefined') return family || fallbackFamily;
+  try {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) return fallbackFamily;
+    const probeText = 'Hamburgefontsiv 0123456789';
+    context.font = '72px monospace';
+    const monoWidth = context.measureText(probeText).width;
+    context.font = `72px "${family.replace(/["\\]/g, '')}", monospace`;
+    const requestedWidth = context.measureText(probeText).width;
+    return Math.abs(requestedWidth - monoWidth) > 0.5 ? family : fallbackFamily;
+  } catch (_) {
+    return fallbackFamily;
+  }
+}
+
+function cssFontStack(requestedFamily) {
+  const family = resolveAvailableFontFamily(requestedFamily);
+  return `"${family.replace(/["\\]/g, '')}", Arial, sans-serif`;
+}
+
+function prepareAvailableFontChoices() {
+  const fontSelects = document.querySelectorAll('#sub-custom-font, #headline-custom-font, #adv-sub-font, #adv-title-font');
+  fontSelects.forEach(select => {
+    Array.from(select.options).forEach(option => {
+      const resolved = resolveAvailableFontFamily(option.value);
+      if (resolved !== option.value) {
+        option.disabled = true;
+        if (!option.textContent.includes('(not installed)')) option.textContent += ' (not installed)';
+      }
+    });
+    if (select.selectedOptions[0]?.disabled) select.value = 'Arial';
+  });
+  const subtitleFont = document.getElementById('sub-custom-font')?.value;
+  const titleFont = document.getElementById('headline-custom-font')?.value;
+  if (subtitleFont) deckState.subCustom.font = subtitleFont;
+  if (titleFont) deckState.headlineCustom.font = titleFont;
+}
+
+function applyGeneratorStyleToClip(clip) {
+  if (!clip || !state.currentProject) return clip;
+  const settings = state.currentProject.settings || (state.currentProject.settings = {});
+  const subtitleSettings = settings.subtitle_style || (settings.subtitle_style = {});
+  const subtitlePresetKey = deckState.selectedCaptionPreset || subtitleSettings.preset || 'tiktok_pop';
+  const preset = (state.presets && state.presets[subtitlePresetKey]) || BUILTIN_CAPTION_PRESETS[subtitlePresetKey] || BUILTIN_CAPTION_PRESETS.tiktok_pop || {};
+  const subtitle = deckState.subCustom || {};
+  const headline = deckState.headlineCustom || {};
+  const subtitleFont = resolveAvailableFontFamily(subtitle.font || preset.font_family || 'Arial');
+  const titleFont = resolveAvailableFontFamily(headline.font || 'Arial');
+  const subtitleBg = subtitle.bg || 'none';
+
+  clip.subtitle_preset = subtitlePresetKey;
+  clip.subtitle_font_family = subtitleFont;
+  clip.subtitle_font_size = Number(subtitle.size) || Number(preset.font_size) || 28;
+  clip.subtitle_text_case = subtitle.case || 'normal';
+  clip.subtitle_primary_color = subtitle.color || preset.primary_color || '#FFFFFF';
+  clip.subtitle_highlight_color = subtitle.highlightColor || preset.highlight_color || '#FFE600';
+  clip.subtitle_stroke_color = subtitle.outlineColor || preset.stroke_color || '#000000';
+  clip.subtitle_stroke_width = Number(subtitle.outlineWidth ?? preset.stroke_width ?? 3);
+  clip.subtitle_width_percent = Number(subtitle.width_percent ?? subtitleSettings.width_percent ?? 0.9);
+  clip.subtitle_background_box = subtitleBg;
+  clip.subtitle_shadow = subtitle.shadow !== false;
+  clip.subtitle_burn_in = subtitleSettings.burn_in !== false;
+  clip.subtitle_pos_x_percent = Number(subtitle.pos_x_percent ?? 0.5);
+  clip.subtitle_pos_y_percent = Number(subtitle.pos_y_percent ?? 0.82);
+
+  clip.on_screen_text_enabled = headline.enabled !== false;
+  clip.on_screen_text_font_family = titleFont;
+  clip.on_screen_text_font_size = Number(headline.size) || 24;
+  clip.on_screen_text_case = headline.case || 'uppercase';
+  clip.on_screen_text_color = headline.color || '#FFFFFF';
+  clip.on_screen_text_stroke_color = headline.outlineColor || '#000000';
+  clip.on_screen_text_stroke_width = Number(headline.outlineWidth ?? 2);
+  clip.on_screen_text_background_box = headline.bg || 'none';
+  clip.on_screen_text_shadow = headline.shadow !== false;
+  clip.on_screen_text_pos_x_percent = Number(headline.pos_x_percent ?? 0.5);
+  clip.on_screen_text_pos_y_percent = Number(headline.pos_y_percent ?? 0.12);
+  clip.on_screen_text_width_percent = Number(headline.width_percent ?? 0.82);
+  delete clip.on_screen_text_wrapped;
+
+  settings.content_type = deckState.contentType || 'podcast';
+  settings.subtitle_style = {
+    ...subtitleSettings,
+    preset: subtitlePresetKey,
+    font_family: subtitleFont,
+    font_size: clip.subtitle_font_size,
+    primary_color: clip.subtitle_primary_color,
+    highlight_color: clip.subtitle_highlight_color,
+    stroke_color: clip.subtitle_stroke_color,
+    stroke_width: clip.subtitle_stroke_width,
+    text_case: clip.subtitle_text_case,
+    background_box: subtitleBg,
+    shadow: clip.subtitle_shadow,
+    width_percent: clip.subtitle_width_percent,
+    pos_x_percent: clip.subtitle_pos_x_percent,
+    pos_y_percent: clip.subtitle_pos_y_percent,
+    title_font_family: titleFont,
+    title_font_size: clip.on_screen_text_font_size,
+    title_color: clip.on_screen_text_color,
+    title_stroke_color: clip.on_screen_text_stroke_color,
+    title_stroke_width: clip.on_screen_text_stroke_width,
+    title_case: clip.on_screen_text_case,
+    title_pos_x_percent: clip.on_screen_text_pos_x_percent,
+    title_pos_y_percent: clip.on_screen_text_pos_y_percent,
+    title_width_percent: clip.on_screen_text_width_percent,
+    title_background_box: clip.on_screen_text_background_box,
+    title_shadow: clip.on_screen_text_shadow
+  };
+  settings.burn_in_title = clip.on_screen_text_enabled;
+  return clip;
+}
+
 function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targetCount, customFocus = '') {
   const segments = (transcriptData && transcriptData.segments) ? transcriptData.segments : [];
   if (!segments || segments.length === 0) return [];
@@ -11932,21 +12421,7 @@ function generateLocalTranscriptClips(transcriptData, minDurSec, maxDurSec, targ
   const minDurMs = (minDurSec || 15) * 1000;
   const maxDurMs = (maxDurSec || 60) * 1000;
 
-  if (totalDurMs <= minDurMs) {
-    return [{
-      id: 'clip_1',
-      original_start_ms: 0,
-      original_end_ms: totalDurMs,
-      start_ms: 0,
-      end_ms: totalDurMs,
-      duration_sec: Math.round(totalDurMs / 1000),
-      title: 'Key Video Highlight',
-      rationale: (customFocus && customFocus.trim()) ? `Highlights key moment around "${customFocus.trim()}".` : 'Entire speech sequence with optimal context retention.',
-      score: 0.95,
-      status: 'accepted',
-      crop_mode: (deckState.selectedAspectRatio === '16:9' ? 'fit' : 'crop')
-    }];
-  }
+  if (totalDurMs < minDurMs) return [];
 
   // Pre-tokenize once O(N) to eliminate string re-allocation in the nested loop
   const keywords = ['secret', 'never', 'how', 'why', 'truth', 'crazy', 'money', 'stop', 'best', 'always'];
@@ -12129,9 +12604,18 @@ async function handleGenerateAiClipsAction() {
   const targetWhisperModel = getEffectiveWhisperModel();
 
   const videoPath = state.currentProject.source_media.file_path;
-  const minDur = parseInt(document.getElementById('deck-min-dur')?.value, 10) || 15;
-  const maxDur = parseInt(document.getElementById('deck-max-dur')?.value, 10) || 60;
-  const clipCount = parseInt(document.getElementById('deck-clip-count')?.value, 10) || 5;
+  const minDur = Math.max(1, parseInt(document.getElementById('deck-min-dur')?.value, 10) || 30);
+  const maxDur = Math.max(minDur, parseInt(document.getElementById('deck-max-dur')?.value, 10) || 60);
+  const clipCount = Math.min(50, Math.max(1, parseInt(document.getElementById('deck-clip-count')?.value, 10) || 5));
+  const contentType = document.getElementById('deck-content-type-select')?.value || deckState.contentType || 'podcast';
+  deckState.contentType = contentType;
+  state.currentProject.settings = state.currentProject.settings || {};
+  Object.assign(state.currentProject.settings, {
+    content_type: contentType,
+    clip_count: clipCount,
+    min_duration_sec: minDur,
+    max_duration_sec: maxDur
+  });
 
   // Show Loading Screen
   const deckSteps = document.getElementById('deck-steps-1-and-2');
@@ -12140,6 +12624,11 @@ async function handleGenerateAiClipsAction() {
   if (deckSteps) deckSteps.style.display = 'none';
   if (loadingScreen) loadingScreen.style.display = 'flex';
   if (stepper) stepper.style.display = 'none';
+  const requestSummary = document.getElementById('loading-request-summary');
+  if (requestSummary) {
+    const durationLabel = contentType === 'montage_mixup' ? 'assembled seconds per clip' : 'seconds per clip';
+    requestSummary.textContent = `Generating exactly ${clipCount} ${contentType.replace(/_/g, ' ')} clips • ${minDur}–${maxDur} ${durationLabel}`;
+  }
 
   function updateLoadingProgress(pct, activeMilestone) {
     const bar = document.getElementById('loading-progress-bar');
@@ -12240,14 +12729,21 @@ async function handleGenerateAiClipsAction() {
           min_duration_sec: minDur,
           max_duration_sec: maxDur,
           clip_count: clipCount,
+          content_type: contentType,
           genre: deckState.selectedGenre || 'general',
           custom_style: customMoment,
-          find_moment: customMoment
+          find_moment: customMoment,
+          remove_silences: document.getElementById('toggle-remove-silences')?.checked || false,
+          hook_to_context: document.getElementById('toggle-hook-context')?.checked || false,
+          auto_censor: document.getElementById('toggle-auto-censor')?.checked || false
         });
 
         if (aiRes && aiRes.success && Array.isArray(aiRes.clips) && aiRes.clips.length > 0) {
           clips = aiRes.clips;
-          log('info', `AI successfully identified ${clips.length} viral clips.`);
+          if (clips.length !== clipCount) {
+            throw new Error(`The AI returned ${clips.length} clips; exactly ${clipCount} were requested.`);
+          }
+          log('info', `AI successfully identified exactly ${clips.length} ${contentType.replace(/_/g, ' ')} clips.`);
         } else {
           const errMsg = aiRes?.error || 'AI generation failed.';
           log('warn', `Automated AI generation issue: ${errMsg}`);
@@ -12261,6 +12757,9 @@ async function handleGenerateAiClipsAction() {
 
     // Seamless zero-cost fallback if automated generation produced no clips
     if (!clips || clips.length === 0) {
+      if (contentType === 'montage_mixup') {
+        throw new Error('Montage Mixup needs AI-generated source segments. Connect an AI provider or use Manual AI Handoff, then load the returned JSON.');
+      }
       log('info', 'Generating candidate viral clips from speech segments...');
       const customMoment = document.getElementById('deck-clip-moment-input')?.value?.trim() || 
                            document.getElementById('custom-genre-input')?.value?.trim() || 
@@ -12268,11 +12767,16 @@ async function handleGenerateAiClipsAction() {
       clips = generateLocalTranscriptClips(state.currentTranscript, minDur, maxDur, clipCount, customMoment);
     }
 
+    if (clips.length !== clipCount) {
+      throw new Error(`Only ${clips.length} valid clips were found; you requested exactly ${clipCount}. Choose a shorter duration range or a lower count and try again.`);
+    }
+
     updateLoadingProgress(80, 3);
 
     // Milestone 3: Creating clips & applying styles
     const activeCrop = (deckState.selectedAspectRatio === '16:9' ? 'fit' : 'crop');
     clips.forEach(clip => {
+      applyGeneratorStyleToClip(clip);
       clip.crop_mode = clip.crop_mode || activeCrop;
       clip.status = 'accepted';
       if (!clip.title) clip.title = 'Viral Highlight';
@@ -12707,4 +13211,3 @@ function setupEditingOptions() {
     });
   }
 }
-

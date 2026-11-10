@@ -253,7 +253,7 @@ async function main() {
     console.log(`GitHub token verified.`);
 
     const notesFile = path.join(DIST_DIR, 'release-notes.txt');
-    let releaseName = `Clipxton v${version} — Key Regeneration Lockout, Re-Activation Modal & Admin Key Recovery`;
+    let releaseName = `Clipxton v${version} — Multi-Segment Timeline Engine, Canvas Modes & Security Hardening`;
     let releaseBody = '';
 
     if (fs.existsSync(notesFile)) {

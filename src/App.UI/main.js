@@ -867,6 +867,9 @@ ipcMain.handle('ai:generate', async (_, opts) => {
         transcript_text: promptText,
         media_duration_ms: mediaDurationMs,
         clip_count: clipCount,
+        min_duration_sec: opts.min_duration_sec || 15,
+        max_duration_sec: opts.max_duration_sec || 60,
+        content_type: opts.content_type || 'podcast',
         genre: opts.genre || 'general',
         custom_style: customStyle
       });
@@ -913,6 +916,12 @@ ipcMain.handle('ai:generate', async (_, opts) => {
   try {
     const res = await ByokAdapters.generateClips(activeProvider, apiKey, model, promptText, {
       clip_count: clipCount,
+      min_duration_sec: opts.min_duration_sec || 15,
+      max_duration_sec: opts.max_duration_sec || 60,
+      content_type: opts.content_type || 'podcast',
+      remove_silences: !!opts.remove_silences,
+      hook_to_context: !!opts.hook_to_context,
+      auto_censor: !!opts.auto_censor,
       media_duration_ms: mediaDurationMs,
       custom_style: customStyle,
       find_moment: customStyle

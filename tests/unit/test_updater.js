@@ -856,5 +856,5 @@ test('23. Real-Time In-App OTA Update Detection & Immediate Popup Contracts', ()
   // 5. Post-transcription / post-export pending update modal trigger
   assert.ok(rendererSrc.includes('checkPendingUpdateModal()'), 'renderer defines checkPendingUpdateModal helper');
   const normalizedRendererSrc = rendererSrc.replace(/\r?\n/g, '\n');
-  assert.ok(normalizedRendererSrc.includes('checkPendingUpdateModal();\n    if (btnGlobalCancel)'), 'renderer triggers modal check upon transcription/export completion');
+  assert.ok(/checkPendingUpdateModal\(\);\s*if \(btnGlobalCancel\)/.test(normalizedRendererSrc), 'renderer triggers modal check upon transcription/export completion');
 });

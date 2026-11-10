@@ -50,6 +50,8 @@ from media_probe import probe_media_file, find_binary
 from audio_extractor import extract_audio
 from transcription import transcribe_audio_file
 from ai_service import (
+    CONTENT_TYPE_GUIDANCE,
+    normalize_content_type,
     create_manual_handoff_packet,
     validate_and_normalize_ai_response,
     call_openai_api,
@@ -73,7 +75,8 @@ from project_manager import (
     load_project,
     list_projects,
     relink_media,
-    delete_project
+    delete_project,
+    get_transcript_for_project
 )
 from tool_manager import (
     get_all_tools_status,
@@ -107,27 +110,47 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
+MAX_REQUEST_BYTES = 64 * 1024 * 1024
+
+
 class RequestBodyError(ValueError):
+    status = 400
+    code = "ERR_REQUEST_INVALID"
+
+
+class RequestBodyTooLarge(RequestBodyError):
+    status = 413
+    code = "ERR_REQUEST_TOO_LARGE"
+
+
     """A malformed HTTP request body that should receive a 400 response."""
 
 class WorkerHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         sys.stderr.write(f"[Worker] {self.address_string()} - {format % args}\n")
 
-    def _send_cors_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-
+    def _validate_local_request(self) -> bool:
+        """Block browser-originated requests to the loopback control API."""
+        port = self.server.server_address[1]
+        host = (self.headers.get("Host") or "").strip().lower()
+        allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        if host not in allowed_hosts:
+            self._send_error("Worker requests must target the local loopback host.", 403, "ERR_INVALID_HOST")
+            return False
+        if self.headers.get("Origin") or self.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
+            self._send_error("Browser-originated requests are not accepted by the local worker.", 403, "ERR_CROSS_ORIGIN")
+            return False
+        return True
     def do_OPTIONS(self):
-        self.send_response(200)
-        self._send_cors_headers()
+        if not self._validate_local_request():
+            return
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
         self.end_headers()
-
     def _send_json(self, data: Any, status: int = 200):
         body = json.dumps(data, default=lambda o: getattr(o, "__dict__", str(o))).encode("utf-8")
         self.send_response(status)
-        self._send_cors_headers()
+
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -137,24 +160,45 @@ class WorkerHandler(BaseHTTPRequestHandler):
         self._send_json({"error": message, "code": code, "success": False}, status=status)
 
     def _read_json_body(self) -> Dict[str, Any]:
-        transfer_encoding = self.headers.get("Transfer-Encoding", "").lower()
-        if "chunked" in transfer_encoding:
+        transfer_encoding = self.headers.get("Transfer-Encoding", "").strip().lower()
+        if transfer_encoding:
+            if transfer_encoding != "chunked" or self.headers.get("Content-Length") is not None:
+                raise RequestBodyError("Unsupported or ambiguous request body framing.")
+        if transfer_encoding == "chunked":
             chunks = []
+            total_bytes = 0
             while True:
-                line = self.rfile.readline().strip()
-                if not line:
-                    break
+                line = self.rfile.readline(8192)
+                if not line or len(line) >= 8192:
+                    raise RequestBodyError("Invalid chunked request body.")
+                size_text = line.strip().split(b";", 1)[0]
                 try:
-                    chunk_len = int(line, 16)
-                except ValueError:
-                    break
+                    chunk_len = int(size_text, 16)
+                except ValueError as exc:
+                    raise RequestBodyError("Invalid chunked request body.") from exc
+                if chunk_len < 0:
+                    raise RequestBodyError("Invalid chunked request body.")
                 if chunk_len == 0:
-                    self.rfile.readline()
+                    while True:
+                        trailer = self.rfile.readline(8192)
+                        if not trailer or len(trailer) >= 8192:
+                            raise RequestBodyError("Invalid chunked request trailers.")
+                        if trailer in (b"\r\n", b"\n"):
+                            break
                     break
+                total_bytes += chunk_len
+                if total_bytes > MAX_REQUEST_BYTES:
+                    limit_mib = MAX_REQUEST_BYTES // (1024 * 1024)
+                    raise RequestBodyTooLarge(f"Request body exceeds the {limit_mib} MiB limit.")
                 chunk = self.rfile.read(chunk_len)
+                if len(chunk) != chunk_len or self.rfile.read(2) != b"\r\n":
+                    raise RequestBodyError("Invalid chunked request body.")
                 chunks.append(chunk)
-                self.rfile.readline()
-            raw_body = b"".join(chunks).decode("utf-8")
+
+            try:
+                raw_body = b"".join(chunks).decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise RequestBodyError("Request body must contain valid UTF-8 JSON.") from exc
             if not raw_body.strip():
                 return {}
             try:
@@ -172,8 +216,9 @@ class WorkerHandler(BaseHTTPRequestHandler):
             raise RequestBodyError("Content-Length must be a non-negative integer.") from exc
         if content_len < 0:
             raise RequestBodyError("Content-Length must be a non-negative integer.")
-        if content_len > 64 * 1024 * 1024:
-            raise RequestBodyError("Request body exceeds the 64 MiB limit.")
+        if content_len > MAX_REQUEST_BYTES:
+            limit_mib = MAX_REQUEST_BYTES // (1024 * 1024)
+            raise RequestBodyTooLarge(f"Request body exceeds the {limit_mib} MiB limit.")
         if content_len == 0:
             return {}
         try:
@@ -186,6 +231,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
         return data
 
     def do_GET(self):
+        if not self._validate_local_request():
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
@@ -202,7 +249,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "status": "ok",
                 "service": "AI Clipper Worker",
-                "version": "2.1.0",
+                "version": "2.2.0",
                 "ffmpeg_available": bool(ffmpeg_path and os.path.exists(ffmpeg_path)),
                 "ffmpeg_path": ffmpeg_path or "",
                 "hardware_acceleration": hw
@@ -289,6 +336,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
             self._send_error("Endpoint not found", 404, "ERR_NOT_FOUND")
 
     def do_POST(self):
+        if not self._validate_local_request():
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
@@ -382,9 +431,10 @@ class WorkerHandler(BaseHTTPRequestHandler):
             elif path == "/api/ai/manual-packet":
                 raw_transcript = body.get("transcript")
                 genre = body.get("genre", "general")
-                clip_count = int(body.get("clip_count", 10))
-                min_dur = int(body.get("min_duration_sec", 15))
-                max_dur = int(body.get("max_duration_sec", 60))
+                content_type = normalize_content_type(body.get("content_type"))
+                clip_count = min(50, max(1, int(body.get("clip_count", 10))))
+                min_dur = min(300, max(1, int(body.get("min_duration_sec", 15))))
+                max_dur = min(600, max(min_dur, int(body.get("max_duration_sec", 60))))
                 chunk_index = int(body.get("chunk_index", 0))
 
                 if not raw_transcript:
@@ -400,6 +450,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 packet = create_manual_handoff_packet(
                     transcript=transcript,
                     genre=genre,
+                    content_type=content_type,
                     clip_count=clip_count,
                     min_duration_sec=min_dur,
                     max_duration_sec=max_dur,
@@ -467,14 +518,23 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     hook_end_ms=clip.hook_end_ms,
                     detected_silences=detected_silences or clip.detected_silences,
                     censored_words_matches=censor_matches,
-                    custom_replay_hook=clip.replay_hook_in_context
+                    custom_replay_hook=clip.replay_hook_in_context,
+                    segments=getattr(clip, "segments", None)
                 )
                 self._send_json({"plan": plan.model_dump(), "success": True})
 
             elif path == "/api/edit/preview":
                 source_media = MediaMetadata.model_validate(body.get("source_media"))
                 clip = NormalizedClip.model_validate(body.get("clip"))
-                transcript = TranscriptData.model_validate(body.get("transcript")) if body.get("transcript") else None
+                raw_transcript = body.get("transcript")
+                transcript = TranscriptData.model_validate(raw_transcript) if raw_transcript else None
+                if not transcript:
+                    project_id = body.get("project_id") or getattr(clip, "project_id", None)
+                    if project_id:
+                        try:
+                            transcript = get_transcript_for_project(project_id)
+                        except Exception:
+                            transcript = None
                 settings = ProjectSettings.model_validate(body.get("settings", {}))
                 project_id = body.get("project_id", "default_proj")
 
@@ -503,7 +563,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     hook_end_ms=clip.hook_end_ms,
                     detected_silences=clip.detected_silences,
                     censored_words_matches=censor_matches,
-                    custom_replay_hook=clip.replay_hook_in_context
+                    custom_replay_hook=clip.replay_hook_in_context,
+                    segments=getattr(clip, "segments", None)
                 )
 
                 rendered_path = generate_preview_proxy(
@@ -527,12 +588,20 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 media_duration_ms = int(body.get("media_duration_ms", 0))
                 min_dur = int(body.get("min_duration_sec", 10))
                 max_dur = int(body.get("max_duration_sec", 120))
+                allow_overlap = body.get("allow_overlap")
+                requested_clip_count = body.get("requested_clip_count", body.get("clip_count"))
+                if requested_clip_count is not None:
+                    requested_clip_count = min(50, max(1, int(requested_clip_count)))
+                content_type = normalize_content_type(body.get("content_type"))
 
                 clips = validate_and_normalize_ai_response(
                     raw_response_text=raw_text,
                     media_duration_ms=media_duration_ms,
                     min_duration_sec=min_dur,
-                    max_duration_sec=max_dur
+                    max_duration_sec=max_dur,
+                    allow_overlap=allow_overlap,
+                    requested_clip_count=requested_clip_count,
+                    content_type=content_type
                 )
                 self._send_json({
                     "clips": [c.model_dump() for c in clips],
@@ -548,9 +617,20 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 media_duration_ms = int(body.get("media_duration_ms", 0))
                 min_dur = int(body.get("min_duration_sec", 15))
                 max_dur = int(body.get("max_duration_sec", 60))
+                requested_clip_count = min(50, max(1, int(body.get("clip_count", 5))))
+                content_type = normalize_content_type(body.get("content_type"))
 
                 if not api_key:
                     return self._send_error("API key is required for automated API mode.", 400, "ERR_AI_NO_KEY")
+
+                prompt_text = (
+                    f"Generate exactly {requested_clip_count} distinct clips. Each assembled clip must "
+                    f"be between {min_dur} and {max_dur} seconds. For any clip with segments, "
+                    f"calculate assembled duration as the sum of segment lengths, excluding gaps; "
+                    f"aim about one second below the maximum when the minimum allows. Content type: "
+                    f"{content_type.replace('_', ' ').upper()}. {CONTENT_TYPE_GUIDANCE[content_type]}\n\n"
+                    f"{prompt_text}"
+                )
 
                 raw_output = ""
                 if provider == "openai":
@@ -566,7 +646,9 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     raw_response_text=raw_output,
                     media_duration_ms=media_duration_ms,
                     min_duration_sec=min_dur,
-                    max_duration_sec=max_dur
+                    max_duration_sec=max_dur,
+                    requested_clip_count=requested_clip_count,
+                    content_type=content_type
                 )
                 self._send_json({
                     "raw_output": raw_output,
@@ -577,7 +659,15 @@ class WorkerHandler(BaseHTTPRequestHandler):
             elif path == "/api/export":
                 source_media = MediaMetadata.model_validate(body.get("source_media"))
                 clip = NormalizedClip.model_validate(body.get("clip"))
-                transcript = TranscriptData.model_validate(body.get("transcript"))
+                raw_transcript = body.get("transcript")
+                transcript = TranscriptData.model_validate(raw_transcript) if raw_transcript else None
+                if not transcript:
+                    project_id = body.get("project_id") or getattr(clip, "project_id", None)
+                    if project_id:
+                        try:
+                            transcript = get_transcript_for_project(project_id)
+                        except Exception:
+                            transcript = None
                 settings = ProjectSettings.model_validate(body.get("settings", {}))
                 output_dir = body.get("output_dir")
 
@@ -786,7 +876,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 self._send_error("Endpoint not found", 404, "ERR_NOT_FOUND")
 
         except RequestBodyError as e:
-            self._send_error(str(e), 400, "ERR_REQUEST_INVALID")
+            self._send_error(str(e), e.status, e.code)
         except ValidationError as e:
             self._send_error(f"Request fields are invalid: {e}", 400, "ERR_REQUEST_INVALID")
         except Exception as e:
