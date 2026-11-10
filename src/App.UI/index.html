@@ -2331,7 +2331,19 @@
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
                     </svg>
-                    <span><strong>Developer API Key Notice:</strong> Requires an API key from OpenAI Platform, Anthropic Console, or Google AI Studio. A personal web chat subscription (e.g. ChatGPT Plus) is not an API key. Your keys stay on your machine and are encrypted with Windows DPAPI.</span>
+                    <span><strong>Developer API Key Notice:</strong> Recommended: use one OpenRouter API key. Existing OpenAI, Anthropic, and Gemini keys are still supported. A personal web chat subscription (e.g. ChatGPT Plus) is not an API key. Your keys stay on your machine and are encrypted with Windows DPAPI.</span>
+                  </div>
+
+                  <!-- Unified API Gateway / BYOK provider -->
+                  <div class="setting-item" style="margin-bottom: 16px;">
+                    <label for="api-provider-select" style="margin: 0 0 6px 0; font-weight: 600; font-size: 12px; display: block; color: var(--text-muted);">AI Gateway:</label>
+                    <select id="api-provider-select" class="select-custom" style="width: 100%; padding: 10px 14px;">
+                      <option value="openrouter">OpenRouter — Recommended (one key, many models)</option>
+                      <option value="openai">OpenAI Direct (legacy)</option>
+                      <option value="claude">Anthropic Direct (legacy)</option>
+                      <option value="gemini">Google Gemini Direct (legacy)</option>
+                    </select>
+                    <span class="setting-help-text" style="margin-top: 8px; line-height: 1.5;">Use one OpenRouter API key to access models from multiple providers. Direct provider keys remain available for existing users.</span>
                   </div>
 
                   <!-- API Key Nickname / Name (Optional) -->
@@ -2350,12 +2362,12 @@
                       <span id="byok-key-status-badge" style="font-size: 11.5px; color: var(--text-dim); white-space: nowrap;">No key configured</span>
                     </div>
                     <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 8px;">
-                      <input type="password" id="api-key-input" class="select-custom" style="flex: 1; padding: 10px 14px;" placeholder="Paste ANY API key (OpenAI, Gemini, or Claude)...">
+                      <input type="password" id="api-key-input" class="select-custom" style="flex: 1; padding: 10px 14px;" placeholder="Paste your OpenRouter API key (sk-or-v1-...)...">
                       <button type="button" class="btn btn-sm btn-outline" id="btn-toggle-key-visibility" style="padding: 8px 12px;" title="Show / Hide Key">👁</button>
                       <button type="button" class="btn btn-sm btn-primary" id="btn-save-api-key" style="padding: 8px 18px;">Save Key</button>
                       <button type="button" class="btn btn-sm btn-outline" id="btn-remove-api-key" style="display: none; padding: 8px 12px; color: #ef4444; border-color: rgba(239,68,68,0.4);" title="Clear saved key">✕</button>
                     </div>
-                    <span class="setting-help-text" style="margin-top: 8px; line-height: 1.5;">Credentials are encrypted locally with Electron safeStorage (Windows DPAPI) and never sent to Clipxton servers.</span>
+                    <span class="setting-help-text" style="margin-top: 8px; line-height: 1.5;">Your BYOK key is encrypted locally with Electron safeStorage (Windows DPAPI) and is not sent to Clipxton servers.</span>
                   </div>
 
                   <!-- Dynamic Model Selection & Refresh -->
