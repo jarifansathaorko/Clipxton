@@ -368,11 +368,12 @@ def css_capitalize(text: str) -> str:
 def generate_srt_file(
     clip: NormalizedClip,
     transcript: Optional[TranscriptData],
-    output_srt_path: str
+    output_srt_path: str,
+    edit_plan: Optional[EditPlan] = None
 ) -> str:
     """
-    Generates a synchronized SRT subtitle file with timestamps relative to clip start.
-    Uses binary search for O(log N) entry point into segments.
+    Generates word-timed SRT cues on the same output timeline used for rendered captions.
+    Edit-plan words are remapped through cuts and reordered segments before writing.
     """
     clip_start_ms = clip.start_ms
     clip_end_ms = clip.end_ms
@@ -393,6 +394,51 @@ def generate_srt_file(
 
     if not transcript or not getattr(transcript, "segments", None):
         return None
+
+    clip_words: List[WordItem] = []
+    for seg in transcript.segments:
+        if seg.end_ms <= clip_start_ms or seg.start_ms >= clip_end_ms:
+            continue
+        if seg.words:
+            clip_words.extend(w for w in seg.words if w.end_ms > clip_start_ms and w.start_ms < clip_end_ms)
+        elif seg.text and seg.text.strip():
+            tokens = seg.text.strip().split()
+            step = (seg.end_ms - seg.start_ms) / max(1, len(tokens))
+            for token_index, token in enumerate(tokens):
+                word_start = int(seg.start_ms + token_index * step)
+                word_end = int(seg.start_ms + (token_index + 1) * step)
+                if word_end > clip_start_ms and word_start < clip_end_ms:
+                    clip_words.append(WordItem(word=token, start_ms=word_start, end_ms=word_end))
+
+    if clip_words and edit_plan:
+        timed_words = [
+            WordItem(word=entry["word"], start_ms=entry["start_ms"], end_ms=entry["end_ms"])
+            for entry in remap_transcript_words(edit_plan, clip_words)
+        ]
+        timed_words.sort(key=lambda word: (word.start_ms, word.end_ms))
+        lines = []
+        idx = 1
+        chunks = chunk_words_2_to_3(timed_words)
+        for chunk_index, chunk in enumerate(chunks):
+            rel_start = max(0, chunk[0].start_ms)
+            rel_end = min(clip_duration_ms, max(rel_start + 100, chunk[-1].end_ms))
+            if chunk_index + 1 < len(chunks):
+                next_start = chunks[chunk_index + 1][0].start_ms
+                if next_start > rel_start and next_start - chunk[-1].end_ms < 300:
+                    rel_end = min(clip_duration_ms, next_start)
+            if rel_end <= rel_start:
+                continue
+            lines.extend([
+                str(idx),
+                f"{ms_to_srt_time(rel_start)} --> {ms_to_srt_time(rel_end)}",
+                " ".join(word.word for word in chunk),
+                ""
+            ])
+            idx += 1
+
+        with open(output_srt_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        return output_srt_path
 
     lines = []
     idx = 1
@@ -456,6 +502,15 @@ def chunk_words_2_to_3(words: List[Any]) -> List[List[Any]]:
         chunks.append(words[i : i + chunk_len])
         i += chunk_len
     return chunks
+
+def _title_display_interval_ms(
+    clip: NormalizedClip,
+    transcript: Optional[TranscriptData],
+    edit_plan: Optional[EditPlan],
+    output_duration_ms: int
+) -> Tuple[int, int]:
+    """Keep on-screen text visible for the entire rendered clip."""
+    return 0, max(0, output_duration_ms)
 
 def load_caption_presets() -> Dict[str, Any]:
     """Loads preset definitions from caption_presets.json if available."""
@@ -646,8 +701,8 @@ PlayResY: {target_height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{sub_outline_color},{back_colour},-1,0,0,0,100,100,0,0,{border_style},{scaled_stroke_w},{scaled_subtitle_shadow},{alignment},{margin_h},{margin_h},{scaled_margin_v},1
-Style: TitleHeader,{title_font},{scaled_title_size},{title_pri_color},{title_pri_color},{title_stroke_color},{title_back_colour},-1,0,0,0,100,100,0,0,{title_border_style},{scaled_title_stroke_w},{scaled_title_shadow},5,30,30,30,1
+Style: Default,{font_family},{scaled_font_size},{pri_color},{sec_color},{sub_outline_color},{back_colour},{-1 if getattr(clip, 'subtitle_bold', True) else 0},{-1 if getattr(clip, 'subtitle_italic', False) else 0},0,0,100,100,0,0,{border_style},{scaled_stroke_w},{scaled_subtitle_shadow},{alignment},{margin_h},{margin_h},{scaled_margin_v},1
+Style: TitleHeader,{title_font},{scaled_title_size},{title_pri_color},{title_pri_color},{title_stroke_color},{title_back_colour},{-1 if getattr(clip, 'on_screen_text_bold', True) else 0},{-1 if getattr(clip, 'on_screen_text_italic', False) else 0},0,0,100,100,0,0,{title_border_style},{scaled_title_stroke_w},{scaled_title_shadow},5,30,30,30,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -690,8 +745,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         target_title_y = int(target_height * max(0.05, min(0.95, float(eff_title_y))))
         margin_h = max(20, int((target_width * (1.0 - eff_title_w)) / 2))
 
-        title_start_str = ms_to_ass_time(0)
-        title_end_str = ms_to_ass_time(clip_duration_ms)
+        title_start_ms, title_end_ms = _title_display_interval_ms(clip, transcript, edit_plan, clip_duration_ms)
+        title_start_str = ms_to_ass_time(title_start_ms)
+        title_end_str = ms_to_ass_time(title_end_ms)
         title_events.append(
             f"Dialogue: 1,{title_start_str},{title_end_str},TitleHeader,,{margin_h},{margin_h},0,,{{\\an5\\pos({target_title_x},{target_title_y})}}{clean_title}"
         )
@@ -1267,7 +1323,7 @@ def export_clip(
         if settings.subtitle_style.export_srt and (transcript or getattr(clip, "custom_subtitle_text", None)):
             output_stem = os.path.splitext(output_filename)[0]
             srt_path = os.path.join(output_dir, f"{output_stem}.srt")
-            generate_srt_file(clip, transcript, srt_path)
+            generate_srt_file(clip, transcript, srt_path, edit_plan=edit_plan)
 
         return render_edit_plan(
             source_media=source_media,
@@ -1343,7 +1399,7 @@ def export_clip(
     if settings.subtitle_style.export_srt and (transcript or getattr(clip, "custom_subtitle_text", None)):
         output_stem = os.path.splitext(output_filename)[0]
         srt_path = os.path.join(output_dir, f"{output_stem}.srt")
-        generate_srt_file(clip, transcript, srt_path)
+        generate_srt_file(clip, transcript, srt_path, edit_plan=edit_plan)
 
     should_burn_subtitles = getattr(clip, "subtitle_burn_in", None)
     if should_burn_subtitles is None:

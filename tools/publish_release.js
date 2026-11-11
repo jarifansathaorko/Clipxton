@@ -253,7 +253,7 @@ async function main() {
     console.log(`GitHub token verified.`);
 
     const notesFile = path.join(DIST_DIR, 'release-notes.txt');
-    let releaseName = `Clipxton v${version} — Multi-Segment Timeline Engine, Canvas Modes & Security Hardening`;
+    let releaseName = `Clipxton v${version} — OpenRouter AI Gateway, Free Models Catalog & Typography Styling`;
     let releaseBody = '';
 
     if (fs.existsSync(notesFile)) {

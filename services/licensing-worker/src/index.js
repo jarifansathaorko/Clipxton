@@ -72,6 +72,60 @@ function handleCors() {
 
 // Simple in-memory rate limiter per Worker isolate
 const rateLimitMap = new Map();
+const OPENROUTER_FREE_MODELS_CACHE_MS = 5 * 60 * 1000;
+let openRouterFreeModelsCache = { expiresAt: 0, models: ['openrouter/free'] };
+const OPENROUTER_KEY_CHECK_CACHE_MS = 60 * 1000;
+let openRouterKeyCheckCache = { expiresAt: 0, valid: false };
+
+function isFreeOpenRouterModel(model) {
+  return typeof model === 'string' && (
+    model === 'openrouter/free' ||
+    /^[a-z0-9][a-z0-9._-]{0,80}\/[a-z0-9][a-z0-9._-]{0,120}:free$/i.test(model)
+  );
+}
+
+async function getOpenRouterFreeModels(apiKey) {
+  if (!apiKey) return ['openrouter/free'];
+  if (openRouterFreeModelsCache.expiresAt > Date.now()) return openRouterFreeModelsCache.models;
+  try {
+    // OpenRouter's model catalog is public. Do not send the managed key on this read-only request.
+    const response = await fetch('https://openrouter.ai/api/v1/models');
+    if (!response.ok) return ['openrouter/free'];
+    const payload = await response.json();
+    const models = (Array.isArray(payload?.data) ? payload.data : [])
+      .filter(model => isFreeOpenRouterModel(model?.id) && model.id !== 'openrouter/free')
+      .filter(model => Number(model?.pricing?.prompt) === 0 && Number(model?.pricing?.completion) === 0)
+      .filter(model => model?.architecture?.input_modalities?.includes('text'))
+      .filter(model => model?.supported_parameters?.includes('response_format'))
+      .map(model => model.id);
+    openRouterFreeModelsCache = {
+      expiresAt: Date.now() + OPENROUTER_FREE_MODELS_CACHE_MS,
+      models: ['openrouter/free', ...new Set(models)].slice(0, 201)
+    };
+    return openRouterFreeModelsCache.models;
+  } catch (_) {
+    return ['openrouter/free'];
+  }
+}
+
+async function isOpenRouterKeyValid(apiKey) {
+  if (!apiKey) return false;
+  if (openRouterKeyCheckCache.expiresAt > Date.now()) return openRouterKeyCheckCache.valid;
+  try {
+    const response = await fetch('https://openrouter.ai/api/v1/key', {
+      headers: { Authorization: `Bearer ${apiKey}` }
+    });
+    openRouterKeyCheckCache = {
+      expiresAt: Date.now() + OPENROUTER_KEY_CHECK_CACHE_MS,
+      valid: response.ok
+    };
+    return response.ok;
+  } catch (_) {
+    openRouterKeyCheckCache = { expiresAt: Date.now() + 10000, valid: false };
+    return false;
+  }
+}
+
 function isRateLimited(ip, limit = 60, windowMs = 60000) {
   if (!ip) return false;
   const now = Date.now();
@@ -250,11 +304,13 @@ function normalizeClipsFromAi(parsed, mediaDurationSec = 0, options = {}) {
   const minDurationSec = Math.max(1, Number(options.min_duration_sec) || 15);
   const maxDurationSec = Math.max(minDurationSec, Number(options.max_duration_sec) || 60);
   const contentType = options.content_type || 'podcast';
+  const requiresMontageSegments = contentType === 'montage_mixup';
   for (let i = 0; i < clipsList.length; i++) {
     const item = clipsList[i];
     if (!item) continue;
-    const rawSegments = Array.isArray(item.segments) ? item.segments
-      : (Array.isArray(item.edit_plan?.segments) ? item.edit_plan.segments : []);
+    const rawSegments = requiresMontageSegments
+      ? (Array.isArray(item.segments) ? item.segments : (Array.isArray(item.edit_plan?.segments) ? item.edit_plan.segments : []))
+      : [];
     const segments = rawSegments.map(segment => {
       if (!segment || typeof segment !== 'object') return null;
       let start = parseAiTimeSeconds(segment.start_sec ?? segment.start ?? segment.start_time);
@@ -940,18 +996,24 @@ export default {
       if ((pathname === '/api/v1/ai/status' || pathname === '/ai/status') && request.method === 'GET') {
         const openRouterKey = env.OPENROUTER_API_KEY || '';
         const isConfigured = openRouterKey.length > 5;
+        const keyValid = isConfigured ? await isOpenRouterKeyValid(openRouterKey) : false;
         const aiProvider = 'openrouter';
-        const aiModel = env.OPENROUTER_MODEL || 'openrouter/free';
+        const aiModel = 'openrouter/free';
+        const availableModels = isConfigured ? await getOpenRouterFreeModels(openRouterKey) : ['openrouter/free'];
         return jsonResponse({
           success: true,
-          enabled: isConfigured,
+          enabled: isConfigured && keyValid,
+          keyValid,
           provider: aiProvider,
           model: aiModel,
-          entitled_plans: ['pro', 'studio', 'creator', 'trial'],
-          features_required: ['cloud_ai'],
-          message: isConfigured
+          availableModels,
+          entitled_plans: ['all active licenses'],
+          features_required: [],
+          message: !isConfigured
+            ? 'OpenRouter is not configured on this server. Manual AI Handoff remains available.'
+            : keyValid
             ? 'Clipxton AI managed gateway is active.'
-            : 'OpenRouter is not configured on this server. Manual AI Handoff remains available.'
+            : 'The OpenRouter Worker secret is present but its API key could not be validated.'
         });
       }
 
@@ -969,7 +1031,8 @@ export default {
           min_duration_sec = 15,
           max_duration_sec = 60,
           content_type = 'podcast',
-          custom_style = ''
+          custom_style = '',
+          model: requestedModel = 'openrouter/free'
         } = body;
 
         if (!license_key || !device_id) {
@@ -1026,17 +1089,6 @@ export default {
           }, 403);
         }
 
-        // Validate Plan Entitlement
-        const features = JSON.parse(lic.features_json || '[]');
-        const CLOUD_AI_PLANS = ['pro', 'studio', 'creator', 'trial'];
-        const isEntitled = features.includes('cloud_ai') || CLOUD_AI_PLANS.includes(lic.plan);
-        if (!isEntitled) {
-          return jsonResponse({
-            success: false,
-            error: `Your current plan (${lic.plan}) does not include Clipxton AI cloud generation. Please upgrade your license, or use 'Bring Your Own Key' or 'Manual AI Handoff'.`
-          }, 403);
-        }
-
         // Check Rate Limits (per license / 24h)
         const dailyLimit = lic.plan === 'studio' ? 60 : 25;
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -1064,7 +1116,8 @@ export default {
           }, 503);
         }
 
-        const aiModel = env.OPENROUTER_MODEL || 'openrouter/free';
+        // Managed Clipxton AI accepts only OpenRouter's explicitly free model routes.
+        const aiModel = isFreeOpenRouterModel(requestedModel) ? requestedModel : 'openrouter/free';
         const aiUrl = 'https://openrouter.ai/api/v1/chat/completions';
 
         const targetClips = Math.min(Math.max(1, parseInt(clip_count) || 5), 50);
@@ -1072,16 +1125,30 @@ export default {
         const maxClipDuration = Math.max(minClipDuration, parseInt(max_duration_sec) || 60);
         const contentTypeKey = ['podcast', 'irl', 'gaming', 'montage_mixup'].includes(content_type) ? content_type : 'podcast';
         const contentTypeGuidance = {
-          podcast: 'Favor compelling exchanges, strong questions, clear opinions, personal stories, reveals, and conversational payoffs. Preserve speaker context.',
-          irl: 'Favor genuine real-world interactions, surprising events, funny or emotional reactions, and clear context. Do not invent events absent from the transcript.',
-          gaming: 'Favor clutch plays, close calls, wins, losses, funny reactions, unexpected turns, and the short setup needed to understand gameplay.',
+          podcast: 'Favor compelling exchanges, strong questions, clear opinions, personal stories, reveals, and conversational payoffs. Preserve speaker context. Return each clip as one continuous source interval; do not include a segments field.',
+          irl: 'Favor genuine real-world interactions, surprising events, funny or emotional reactions, and clear context. Do not invent events absent from the transcript. Return each clip as one continuous source interval; do not include a segments field.',
+          gaming: 'Favor clutch plays, close calls, wins, losses, funny reactions, unexpected turns, and the short setup needed to understand gameplay. Return each clip as one continuous source interval; do not include a segments field.',
           montage_mixup: 'Every clip MUST include at least two source segments in an intentional playback order. Lead with a hook or payoff when useful. The final assembled duration is the SUM of segment lengths, excluding source gaps. start_sec/end_sec give the earliest/latest source bounds; segments define the assembled sequence.'
         }[contentTypeKey];
         let focusBlock = '';
         if (custom_style && typeof custom_style === 'string' && custom_style.trim()) {
           focusBlock = `\nCUSTOM CLIPS REQUIREMENT / EDITORIAL FOCUS:\n- Specifically find and prioritize moments matching: "${custom_style.trim()}".\n- Prioritize highlights, topics, or moments aligning with this request.\n`;
         }
-        const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify exactly ${targetClips} distinct, high-retention clips.\nCONTENT TYPE: ${contentTypeKey.replace('_', ' ').toUpperCase()}. ${contentTypeGuidance}\nEach assembled clip must be between ${minClipDuration} and ${maxClipDuration} seconds inclusive. Whenever a clip uses segments, calculate assembled duration as the sum of each segment's end_sec minus start_sec; exclude source gaps and ignore the outer source bounds for duration. Aim about one second below the maximum when the minimum allows.\n${focusBlock}\nCRITICAL RULES:\n1. All timestamps MUST be decimal seconds.\n2. Return exactly ${targetClips} clips, no more and no fewer.\n3. For Montage Mixup, every clip must have at least two segments with start_sec, end_sec, and role; segment array order is playback order.\n4. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": 14.5,\n      "end_sec": 42.0,\n      "segments": [{"start_sec": 30.0, "end_sec": 34.0, "role": "hook"}, {"start_sec": 14.5, "end_sec": 22.0, "role": "context"}],\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
+        const sampleStart = 14.5;
+        const firstSegmentDuration = Math.ceil(minClipDuration / 2);
+        const secondSegmentDuration = minClipDuration - firstSegmentDuration;
+        const sampleFirstEnd = sampleStart + firstSegmentDuration;
+        const sampleSecondStart = sampleFirstEnd + 2;
+        const sampleSecondEnd = sampleSecondStart + secondSegmentDuration;
+        const sampleEnd = sampleStart + minClipDuration;
+        const sampleSegmentsField = contentTypeKey === 'montage_mixup'
+          ? `\n      "segments": [{"start_sec": ${sampleStart}, "end_sec": ${sampleFirstEnd}, "role": "hook"}, {"start_sec": ${sampleSecondStart}, "end_sec": ${sampleSecondEnd}, "role": "context"}],`
+          : '';
+        const sampleClipEnd = contentTypeKey === 'montage_mixup' ? sampleSecondEnd : sampleEnd;
+        const sampleSegmentsRule = contentTypeKey === 'montage_mixup'
+          ? 'For Montage Mixup, every clip MUST contain at least two source segments. Their summed duration must be within the requested range.'
+          : 'For Podcast, IRL, and Gaming, use one continuous interval and omit the segments field.';
+        const systemPrompt = `You are an expert video editor and viral hook strategist for YouTube Shorts, TikTok, and Instagram Reels.\nAnalyze the transcript and identify exactly ${targetClips} distinct, high-retention clips.\nCONTENT TYPE: ${contentTypeKey.replace('_', ' ').toUpperCase()}. ${contentTypeGuidance}\nEach clip must be between ${minClipDuration} and ${maxClipDuration} seconds inclusive. For continuous clips, duration is end_sec minus start_sec. For montage clips, assembled duration is the sum of segment lengths and excludes source gaps. Every example below satisfies the requested minimum duration.\n${focusBlock}\nCRITICAL RULES:\n1. All timestamps MUST be decimal seconds and remain within the source video.\n2. Return exactly ${targetClips} clips. If a perfect moment is unavailable, use the strongest available valid moment instead of returning fewer.\n3. ${sampleSegmentsRule} Segment array order is playback order.\n4. Respond ONLY with valid JSON matching this schema:\n{\n  "clips": [\n    {\n      "id": 1,\n      "start_sec": ${sampleStart},\n      "end_sec": ${sampleClipEnd},${sampleSegmentsField}\n      "title": "Engaging Hook Title",\n      "rationale": "High curiosity and retention reason",\n      "tags": ["hook", "viral"],\n      "score": 0.94\n    }\n  ]\n}\n\nTRANSCRIPT:\n${promptPayload}`;
 
         const providerPayload = {
           model: aiModel,
@@ -1126,10 +1193,17 @@ export default {
           }, 502);
         }
 
-        const durationMs = Date.now() - startTime;
+        let durationMs = Date.now() - startTime;
 
         if (!providerRes.ok) {
           const errText = await providerRes.text();
+          let providerMessage = '';
+          try {
+            const providerError = JSON.parse(errText);
+            const value = providerError?.error?.message || providerError?.error || providerError?.message;
+            providerMessage = typeof value === 'string' ? value : '';
+          } catch (_) {}
+          providerMessage = providerMessage.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240);
           await recordAiUsage(env, {
             licenseId: lic.id,
             deviceId: device_id,
@@ -1145,22 +1219,78 @@ export default {
           });
           return jsonResponse({
             success: false,
-            error: `Clipxton AI provider returned error (${providerRes.status}). You can switch to Bring Your Own Key or Manual AI Handoff.`
+            error: providerRes.status === 401 || providerRes.status === 403
+              ? 'OpenRouter rejected the managed API key. Replace the Worker secret with a valid OpenRouter key.'
+              : providerRes.status === 429
+                ? 'OpenRouter free-model rate limit reached. Try again later or use Manual AI Handoff.'
+                : `Clipxton AI provider returned error (${providerRes.status})${providerMessage ? `: ${providerMessage}` : ''}. You can switch to Bring Your Own Key or Manual AI Handoff.`
           }, 502);
         }
 
-        const providerData = await providerRes.json();
-        const candidateText = providerData?.choices?.[0]?.message?.content || '';
+        let providerData = await providerRes.json().catch(() => ({}));
+        let candidateText = providerData?.choices?.[0]?.message?.content || '';
         // OpenRouter's free router can resolve to a concrete model; log the actual model when supplied.
-        const modelUsed = providerData?.model || aiModel;
-        const parsed = extractJsonFromText(candidateText);
+        let modelUsed = providerData?.model || aiModel;
 
         const mediaDurationSec = media_duration_ms > 0 ? (media_duration_ms / 1000) : 0;
-        let normalizedClips = normalizeClipsFromAi(parsed, mediaDurationSec, {
+        const normalizeResponse = (text) => normalizeClipsFromAi(extractJsonFromText(text), mediaDurationSec, {
           min_duration_sec: minClipDuration,
           max_duration_sec: maxClipDuration,
           content_type: contentTypeKey
         });
+        let normalizedClips = normalizeResponse(candidateText);
+
+        // Free models occasionally ignore a JSON schema or return timestamps outside the requested
+        // range. Give the same model one concise repair attempt before falling back to manual mode.
+        if (normalizedClips.length < targetClips) {
+          const retryPrompt = `${systemPrompt}\n\nRETRY REQUIREMENTS: The previous answer did not contain enough usable clips. Return exactly ${targetClips} clips. Keep every timestamp between 0 and ${mediaDurationSec > 0 ? mediaDurationSec.toFixed(2) : 'the end of the source'} seconds. Each continuous clip must have end_sec - start_sec between ${minClipDuration} and ${maxClipDuration} seconds. ${sampleSegmentsRule} Use the requested JSON schema and do not add commentary.`;
+          try {
+            const retryRes = await fetch(aiUrl, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json',
+                'X-Title': 'Clipxton'
+              },
+              body: JSON.stringify({
+                ...providerPayload,
+                temperature: 0.2,
+                messages: [
+                  { role: 'system', content: 'Return only valid JSON matching the supplied schema. Satisfy every timestamp and duration constraint exactly.' },
+                  { role: 'user', content: retryPrompt }
+                ]
+              })
+            });
+            if (retryRes.ok) {
+              const retryData = await retryRes.json().catch(() => ({}));
+              const retryText = retryData?.choices?.[0]?.message?.content || '';
+              const retryClips = normalizeResponse(retryText);
+              if (retryClips.length > 0) {
+                const ranked = [...normalizedClips, ...retryClips]
+                  .sort((a, b) => (b.score || 0) - (a.score || 0));
+                const combined = [];
+                for (const candidate of ranked) {
+                  const candidateDuration = Math.max(1, candidate.end_ms - candidate.start_ms);
+                  const duplicatesExisting = combined.some(existing => {
+                    const overlapMs = Math.max(0, Math.min(candidate.end_ms, existing.end_ms) - Math.max(candidate.start_ms, existing.start_ms));
+                    const shorterDuration = Math.max(1, Math.min(candidateDuration, existing.end_ms - existing.start_ms));
+                    return overlapMs / shorterDuration >= 0.8;
+                  });
+                  if (!duplicatesExisting) combined.push(candidate);
+                }
+                if (combined.length > normalizedClips.length) {
+                  providerData = retryData;
+                  candidateText = retryText;
+                  modelUsed = retryData?.model || modelUsed;
+                  normalizedClips = combined;
+                }
+              }
+            }
+          } catch (_) {
+            // Keep the first response's result if the repair request cannot be completed.
+          }
+          durationMs = Date.now() - startTime;
+        }
 
         if (normalizedClips.length > targetClips) {
           normalizedClips = normalizedClips
@@ -1185,7 +1315,7 @@ export default {
           });
           return jsonResponse({
             success: false,
-            error: `The AI returned ${normalizedClips.length} valid clips; ${targetClips} were requested. Generate again or use Manual AI Handoff.`
+            error: `OpenRouter's free model could not produce exactly ${targetClips} valid clips after an automatic retry (received ${normalizedClips.length}). Try another free model or use Manual AI Handoff.`
           }, 422);
         }
 

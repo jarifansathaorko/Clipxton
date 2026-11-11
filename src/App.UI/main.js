@@ -763,7 +763,7 @@ ipcMain.handle('license:deactivateDevice', () => {
 
 ipcMain.handle('ai:getConfig', async () => {
   const publicConfig = aiKeyStore.getPublicConfig();
-  const isLicensed = licensingService.isFeatureEnabled('cloud_ai');
+  const isLicensed = Boolean(licensingService.getStatus()?.isValid);
   const serverUrl = licensingService.getServerUrl();
   let cloudAiStatus = { enabled: false };
   try {
@@ -840,15 +840,6 @@ ipcMain.handle('ai:generate', async (_, opts) => {
 
   // 2. Clipxton AI Managed Mode
   if (activeMode === 'clipxton_ai') {
-    const isEntitled = licensingService.isFeatureEnabled('cloud_ai');
-    if (!isEntitled) {
-      return {
-        success: false,
-        error: 'Clipxton AI cloud generation requires an active Pro, Studio, or Creator license. Switch to "Bring Your Own Key" or "Manual AI Handoff" to generate clips without upgrading.',
-        canFallbackToManual: true
-      };
-    }
-
     const serverUrl = licensingService.getServerUrl();
     const licenseKey = licensingService.getLicenseKey();
     const deviceId = licensingService.getDeviceId();
@@ -871,7 +862,8 @@ ipcMain.handle('ai:generate', async (_, opts) => {
         max_duration_sec: opts.max_duration_sec || 60,
         content_type: opts.content_type || 'podcast',
         genre: opts.genre || 'general',
-        custom_style: customStyle
+        custom_style: customStyle,
+        model: aiKeyStore.getSelectedModel('openrouter') || 'openrouter/free'
       });
 
       if (!res.ok || !res.data || !res.data.success) {

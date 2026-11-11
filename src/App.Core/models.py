@@ -97,6 +97,8 @@ class NormalizedClip(BaseModel):
     subtitle_pos_y_percent: Optional[float] = None # 0.0 to 1.0 (vertical center)
     subtitle_font_size: Optional[int] = None # Font size in preview px
     subtitle_font_family: Optional[str] = None # e.g. "Montserrat", "Arial", "Poppins"
+    subtitle_bold: Optional[bool] = True
+    subtitle_italic: Optional[bool] = False
     subtitle_text_case: Optional[str] = None # "uppercase", "bold" (title case), "normal"
     subtitle_primary_color: Optional[str] = None # Primary text color hex
     subtitle_highlight_color: Optional[str] = None # Active karaoke highlight color hex
@@ -114,6 +116,8 @@ class NormalizedClip(BaseModel):
     on_screen_text_pos_y_percent: Optional[float] = 0.18 # 0.0 to 1.0 (vertical center, top of frame)
     on_screen_text_font_size: Optional[int] = 24 # Font size in preview px
     on_screen_text_font_family: Optional[str] = None
+    on_screen_text_bold: Optional[bool] = True
+    on_screen_text_italic: Optional[bool] = False
     on_screen_text_color: Optional[str] = None
     on_screen_text_background_box: Optional[str] = None
     on_screen_text_shadow: Optional[bool] = None
@@ -250,7 +254,7 @@ class ProjectSettings(BaseModel):
         return _validate_canvas_color(value)
 
 class ProjectManifest(BaseModel):
-    version: str = "2.2.0"
+    version: str = "2.3.0"
     project_id: str
     name: str
     created_at: str = Field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))

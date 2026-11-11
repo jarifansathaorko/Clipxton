@@ -113,13 +113,15 @@ function normalizeClips(parsed, mediaDurationSec = 0, options = {}) {
 
   const result = [];
   const contentType = options.content_type || 'podcast';
+  const requiresMontageSegments = contentType === 'montage_mixup';
   const minDurationSec = Math.max(0, Number(options.min_duration_sec) || 0);
   const maxDurationSec = Math.max(minDurationSec, Number(options.max_duration_sec) || Infinity);
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     if (!item) continue;
-    const rawSegments = Array.isArray(item.segments) ? item.segments
-      : (Array.isArray(item.edit_plan?.segments) ? item.edit_plan.segments : []);
+    const rawSegments = requiresMontageSegments
+      ? (Array.isArray(item.segments) ? item.segments : (Array.isArray(item.edit_plan?.segments) ? item.edit_plan.segments : []))
+      : [];
     const segments = rawSegments.map(segment => {
       if (!segment || typeof segment !== 'object') return null;
       let start = parseAiTimeSeconds(segment.start_sec ?? segment.start ?? segment.start_time);
@@ -208,13 +210,13 @@ function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOpt
   const minDuration = Math.max(1, Number(generationOptions.min_duration_sec) || 15);
   const maxDuration = Math.max(minDuration, Number(generationOptions.max_duration_sec) || 60);
   const contentTypeInstructions = {
-    podcast: 'PODCAST: Favor compelling exchanges, strong questions, clear opinions, personal stories, reveals, and clean conversational payoffs. Preserve enough setup to understand each speaker.',
-    irl: 'IRL CONTENT: Favor genuine real-world interactions, surprising events, funny or emotional reactions, and moments with clear visual or conversational context. Do not invent actions that are absent from the transcript.',
-    gaming: 'GAMING CLIPS: Favor clutch plays, close calls, wins, losses, funny reactions, unexpected turns, and the short setup needed to understand the gameplay moment.',
+    podcast: 'PODCAST: Favor compelling exchanges, strong questions, clear opinions, personal stories, reveals, and clean conversational payoffs. Preserve enough setup to understand each speaker. Return each clip as one continuous source interval; do not include a segments field.',
+    irl: 'IRL CONTENT: Favor genuine real-world interactions, surprising events, funny or emotional reactions, and moments with clear visual or conversational context. Do not invent actions that are absent from the transcript. Return each clip as one continuous source interval; do not include a segments field.',
+    gaming: 'GAMING CLIPS: Favor clutch plays, close calls, wins, losses, funny reactions, unexpected turns, and the short setup needed to understand the gameplay moment. Return each clip as one continuous source interval; do not include a segments field.',
     montage_mixup: 'MONTAGE MIXUP: Every clip MUST contain at least two source segments in an intentional playback order. Pick the strongest hook or payoff first when it improves retention, then add only the context needed. The final assembled duration is the SUM of all segment durations and must stay within the requested range. Set start_sec/end_sec to the earliest/latest source bounds for compatibility; the segments array defines what is actually assembled.'
   };
   const contentBlock = `CONTENT TYPE: ${contentType.replace(/_/g, ' ').toUpperCase()}\n${contentTypeInstructions[contentType] || contentTypeInstructions.podcast}\n`;
-  const durationBlock = `FINAL CLIP LENGTH: Each assembled clip must be between ${minDuration} and ${maxDuration} seconds, inclusive. Whenever a clip uses segments, calculate its final duration as the sum of every segment's end_sec minus start_sec; do not use the outer source bounds or count gaps. Aim about one second below the maximum when the minimum allows.\n`;
+  const durationBlock = `FINAL CLIP LENGTH: Each clip must be between ${minDuration} and ${maxDuration} seconds, inclusive. For continuous clips, duration is end_sec minus start_sec. For montage clips, assembled duration is the sum of segment lengths; do not count gaps. Every example below is valid at the requested minimum duration.\n`;
   let focusBlock = '';
   if (customStyle && typeof customStyle === 'string' && customStyle.trim()) {
     focusBlock = `\nCUSTOM CLIPS REQUIREMENT / EDITORIAL MOMENT FOCUS:\n- The user specifically requested to find clips about: "${customStyle.trim()}".\n- Prioritize video moments, segments, and discussions focusing on this topic.\n`;
@@ -239,49 +241,28 @@ function buildClipPrompt(promptText, clipCount = 5, customStyle = '', editingOpt
       '3. Provide a concise reason why this hook is attention-grabbing.\n';
   }
 
-  const schemaBlock = hookToContext ? `{
+  const sampleStart = 14.5;
+  const firstSegmentDuration = Math.ceil(minDuration / 2);
+  const secondSegmentDuration = minDuration - firstSegmentDuration;
+  const sampleFirstEnd = sampleStart + firstSegmentDuration;
+  const sampleSecondStart = sampleFirstEnd + 2;
+  const sampleSecondEnd = sampleSecondStart + secondSegmentDuration;
+  const sampleEnd = sampleStart + minDuration;
+  const sampleSegmentsField = contentType === 'montage_mixup'
+    ? `\n      "segments": [{"start_sec": ${sampleStart}, "end_sec": ${sampleFirstEnd}, "role": "hook"}, {"start_sec": ${sampleSecondStart}, "end_sec": ${sampleSecondEnd}, "role": "context"}],`
+    : '';
+  const sampleHookField = hookToContext ? `,\n      "edit_plan": {"hook": {"enabled": true, "start_sec": ${sampleStart}, "end_sec": ${sampleStart + Math.min(3, minDuration)}, "reason": "Strong opening moment"}}` : '';
+  const schemaBlock = `{
   "schema_version": "2.0",
   "clips": [
     {
       "id": 1,
-      "start_sec": 14.5,
-      "end_sec": 42.0,
-      "segments": [{"start_sec": 14.5, "end_sec": 20.0, "role": "hook"}, {"start_sec": 32.0, "end_sec": 42.0, "role": "context"}],
+      "start_sec": ${sampleStart},
+      "end_sec": ${contentType === 'montage_mixup' ? sampleSecondEnd : sampleEnd},${sampleSegmentsField}
       "title": "Engaging Hook Title",
       "rationale": "High curiosity and retention reason",
       "tags": ["hook", "viral"],
-      "score": 0.94,
-      "edit_plan": {
-        "hook": {
-          "enabled": true,
-          "start_sec": 24.0,
-          "end_sec": 27.0,
-          "reason": "Highest energy moment creates immediate suspense"
-        }
-      }
-    },
-    {
-      "id": 2,
-      "start_sec": 14.5,
-      "end_sec": 42.0,
-      "segments": [{"start_sec": 30.0, "end_sec": 34.0, "role": "hook"}, {"start_sec": 14.5, "end_sec": 22.0, "role": "context"}],
-      "title": "Engaging Hook Title",
-      "rationale": "Strong moment with context",
-      "tags": ["hook", "viral"],
-      "score": 0.94
-    }
-  ]
-}` : `{
-  "clips": [
-    {
-      "id": 1,
-      "start_sec": 14.5,
-      "end_sec": 42.0,
-      "segments": [{"start_sec": 14.5, "end_sec": 20.0, "role": "hook"}, {"start_sec": 32.0, "end_sec": 42.0, "role": "context"}],
-      "title": "Engaging Hook Title",
-      "rationale": "High curiosity and retention reason",
-      "tags": ["hook", "viral"],
-      "score": 0.94
+      "score": 0.94${sampleHookField}
     }
   ]
 }`;
@@ -291,8 +272,9 @@ Analyze the following transcript and identify exactly ${target} distinct, high-r
 ${contentBlock}${durationBlock}${focusBlock}${editingBlock}
 CRITICAL RULES:
 1. Every clip start_sec and end_sec MUST be expressed in DECIMAL SECONDS (e.g. 14.5, 42.0). DO NOT use MM:SS timecodes.
-2. Return exactly ${target} clips, no more and no fewer.
-3. Respond ONLY with valid JSON matching this schema:
+2. Return exactly ${target} clips, no more and no fewer. Never return fewer because a moment is imperfect; use the strongest available moment and keep its timestamps within the transcript.
+3. For podcast, IRL, and gaming clips, return one continuous interval and omit "segments". For montage mixup, include at least two segments per clip and make their summed duration satisfy the requested range.
+4. Respond ONLY with valid JSON matching this schema:
 ${schemaBlock}
 
 TRANSCRIPT:

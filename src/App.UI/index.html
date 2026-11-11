@@ -13,7 +13,7 @@
   <div class="app-layout">
 
     <!-- ==================== LEFT SIDEBAR ==================== -->
-    <aside class="app-sidebar is-collapsed" id="app-sidebar">
+    <aside class="app-sidebar is-collapsed" id="app-sidebar" aria-label="Main navigation">
       <!-- App Brand & Logo -->
       <div class="sidebar-brand" id="sidebar-brand-btn" role="button" tabindex="0" title="Clipxton (Click to expand/collapse sidebar)">
         <div class="sidebar-brand-icon-box" title="Clipxton - Toggle Sidebar">
@@ -1294,61 +1294,47 @@
 
           <!-- AI Generation Loading Screen (Screenshot 4) -->
           <div class="ai-loading-screen-container" id="generation-loading-screen" style="display: none;">
-            <div class="ai-loading-graphic-wrap">
-              <div class="loading-central-player-card">
-                <div class="play-triangle"></div>
-              </div>
-              <div class="loading-orbital-badge b1" title="1080p Resolution">1080p</div>
-              <div class="loading-orbital-badge b2" title="60 FPS Framerate">60 fps</div>
-              <div class="loading-orbital-badge b3" title="4K Ultra HD">4K</div>
-              <div class="loading-orbital-badge b4" title="Clip Marker">Clip 01</div>
-              <div class="loading-orbital-badge b5" title="Portrait Aspect Ratio">9:16</div>
-              <div class="loading-orbital-badge b6" title="AI Magic">✨</div>
-            </div>
-
-            <h2 class="loading-heading-text">Generating <span class="accent-gradient-text">AI Clips</span></h2>
-            <p class="loading-sub-desc">Hang tight! Our AI is analyzing your video to find the most engaging moments.</p>
-            <p class="loading-request-summary" id="loading-request-summary"></p>
-
-            <div class="loading-bar-row">
-              <div class="loading-bar-track">
-                <div class="loading-bar-fill" id="loading-progress-bar" style="width: 15%;"></div>
-              </div>
-              <span class="loading-pct-label" id="loading-progress-pct">15%</span>
-            </div>
-
-            <div class="loading-milestones-track">
-              <div class="milestones-dotted-line"></div>
-
-              <div class="milestone-node active" id="milestone-step-1">
-                <div class="milestone-node-circle">1</div>
-                <span>Video analyzed</span>
+            <section class="ai-loading-card" aria-labelledby="loading-heading">
+              <div class="loading-eyebrow"><span class="loading-live-dot"></span> CLIPXTON AI <span class="loading-eyebrow-divider"></span> IN PROGRESS</div>
+              <div class="ai-loading-graphic-wrap" aria-hidden="true">
+                <div class="loading-orbit orbit-one"></div>
+                <div class="loading-orbit orbit-two"></div>
+                <div class="loading-central-player-card">
+                  <div class="loading-sparkle">✦</div>
+                  <div class="play-triangle"></div>
+                </div>
+                <div class="loading-orbital-badge b1">AI</div>
+                <div class="loading-orbital-badge b2">✦</div>
+                <div class="loading-orbital-badge b3">▶</div>
               </div>
 
-              <div class="milestone-node" id="milestone-step-2">
-                <div class="milestone-node-circle">2</div>
-                <span>Finding best moments</span>
+              <h2 class="loading-heading-text" id="loading-heading">Finding your <span class="accent-gradient-text">best moments</span></h2>
+              <p class="loading-sub-desc">Clipxton is listening through your video and shaping the strongest moments into clips.</p>
+              <p class="loading-request-summary" id="loading-request-summary"></p>
+
+              <div class="loading-progress-heading">
+                <span id="loading-stage-label" aria-live="polite">Preparing your video</span>
+                <span class="loading-pct-label" id="loading-progress-pct">15%</span>
+              </div>
+              <div class="loading-bar-row">
+                <div class="loading-bar-track" role="progressbar" aria-label="Clip generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="15">
+                  <div class="loading-bar-fill" id="loading-progress-bar" style="width: 15%;"></div>
+                </div>
               </div>
 
-              <div class="milestone-node" id="milestone-step-3">
-                <div class="milestone-node-circle">3</div>
-                <span>Creating clips</span>
+              <div class="loading-milestones-track" aria-label="Generation steps">
+                <div class="milestones-dotted-line"></div>
+                <div class="milestone-node active" id="milestone-step-1"><div class="milestone-node-circle">1</div><span>Analyze</span></div>
+                <div class="milestone-node" id="milestone-step-2"><div class="milestone-node-circle">2</div><span>Find moments</span></div>
+                <div class="milestone-node" id="milestone-step-3"><div class="milestone-node-circle">3</div><span>Build clips</span></div>
+                <div class="milestone-node" id="milestone-step-4"><div class="milestone-node-circle">4</div><span>Finish</span></div>
               </div>
 
-              <div class="milestone-node" id="milestone-step-4">
-                <div class="milestone-node-circle">4</div>
-                <span>Almost ready</span>
+              <div class="loading-footer-row">
+                <div class="loading-tip-banner"><span class="tip-icon">✧</span><span>Clear speech helps us find stronger moments.</span></div>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-loading-cancel">Cancel generation</button>
               </div>
-            </div>
-
-            <div class="loading-tip-banner">
-              <span class="tip-icon">💡</span>
-              <span><strong>Tip:</strong> Videos with clear speech produce higher quality clips.</span>
-            </div>
-
-            <div style="margin-top: 18px;">
-              <button type="button" class="btn btn-sm btn-outline" id="btn-loading-cancel">Cancel Generation</button>
-            </div>
+            </section>
           </div>
 
 
@@ -1691,7 +1677,7 @@
                     </div>
 
                     <!-- Preset Selector -->
-                    <div class="adv-form-section">
+                    <div class="adv-form-section" id="adv-sub-preset-section" style="display: none;">
                       <label class="adv-field-label" for="adv-sub-preset">Preset Style</label>
                       <select id="adv-sub-preset" class="select-custom adv-select">
                         <option value="tiktok_pop">TikTok / Reels Pop</option>
@@ -1734,7 +1720,7 @@
                     </div>
 
                     <!-- Text Case & Quick Align Position -->
-                    <div class="adv-form-grid-2">
+                    <div class="adv-form-grid-2" id="adv-sub-case-position" style="display: none;">
                       <div class="adv-form-group">
                         <label class="adv-field-label" for="adv-sub-case">Text Case</label>
                         <select id="adv-sub-case" class="select-custom adv-select">
@@ -1770,14 +1756,14 @@
                             <input type="text" id="adv-sub-color-text" value="#FFFFFF" maxlength="7" />
                           </div>
                         </div>
-                        <div class="adv-color-item">
+                        <div class="adv-color-item" style="display: none;">
                           <span class="adv-sublabel">Highlight</span>
                           <div class="adv-color-wrap">
                             <input type="color" id="adv-sub-highlight-picker" value="#FFE600" />
                             <input type="text" id="adv-sub-highlight-text" value="#FFE600" maxlength="7" />
                           </div>
                         </div>
-                        <div class="adv-color-item">
+                        <div class="adv-color-item" style="display: none;">
                           <span class="adv-sublabel">Outline</span>
                           <div class="adv-color-wrap">
                             <input type="color" id="adv-sub-stroke-picker" value="#000000" />
@@ -1788,7 +1774,7 @@
                     </div>
 
                     <!-- Outline Width & Box Width -->
-                    <div class="adv-form-grid-2">
+                    <div class="adv-form-grid-2" style="display: none;">
                       <div class="adv-form-group">
                         <div class="adv-label-with-val">
                           <label class="adv-field-label" for="adv-sub-stroke-slider">Outline Width</label>
@@ -1806,7 +1792,7 @@
                     </div>
 
                     <!-- Background Box Style -->
-                    <div class="adv-form-group" style="margin-top: 10px;">
+                    <div class="adv-form-group" style="margin-top: 10px; display: none;">
                       <label class="adv-field-label" for="adv-sub-bg">Background Box</label>
                       <select id="adv-sub-bg" class="select-custom adv-select">
                         <option value="none">None (Transparent)</option>
@@ -1818,11 +1804,16 @@
                     </div>
 
                     <!-- Toggles: Shadow -->
-                    <div class="adv-form-toggles">
+                    <div class="adv-form-toggles" style="display: none;">
                       <label class="adv-toggle-row">
                         <input type="checkbox" id="adv-sub-shadow" checked />
                         <span class="adv-toggle-label">Drop Shadow</span>
                       </label>
+                    </div>
+
+                    <div class="adv-form-section adv-form-grid-2" aria-label="Caption text style">
+                      <label class="adv-toggle-row"><input type="checkbox" id="adv-sub-bold" checked /><span class="adv-toggle-label">Bold</span></label>
+                      <label class="adv-toggle-row"><input type="checkbox" id="adv-sub-italic" /><span class="adv-toggle-label">Italic</span></label>
                     </div>
 
                     <div class="adv-form-actions">
@@ -1876,7 +1867,7 @@
                     </div>
 
                     <!-- Text Case & Position -->
-                    <div class="adv-form-grid-2">
+                    <div class="adv-form-grid-2" id="adv-title-case-position" style="display: none;">
                       <div class="adv-form-group">
                         <label class="adv-field-label" for="adv-title-case">Text Case</label>
                         <select id="adv-title-case" class="select-custom adv-select">
@@ -1912,7 +1903,7 @@
                             <input type="text" id="adv-title-color-text" value="#FFFFFF" maxlength="7" />
                           </div>
                         </div>
-                        <div class="adv-color-item">
+                        <div class="adv-color-item" style="display: none;">
                           <span class="adv-sublabel">Outline Color</span>
                           <div class="adv-color-wrap">
                             <input type="color" id="adv-title-stroke-picker" value="#000000" />
@@ -1923,7 +1914,7 @@
                     </div>
 
                     <!-- Outline Width & Width Slider -->
-                    <div class="adv-form-grid-2">
+                    <div class="adv-form-grid-2" style="display: none;">
                       <div class="adv-form-group">
                         <div class="adv-label-with-val">
                           <label class="adv-field-label" for="adv-title-stroke-slider">Outline Width</label>
@@ -1938,6 +1929,11 @@
                         </div>
                         <input type="range" id="adv-title-width-slider" min="30" max="96" value="82" class="adv-range-slider" />
                       </div>
+                    </div>
+
+                    <div class="adv-form-section adv-form-grid-2" aria-label="On-screen text style">
+                      <label class="adv-toggle-row"><input type="checkbox" id="adv-title-bold" checked /><span class="adv-toggle-label">Bold</span></label>
+                      <label class="adv-toggle-row"><input type="checkbox" id="adv-title-italic" /><span class="adv-toggle-label">Italic</span></label>
                     </div>
 
                     <div class="adv-form-actions">
@@ -2268,7 +2264,7 @@
                   <div class="ai-mode-card" id="mode-card-clipxton-ai" data-mode="clipxton_ai">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
                       <span style="font-size: 20px;">✨</span>
-                      <span id="badge-cloud-ai-status" style="font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(56, 189, 248, 0.15); color: #38bdf8;">Pro Cloud</span>
+                      <span id="badge-cloud-ai-status" style="font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(56, 189, 248, 0.15); color: #38bdf8;">Managed AI</span>
                     </div>
                     <strong style="display: block; font-size: 13px; margin-bottom: 4px;">Clipxton AI</strong>
                     <p style="font-size: 11px; color: var(--text-dim); margin: 0; line-height: 1.4;">
@@ -2315,6 +2311,11 @@
                   <p style="font-size: 12px; color: var(--text-dim); line-height: 1.5; margin-bottom: 14px;">
                     Clipxton AI runs server-side on Cloudflare Workers using private server credentials. No API key configuration is needed on your computer.
                   </p>
+                  <div class="setting-item" style="margin-bottom: 14px; max-width: 520px;">
+                    <label for="clipxton-ai-model-select" style="margin: 0 0 6px 0; font-weight: 600; font-size: 12px; display: block; color: var(--text-muted);">Free OpenRouter model:</label>
+                    <select id="clipxton-ai-model-select" class="select-custom" style="width: 100%; padding: 10px 14px;"></select>
+                    <span class="setting-help-text" style="margin-top: 8px; line-height: 1.5;">Only models OpenRouter lists with zero input and output pricing are shown.</span>
+                  </div>
                   <div style="display: flex; gap: 8px; align-items: center;">
                     <button type="button" class="btn btn-sm btn-outline" id="btn-test-cloud-ai">Test Cloud AI Connection</button>
                     <span id="cloud-ai-test-feedback" style="font-size: 11px; color: var(--text-dim);"></span>

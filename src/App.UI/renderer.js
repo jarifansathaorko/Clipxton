@@ -1233,6 +1233,7 @@ async function initAiProvidersUi() {
   const cloudAiBadge = document.getElementById('cloud-ai-badge');
   const cloudAiEntitlement = document.getElementById('cloud-ai-entitlement-text');
   const cloudAiTestFeedback = document.getElementById('cloud-ai-test-feedback');
+  const managedModelSelect = document.getElementById('clipxton-ai-model-select');
 
   const MODEL_CATALOG_META = {
     openrouter: [
@@ -1291,15 +1292,46 @@ async function initAiProvidersUi() {
   // Render initial state
   renderMode(cachedAiConfig.activeMode || 'clipxton_ai');
 
+  if (managedModelSelect) {
+    const openRouterConfig = cachedAiConfig.providers?.openrouter || {};
+    const models = [...(cachedAiConfig.cloudAiStatus?.availableModels || openRouterConfig.availableModels || ['openrouter/free'])];
+    const selectedModel = openRouterConfig.selectedModel || 'openrouter/free';
+    if (selectedModel !== 'openrouter/free' && /^[a-z0-9][a-z0-9._-]{0,80}\/[a-z0-9][a-z0-9._-]{0,120}:free$/i.test(selectedModel) && !models.includes(selectedModel)) {
+      models.push(selectedModel);
+    }
+    managedModelSelect.innerHTML = '';
+    models.forEach(model => {
+      const option = document.createElement('option');
+      option.value = model;
+      option.textContent = model === 'openrouter/free' ? 'Auto Free Router (automatically chooses a free model)' : model;
+      option.selected = model === selectedModel;
+      managedModelSelect.appendChild(option);
+    });
+    if (!models.includes(selectedModel)) {
+      managedModelSelect.value = 'openrouter/free';
+      window.api.setAiModel('openrouter', 'openrouter/free').catch(() => {});
+    }
+    managedModelSelect.addEventListener('change', async () => {
+      try {
+        const model = managedModelSelect.value;
+        await window.api.setAiModel('openrouter', model);
+        if (cachedAiConfig.providers?.openrouter) cachedAiConfig.providers.openrouter.selectedModel = model;
+        showToast(`Clipxton AI model set to ${model}.`, 'success');
+      } catch (err) {
+        showToast(`Could not save model choice: ${err.message}`, 'error');
+      }
+    });
+  }
+
   if (cloudAiBadge && cloudAiEntitlement) {
     const isEntitled = cachedAiConfig.isLicensed;
     const isOnline = cachedAiConfig.cloudAiStatus?.enabled;
     if (isOnline) {
-      cloudAiBadge.textContent = isEntitled ? 'Active & Entitled' : 'Requires Pro/Studio';
+      cloudAiBadge.textContent = isEntitled ? 'Active' : 'License Required';
       cloudAiBadge.className = isEntitled ? 'storage-status-tag ready' : 'storage-status-tag';
       cloudAiEntitlement.textContent = isEntitled
-        ? `Cloud AI Service Ready (${cachedAiConfig.cloudAiStatus?.model || 'gemini-1.5-flash'})`
-        : 'Your license plan does not include cloud generation. Upgrade or use BYOK.';
+        ? `Cloud AI Service Ready (${cachedAiConfig.cloudAiStatus?.provider || 'openrouter'})`
+        : 'Activate a valid Clipxton license to use managed AI.';
     } else {
       cloudAiBadge.textContent = 'Unconfigured';
       cloudAiBadge.className = 'storage-status-tag';
@@ -1949,7 +1981,7 @@ function setupEventListeners() {
     }
   });
 
-  // Default / saved sidebar state: in general, starts collapsed in the reference image rail mode
+  // Default / saved sidebar state: starts collapsed in rail mode
   const savedSidebarState = localStorage.getItem('clipxton_sidebar_collapsed');
   if (savedSidebarState === 'false') {
     toggleSidebar(false);
@@ -5015,6 +5047,7 @@ function handleVideoTimeUpdate() {
     }
   }
 
+  updateOnscreenTextVisibility(curMs);
   renderActiveSubtitles(curMs)
 }
 
@@ -5120,6 +5153,49 @@ let _subCacheSegId = null;
 let _subCacheChunkIdx = -1;
 let _subCacheActiveWordIndex = -1;
 let _subCacheCustomText = null;
+const _onScreenTextTimingCache = new WeakMap();
+
+function getOnScreenTextTimingWindow(clip) {
+  if (!clip) return null;
+  const plan = clip.edit_plan;
+  const signature = `${clip.start_ms}|${clip.end_ms}|${plan?.outputDurationMs || ''}`;
+  const cached = _onScreenTextTimingCache.get(clip);
+  if (cached && cached.signature === signature) return cached.window;
+  const window = {
+    sourceStartMs: clip.start_ms || 0,
+    sourceEndMs: clip.end_ms || 0,
+    outputStartMs: 0,
+    outputEndMs: plan?.outputDurationMs || Math.max(0, (clip.end_ms || 0) - (clip.start_ms || 0))
+  };
+  _onScreenTextTimingCache.set(clip, { signature, window });
+  return window;
+}
+
+function updateOnscreenTextVisibility(playheadMs = null) {
+  const overlay = document.getElementById('onscreen-text-overlay');
+  const clip = getActiveClip();
+  if (!overlay || !clip) return;
+  if (onscreenTextDragState.isEditing) {
+    overlay.style.display = 'inline-flex';
+    return;
+  }
+
+  const advTitleToggle = document.getElementById('adv-title-toggle-enabled');
+  const isEnabled = (clip.on_screen_text_enabled !== undefined && clip.on_screen_text_enabled !== null)
+    ? (clip.on_screen_text_enabled !== false)
+    : (advTitleToggle ? advTitleToggle.checked : (state.currentProject?.settings?.burn_in_title !== false));
+  if (!isEnabled) {
+    overlay.style.display = 'none';
+    return;
+  }
+
+  const window = getOnScreenTextTimingWindow(clip);
+  const currentMs = Number.isFinite(playheadMs) ? playheadMs : (videoPlayer.currentTime * 1000);
+  const isProxy = state.clipPlaybackPhase === 'proxy';
+  const startMs = isProxy ? window.outputStartMs : window.sourceStartMs;
+  const endMs = isProxy ? window.outputEndMs : window.sourceEndMs;
+  overlay.style.display = currentMs >= startMs && currentMs <= endMs ? 'inline-flex' : 'none';
+}
 
 function renderActiveSubtitles(curMs) {
   const activeClip = getActiveClip();
@@ -5325,7 +5401,7 @@ function renderActiveSubtitles(curMs) {
     const projectStyle = state.currentProject?.settings?.subtitle_style || {};
     const presetKey = (isAdvOpen && advPreset) || activeClip?.subtitle_preset || projectStyle.preset || 'tiktok_pop';
     const presetObj = (state.presets && state.presets[presetKey]) || BUILTIN_CAPTION_PRESETS[presetKey] || {};
-    const isKaraoke = (presetObj.karaoke_effect !== false);
+    const isKaraoke = false;
 
     const advPri = document.getElementById('adv-sub-color-text')?.value;
     const advHigh = document.getElementById('adv-sub-highlight-text')?.value;
@@ -5338,11 +5414,14 @@ function renderActiveSubtitles(curMs) {
     const effStrokeW = (isAdvOpen && advStrokeW !== undefined) ? parseInt(advStrokeW, 10) : ((activeClip?.subtitle_stroke_width !== undefined) ? activeClip.subtitle_stroke_width : ((projectStyle.stroke_width !== undefined) ? projectStyle.stroke_width : (presetObj.stroke_width ?? 3)));
 
     const effFont = cssFontStack((isAdvOpen && document.getElementById('adv-sub-font')?.value) || activeClip?.subtitle_font_family || projectStyle.font_family || presetObj.font_family || 'Arial');
-    const effCase = (isAdvOpen && document.getElementById('adv-sub-case')?.value) || activeClip?.subtitle_text_case || projectStyle.text_case || (presetKey === 'mrbeast_bold' ? 'uppercase' : 'normal');
-    const effTransform = (effCase === 'uppercase') ? 'uppercase' : (effCase === 'bold' ? 'capitalize' : 'none');
+    const effTransform = 'none';
 
     subtitleText.style.fontFamily = effFont;
     subtitleText.style.textTransform = effTransform;
+    const boldValue = (isAdvOpen && document.getElementById('adv-sub-bold'))?.checked ?? activeClip?.subtitle_bold ?? projectStyle.bold ?? true;
+    const italicValue = (isAdvOpen && document.getElementById('adv-sub-italic'))?.checked ?? activeClip?.subtitle_italic ?? projectStyle.italic ?? false;
+    subtitleText.style.fontWeight = boldValue ? '700' : '400';
+    subtitleText.style.fontStyle = italicValue ? 'italic' : 'normal';
 
     const htmlWords = targetChunk.map((w) => {
       const isActive = isKaraoke && (w.origIndex === activeWordIndex);
@@ -5406,26 +5485,27 @@ function applySubtitlePresetStyle() {
 
   const advFont = isAdvOpen ? document.getElementById('adv-sub-font')?.value : null;
   const fontFamily = cssFontStack(advFont || activeClip?.subtitle_font_family || projectStyle.font_family || preset.font_family || 'Arial');
-  const fontWeight = preset.font_weight || '800';
+  const fontWeight = (activeClip?.subtitle_bold ?? projectStyle.bold ?? true) ? '700' : '400';
+  const fontStyle = (activeClip?.subtitle_italic ?? projectStyle.italic ?? false) ? 'italic' : 'normal';
   const advCase = isAdvOpen ? document.getElementById('adv-sub-case')?.value : null;
-  const customCase = advCase || activeClip?.subtitle_text_case || projectStyle.text_case || (presetKey === 'mrbeast_bold' ? 'uppercase' : 'none');
-  const textTransform = (customCase === 'uppercase') ? 'uppercase' : (customCase === 'bold' ? 'capitalize' : 'none');
+  const customCase = 'none';
+  const textTransform = 'none';
   const customBg = activeClip?.subtitle_background_box || projectStyle.background_box;
-  const isBoxed = (customBg === 'boxed' || customBg === 'semi_black' || customBg === 'solid_black' || customBg === true || presetKey === 'boxed_badge');
+  const isBoxed = false;
   const isHighlightBg = (customBg === 'highlight');
   const hasShadow = (activeClip?.subtitle_shadow !== undefined) ? activeClip.subtitle_shadow : ((projectStyle.shadow !== undefined) ? projectStyle.shadow : true);
   const advStrokeW = isAdvOpen ? document.getElementById('adv-sub-stroke-slider')?.value : null;
-  const strokeWidth = (advStrokeW !== null && advStrokeW !== undefined) ? parseInt(advStrokeW, 10) : ((activeClip?.subtitle_stroke_width !== undefined) ? activeClip.subtitle_stroke_width : ((projectStyle.stroke_width !== undefined) ? projectStyle.stroke_width : (preset.stroke_width ?? 3)));
-  const advHigh = isAdvOpen ? document.getElementById('adv-sub-highlight-text')?.value : null;
-  const activeColor = advHigh || activeClip?.subtitle_highlight_color || projectStyle.highlight_color || preset.highlight_color || '#FFE600';
+  const strokeWidth = 0;
   const advPri = isAdvOpen ? document.getElementById('adv-sub-color-text')?.value : null;
   const primaryColor = advPri || activeClip?.subtitle_primary_color || projectStyle.primary_color || preset.primary_color || '#FFFFFF';
   const advStroke = isAdvOpen ? document.getElementById('adv-sub-stroke-text')?.value : null;
-  const strokeColor = advStroke || activeClip?.subtitle_stroke_color || projectStyle.stroke_color || preset.stroke_color || '#000000';
+  const strokeColor = 'transparent';
+  const activeColor = primaryColor;
 
   document.documentElement.style.setProperty('--sub-font-size', `${chosenSize}px`);
   document.documentElement.style.setProperty('--sub-font-family', fontFamily);
   document.documentElement.style.setProperty('--sub-font-weight', fontWeight);
+  document.documentElement.style.setProperty('--sub-font-style', fontStyle);
   document.documentElement.style.setProperty('--sub-text-transform', textTransform);
   document.documentElement.style.setProperty('--sub-active-color', activeColor);
   document.documentElement.style.setProperty('--sub-highlight-color', activeColor);
@@ -5440,6 +5520,7 @@ function applySubtitlePresetStyle() {
     subtitleOverlay.style.setProperty('--sub-font-family', fontFamily);
     subtitleOverlay.style.setProperty('--sub-font-size', `${chosenSize}px`);
     subtitleOverlay.style.setProperty('--sub-font-weight', fontWeight);
+    subtitleOverlay.style.setProperty('--sub-font-style', fontStyle);
     subtitleOverlay.style.setProperty('--sub-text-transform', textTransform);
     subtitleOverlay.style.setProperty('--sub-active-color', activeColor);
     subtitleOverlay.style.setProperty('--sub-highlight-color', activeColor);
@@ -5455,6 +5536,7 @@ function applySubtitlePresetStyle() {
     subtitleText.style.fontSize = `${chosenSize}px`;
     subtitleText.style.fontFamily = fontFamily;
     subtitleText.style.fontWeight = fontWeight;
+    subtitleText.style.fontStyle = fontStyle;
     subtitleText.style.textTransform = textTransform;
     subtitleText.style.color = primaryColor;
     subtitleText.style.webkitTextStroke = `${strokeWidth}px ${strokeColor}`;
@@ -9237,10 +9319,9 @@ function updateOnscreenTextForActiveClip() {
   const fontFamily = cssFontStack(clip.on_screen_text_font_family || state.currentProject?.settings?.title_font_family || 'Arial');
   const color = clip.on_screen_text_color || '#FFFFFF';
   const strokeColor = clip.on_screen_text_stroke_color || '#000000';
-  const strokeW = (clip.on_screen_text_stroke_width !== undefined) ? clip.on_screen_text_stroke_width : 2;
-  const rawCase = clip.on_screen_text_case || 'uppercase';
-  const textTransform = (rawCase === 'uppercase') ? 'uppercase' : (rawCase === 'bold' ? 'capitalize' : 'none');
-  const titleBackground = clip.on_screen_text_background_box || 'none';
+  const strokeW = 0;
+  const textTransform = 'none';
+  const titleBackground = 'none';
   const titleBackgroundColors = {
     semi_black: 'rgba(0, 0, 0, 0.7)',
     solid_black: '#000000',
@@ -9255,6 +9336,8 @@ function updateOnscreenTextForActiveClip() {
   overlay.style.setProperty('--title-text-transform', textTransform);
 
   display.style.fontFamily = fontFamily;
+  display.style.fontWeight = (clip.on_screen_text_bold ?? true) ? '700' : '400';
+  display.style.fontStyle = (clip.on_screen_text_italic ?? false) ? 'italic' : 'normal';
   display.style.color = color;
   display.style.textTransform = textTransform;
   display.style.webkitTextStroke = `${strokeW}px ${strokeColor}`;
@@ -9263,6 +9346,7 @@ function updateOnscreenTextForActiveClip() {
   overlay.style.background = titleBackgroundColors[titleBackground] || 'transparent';
   overlay.style.borderRadius = titleBackground === 'none' ? '8px' : '8px';
   overlay.style.padding = titleBackground === 'none' ? '4px 10px' : '8px 14px';
+  updateOnscreenTextVisibility(videoPlayer.currentTime * 1000);
 }
 
 function startEditingOnscreenText() {
@@ -9867,6 +9951,8 @@ function applySubtitleCustomStyleLive() {
   const bgEl = document.getElementById('adv-sub-bg');
   const shadowEl = document.getElementById('adv-sub-shadow');
   const presetEl = document.getElementById('adv-sub-preset');
+  const boldEl = document.getElementById('adv-sub-bold');
+  const italicEl = document.getElementById('adv-sub-italic');
 
   const isSubEnabled = subToggleEl ? subToggleEl.checked : true;
   const isBurnIn = isSubEnabled;
@@ -9875,12 +9961,12 @@ function applySubtitleCustomStyleLive() {
   const sizePx = sizeSlider ? (parseInt(sizeSlider.value, 10) || 28) : 28;
   if (sizeVal) sizeVal.textContent = `${sizePx}px`;
 
-  const rawCase = caseEl ? caseEl.value : 'uppercase';
-  const textTransform = (rawCase === 'uppercase') ? 'uppercase' : (rawCase === 'bold' ? 'capitalize' : 'none');
+  const rawCase = 'normal';
+  const textTransform = 'none';
   const priColor = (colorText?.value) || (colorPicker?.value) || '#FFFFFF';
   const activeColor = (highText?.value) || (highPicker?.value) || '#FFE600';
   const strokeColor = (strokeText?.value) || (strokePicker?.value) || '#000000';
-  const strokeW = strokeSlider ? (parseInt(strokeSlider.value, 10) || 0) : 5;
+  const strokeW = 0;
   if (strokeVal) strokeVal.textContent = `${strokeW}px`;
 
   const widthPct = widthSlider ? (parseInt(widthSlider.value, 10) / 100.0) : 0.90;
@@ -9888,11 +9974,15 @@ function applySubtitleCustomStyleLive() {
   const bg = bgEl ? bgEl.value : 'none';
   const hasShadow = shadowEl ? shadowEl.checked : true;
   const presetKey = presetEl ? presetEl.value : 'tiktok_pop';
+  const isBold = boldEl ? boldEl.checked : true;
+  const isItalic = italicEl ? italicEl.checked : false;
 
   // Set CSS Variables on documentElement & document.body
   const cssVars = {
     '--sub-font-family': cssFontStack(fontFamily),
     '--sub-font-size': `${sizePx}px`,
+    '--sub-font-weight': isBold ? '700' : '400',
+    '--sub-font-style': isItalic ? 'italic' : 'normal',
     '--sub-text-transform': textTransform,
     '--sub-primary-color': priColor,
     '--sub-active-color': activeColor,
@@ -9913,6 +10003,11 @@ function applySubtitleCustomStyleLive() {
     }
     subOverlay.style.width = `${(widthPct * 100).toFixed(1)}%`;
     subOverlay.style.maxWidth = `${(widthPct * 100).toFixed(1)}%`;
+    const subtitleText = document.getElementById('subtitle-text');
+    if (subtitleText) {
+      subtitleText.style.fontWeight = isBold ? '700' : '400';
+      subtitleText.style.fontStyle = isItalic ? 'italic' : 'normal';
+    }
     subOverlay.style.fontFamily = cssFontStack(fontFamily);
     subOverlay.style.fontSize = `${sizePx}px`;
     subOverlay.classList.toggle('no-shadow', !hasShadow);
@@ -10017,6 +10112,39 @@ function applySubtitleCustomStyleLive() {
     }
   }
 
+  const activeClip = getActiveClip();
+  if (activeClip) {
+    activeClip.subtitle_font_family = fontFamily;
+    activeClip.subtitle_font_size = sizePx;
+    activeClip.subtitle_primary_color = priColor;
+    activeClip.subtitle_bold = isBold;
+    activeClip.subtitle_italic = isItalic;
+    activeClip.subtitle_text_case = 'normal';
+    activeClip.subtitle_stroke_width = 0;
+    activeClip.subtitle_burn_in = isSubEnabled;
+    activeClip.subtitle_preset = 'basic';
+  }
+  if (state.currentProject?.settings) {
+    const subtitleStyle = state.currentProject.settings.subtitle_style || (state.currentProject.settings.subtitle_style = {});
+    Object.assign(subtitleStyle, {
+      font_family: fontFamily,
+      font_size: sizePx,
+      primary_color: priColor,
+      bold: isBold,
+      italic: isItalic,
+      text_case: 'normal',
+      stroke_width: 0,
+      karaoke_effect: false,
+      burn_in: isSubEnabled
+    });
+  }
+
+  _subCacheSegId = null;
+  _subCacheChunkIdx = -1;
+  _subCacheActiveWordIndex = -1;
+  _subCacheCustomText = null;
+  if (videoPlayer && isSubEnabled) renderActiveSubtitles(videoPlayer.currentTime * 1000);
+
   // Sync font size select dropdown
   updateSubtitleSizeSelectDropdown(sizePx);
 }
@@ -10032,6 +10160,8 @@ function applyOnscreenTextStyleLive() {
   const strokeText = document.getElementById('adv-title-stroke-text');
   const strokeSlider = document.getElementById('adv-title-stroke-slider');
   const widthSlider = document.getElementById('adv-title-width-slider');
+  const boldEl = document.getElementById('adv-title-bold');
+  const italicEl = document.getElementById('adv-title-italic');
 
   const overlay = document.getElementById('onscreen-text-overlay');
   const display = document.getElementById('onscreen-text-display');
@@ -10062,12 +10192,14 @@ function applyOnscreenTextStyleLive() {
 
   const fontFamily = resolveAvailableFontFamily(fontEl ? fontEl.value : 'Arial');
   const sizePx = sizeSlider ? (parseInt(sizeSlider.value, 10) || 24) : 24;
-  const rawCase = caseEl ? caseEl.value : 'uppercase';
-  const textTransform = (rawCase === 'uppercase') ? 'uppercase' : (rawCase === 'bold' ? 'capitalize' : 'none');
+  const rawCase = 'normal';
+  const textTransform = 'none';
   const color = colorText ? colorText.value : '#FFFFFF';
   const strokeColor = strokeText ? strokeText.value : '#000000';
-  const strokeW = strokeSlider ? (parseInt(strokeSlider.value, 10) || 0) : 2;
+  const strokeW = 0;
   const widthPct = widthSlider ? (parseInt(widthSlider.value, 10) / 100.0) : 0.82;
+  const isBold = boldEl ? boldEl.checked : true;
+  const isItalic = italicEl ? italicEl.checked : false;
 
   // Set CSS Variables on overlay
   overlay.style.setProperty('--title-font-family', fontFamily);
@@ -10082,6 +10214,8 @@ function applyOnscreenTextStyleLive() {
 
   display.style.fontFamily = cssFontStack(fontFamily);
   display.style.fontSize = `${sizePx}px`;
+  display.style.fontWeight = isBold ? '700' : '400';
+  display.style.fontStyle = isItalic ? 'italic' : 'normal';
   display.style.textTransform = textTransform;
   display.style.color = color;
   display.style.webkitTextStroke = `${strokeW}px ${strokeColor}`;
@@ -10092,12 +10226,25 @@ function applyOnscreenTextStyleLive() {
     clip.on_screen_text_enabled = isEnabled;
     clip.on_screen_text_font_family = fontFamily;
     clip.on_screen_text_font_size = sizePx;
+    clip.on_screen_text_bold = isBold;
+    clip.on_screen_text_italic = isItalic;
     clip.on_screen_text_case = rawCase;
     clip.on_screen_text_color = color;
     clip.on_screen_text_stroke_color = strokeColor;
     clip.on_screen_text_stroke_width = strokeW;
     clip.on_screen_text_shadow = true;
     clip.on_screen_text_width_percent = widthPct;
+  }
+  if (state.currentProject?.settings) {
+    Object.assign(state.currentProject.settings.subtitle_style || (state.currentProject.settings.subtitle_style = {}), {
+      title_font_family: fontFamily,
+      title_font_size: sizePx,
+      title_bold: isBold,
+      title_italic: isItalic,
+      title_case: 'normal',
+      title_color: color,
+      title_stroke_width: 0
+    });
   }
 
   if (state.applyToAllClips) {
@@ -10115,6 +10262,8 @@ function syncActiveClipStylesToAllClips() {
     // 1. Subtitle Styling & Position
     clip.subtitle_font_family = activeClip.subtitle_font_family;
     clip.subtitle_font_size = activeClip.subtitle_font_size;
+    clip.subtitle_bold = activeClip.subtitle_bold;
+    clip.subtitle_italic = activeClip.subtitle_italic;
     clip.subtitle_text_case = activeClip.subtitle_text_case;
     clip.subtitle_primary_color = activeClip.subtitle_primary_color;
     clip.subtitle_highlight_color = activeClip.subtitle_highlight_color;
@@ -10132,6 +10281,8 @@ function syncActiveClipStylesToAllClips() {
     clip.on_screen_text_enabled = activeClip.on_screen_text_enabled;
     clip.on_screen_text_font_family = activeClip.on_screen_text_font_family;
     clip.on_screen_text_font_size = activeClip.on_screen_text_font_size;
+    clip.on_screen_text_bold = activeClip.on_screen_text_bold;
+    clip.on_screen_text_italic = activeClip.on_screen_text_italic;
     clip.on_screen_text_case = activeClip.on_screen_text_case;
     clip.on_screen_text_color = activeClip.on_screen_text_color;
     clip.on_screen_text_stroke_color = activeClip.on_screen_text_stroke_color;
@@ -10214,6 +10365,10 @@ function syncSidebarFromActiveClip() {
 
   const subShadow = document.getElementById('adv-sub-shadow');
   if (subShadow) subShadow.checked = (clip?.subtitle_shadow !== undefined) ? clip.subtitle_shadow : (subStyle.shadow !== false);
+  const subBold = document.getElementById('adv-sub-bold');
+  const subItalic = document.getElementById('adv-sub-italic');
+  if (subBold) subBold.checked = clip?.subtitle_bold ?? subStyle.bold ?? true;
+  if (subItalic) subItalic.checked = clip?.subtitle_italic ?? subStyle.italic ?? false;
 
   const subToggle = document.getElementById('adv-sub-toggle-enabled');
   if (subToggle) subToggle.checked = (clip?.subtitle_burn_in !== undefined && clip?.subtitle_burn_in !== null) ? (clip.subtitle_burn_in !== false) : (subStyle.burn_in !== false);
@@ -10251,6 +10406,10 @@ function syncSidebarFromActiveClip() {
   const isTitleOn = (clip?.on_screen_text_enabled !== undefined && clip?.on_screen_text_enabled !== null) ? (clip.on_screen_text_enabled !== false) : (settings.burn_in_title !== false);
   if (titleToggle) titleToggle.checked = isTitleOn;
   if (titleInput) titleInput.value = clip?.on_screen_text || clip?.title || '';
+  const titleBold = document.getElementById('adv-title-bold');
+  const titleItalic = document.getElementById('adv-title-italic');
+  if (titleBold) titleBold.checked = clip?.on_screen_text_bold ?? subStyle.title_bold ?? true;
+  if (titleItalic) titleItalic.checked = clip?.on_screen_text_italic ?? subStyle.title_italic ?? false;
   if (titleFont) titleFont.value = resolveAvailableFontFamily(clip?.on_screen_text_font_family || subStyle.title_font_family || 'Arial');
 
   const curTitleSize = clip?.on_screen_text_font_size || subStyle.title_font_size || 24;
@@ -10298,15 +10457,17 @@ function saveAdvancedOverlaySettings() {
   const subPreset = document.getElementById('adv-sub-preset')?.value || 'tiktok_pop';
   const subFont = document.getElementById('adv-sub-font')?.value || 'Poppins';
   const subSize = parseInt(document.getElementById('adv-sub-size-slider')?.value, 10) || 28;
-  const subCase = document.getElementById('adv-sub-case')?.value || 'uppercase';
+  const subCase = 'normal';
   const subPri = document.getElementById('adv-sub-color-text')?.value || '#FFFFFF';
   const subHigh = document.getElementById('adv-sub-highlight-text')?.value || '#FFE600';
   const subStroke = document.getElementById('adv-sub-stroke-text')?.value || '#000000';
-  const subStrokeW = parseInt(document.getElementById('adv-sub-stroke-slider')?.value, 10) || 5;
+  const subStrokeW = 0;
   const subWidthInt = parseInt(document.getElementById('adv-sub-width-slider')?.value, 10) || 90;
   const subWidthPct = subWidthInt / 100.0;
   const subBg = document.getElementById('adv-sub-bg')?.value || 'none';
   const subShadow = document.getElementById('adv-sub-shadow')?.checked ?? true;
+  const subBold = document.getElementById('adv-sub-bold')?.checked ?? true;
+  const subItalic = document.getElementById('adv-sub-italic')?.checked ?? false;
   const subBurnIn = document.getElementById('adv-sub-toggle-enabled')?.checked ?? true;
 
   sub.preset = subPreset;
@@ -10320,6 +10481,9 @@ function saveAdvancedOverlaySettings() {
   sub.width_percent = subWidthPct;
   sub.background_box = subBg;
   sub.shadow = subShadow;
+  sub.bold = subBold;
+  sub.italic = subItalic;
+  sub.karaoke_effect = false;
   sub.burn_in = subBurnIn;
 
   if (clip) {
@@ -10333,6 +10497,9 @@ function saveAdvancedOverlaySettings() {
     clip.subtitle_width_percent = subWidthPct;
     clip.subtitle_background_box = subBg;
     clip.subtitle_shadow = subShadow;
+    clip.subtitle_bold = subBold;
+    clip.subtitle_italic = subItalic;
+    clip.subtitle_stroke_width = 0;
     clip.subtitle_burn_in = subBurnIn;
     clip.subtitle_preset = subPreset;
   }
@@ -10341,22 +10508,28 @@ function saveAdvancedOverlaySettings() {
   // 2. On-Screen Text
   const titleEnabled = document.getElementById('adv-title-toggle-enabled')?.checked ?? true;
   const titleText = document.getElementById('adv-title-text-input')?.value || '';
+  const titleBold = document.getElementById('adv-title-bold')?.checked ?? true;
+  const titleItalic = document.getElementById('adv-title-italic')?.checked ?? false;
   const titleFont = document.getElementById('adv-title-font')?.value || 'Poppins';
   const titleSize = parseInt(document.getElementById('adv-title-size-slider')?.value, 10) || 22;
-  const titleCase = document.getElementById('adv-title-case')?.value || 'uppercase';
+  const titleCase = 'normal';
   const titleColor = document.getElementById('adv-title-color-text')?.value || '#FFFFFF';
   const titleStroke = document.getElementById('adv-title-stroke-text')?.value || '#000000';
-  const titleStrokeW = parseInt(document.getElementById('adv-title-stroke-slider')?.value, 10) || 2;
+  const titleStrokeW = 0;
   const titleWidthInt = parseInt(document.getElementById('adv-title-width-slider')?.value, 10) || 82;
   const titleWidthPct = titleWidthInt / 100.0;
 
   s.burn_in_title = titleEnabled;
+  sub.title_bold = titleBold;
+  sub.title_italic = titleItalic;
 
   if (clip) {
     clip.on_screen_text_enabled = titleEnabled;
     if (titleText.trim()) clip.on_screen_text = titleText.trim();
     clip.on_screen_text_font_family = titleFont;
     clip.on_screen_text_font_size = titleSize;
+    clip.on_screen_text_bold = titleBold;
+    clip.on_screen_text_italic = titleItalic;
     clip.on_screen_text_case = titleCase;
     clip.on_screen_text_color = titleColor;
     clip.on_screen_text_stroke_color = titleStroke;
@@ -10475,6 +10648,9 @@ function setupAdvancedSidebar() {
 
   const subFont = document.getElementById('adv-sub-font');
   if (subFont) subFont.addEventListener('change', applySubtitleCustomStyleLive);
+  ['adv-sub-bold', 'adv-sub-italic'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', applySubtitleCustomStyleLive);
+  });
 
   const subSizeSlider = document.getElementById('adv-sub-size-slider');
   const subSizeVal = document.getElementById('adv-sub-size-val');
@@ -10597,6 +10773,9 @@ function setupAdvancedSidebar() {
 
   const titleFont = document.getElementById('adv-title-font');
   if (titleFont) titleFont.addEventListener('change', applyOnscreenTextStyleLive);
+  ['adv-title-bold', 'adv-title-italic'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', applyOnscreenTextStyleLive);
+  });
 
   const titleSizeSlider = document.getElementById('adv-title-size-slider');
   const titleSizeVal = document.getElementById('adv-title-size-val');
@@ -12659,8 +12838,15 @@ async function handleGenerateAiClipsAction() {
   function updateLoadingProgress(pct, activeMilestone) {
     const bar = document.getElementById('loading-progress-bar');
     const label = document.getElementById('loading-progress-pct');
+    const track = bar?.parentElement;
+    const stageLabel = document.getElementById('loading-stage-label');
     if (bar) bar.style.width = `${pct}%`;
+    if (track) track.setAttribute('aria-valuenow', `${pct}`);
     if (label) label.textContent = `${pct}%`;
+    if (stageLabel) {
+      const stages = ['Preparing your video', 'Finding standout moments', 'Building your clips', 'Adding the finishing touches'];
+      stageLabel.textContent = stages[Math.max(0, Math.min(stages.length - 1, activeMilestone - 1))];
+    }
 
     [1, 2, 3, 4].forEach(n => {
       const node = document.getElementById(`milestone-step-${n}`);
@@ -12733,7 +12919,10 @@ async function handleGenerateAiClipsAction() {
       if (manualDrawer) manualDrawer.style.display = 'block';
       if (reason) log('warn', `Opening Manual AI Handoff fallback: ${reason}`);
       await generateManualHandoffPacket();
-      showToast('Clipxton AI is unavailable. Your Manual AI Handoff prompt is ready to copy.', 'warning');
+      const fallbackMessage = /ZDR violation/i.test(reason || '')
+        ? 'OpenRouter privacy guardrail blocks this free model. Review the key’s privacy settings or use Manual AI Handoff.'
+        : 'Clipxton AI is unavailable. Your Manual AI Handoff prompt is ready to copy.';
+      showToast(fallbackMessage, 'warning');
     };
 
     if (activeMode === 'manual_handoff') {
