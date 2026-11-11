@@ -482,13 +482,28 @@ test('11. AI Cloud Status - returns configured or unconfigured status based on O
   assert.strictEqual(resUnconfigured.data.enabled, false);
 
   // With OPENROUTER_API_KEY
-  env.OPENROUTER_API_KEY = 'sk-or-v1-test-key-1234567890';
-  const resConfigured = await callWorker(env, '/api/v1/ai/status', 'GET');
-  assert.strictEqual(resConfigured.status, 200);
-  assert.strictEqual(resConfigured.data.enabled, true);
-  assert.strictEqual(resConfigured.data.provider, 'openrouter');
-  assert.strictEqual(resConfigured.data.model, 'openrouter/free');
-  assert.deepStrictEqual(resConfigured.data.features_required, ['cloud_ai']);
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => {
+      if (url.includes('/api/v1/key')) {
+        return { ok: true, status: 200, json: async () => ({ data: { label: 'test' } }) };
+      }
+      if (url.includes('/api/v1/models')) {
+        return { ok: true, status: 200, json: async () => ({ data: [] }) };
+      }
+      return { ok: false, status: 404 };
+    };
+
+    env.OPENROUTER_API_KEY = 'sk-or-v1-test-key-1234567890';
+    const resConfigured = await callWorker(env, '/api/v1/ai/status', 'GET');
+    assert.strictEqual(resConfigured.status, 200);
+    assert.strictEqual(resConfigured.data.enabled, true);
+    assert.strictEqual(resConfigured.data.keyValid, true);
+    assert.strictEqual(resConfigured.data.provider, 'openrouter');
+    assert.strictEqual(resConfigured.data.model, 'openrouter/free');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('12. Cloud AI Clips Generation - validates entitlement, rate limit, normalizes clips, and logs usage in D1', async () => {

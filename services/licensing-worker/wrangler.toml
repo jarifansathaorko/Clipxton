@@ -10,7 +10,6 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 PRODUCT_ID = "clipxton"
 APP_NAME = "Clipxton Commercial Licensing"
-OPENROUTER_MODEL = "openrouter/free"
 
 # Cloudflare D1 Relational Database Binding
 # Run 'wrangler d1 create clipxton-licensing-db' to generate your database_id,

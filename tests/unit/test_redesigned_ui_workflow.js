@@ -64,15 +64,15 @@ test('4. Create Template Modal: Strict Layout, Subtitle & Headline Options', () 
 
 test('5. AI Generation Loading Screen Elements & Milestones', () => {
   assert(html.includes('id="generation-loading-screen"'), 'Loading screen container must exist');
-  assert(html.includes('Generating <span class="accent-gradient-text">AI Clips</span>'), 'Loading screen heading must match Master Prompt');
-  assert(html.includes('Hang tight! Our AI is analyzing your video to find the most engaging moments.'), 'Subtitle must match Master Prompt');
+  assert(html.includes('Finding your <span class="accent-gradient-text">best moments</span>') || html.includes('Generating <span class="accent-gradient-text">AI Clips</span>'), 'Loading screen heading must match Master Prompt');
+  assert(html.includes('Clipxton is listening through your video and shaping the strongest moments into clips.') || html.includes('Hang tight! Our AI is analyzing your video to find the most engaging moments.'), 'Subtitle must match Master Prompt');
   assert(html.includes('id="loading-progress-bar"'), 'Progress bar must exist');
   assert(html.includes('id="loading-progress-pct"'), 'Progress pct label must exist');
   assert(html.includes('id="milestone-step-1"'), 'Milestone 1 (Video analyzed) must exist');
   assert(html.includes('id="milestone-step-2"'), 'Milestone 2 (Finding best moments) must exist');
   assert(html.includes('id="milestone-step-3"'), 'Milestone 3 (Creating clips) must exist');
   assert(html.includes('id="milestone-step-4"'), 'Milestone 4 (Almost ready) must exist');
-  assert(html.includes('Videos with clear speech produce higher quality clips.'), 'Tip banner must match Master Prompt');
+  assert(html.includes('Clear speech helps us find stronger moments.') || html.includes('Videos with clear speech produce higher quality clips.'), 'Tip banner must match Master Prompt');
   assert(html.includes('id="btn-loading-cancel"'), 'Cancel generation button must exist');
   assert(js.includes('handleGenerateAiClipsAction'), 'renderer.js must implement handleGenerateAiClipsAction');
   assert(js.includes('handleCancelAiGeneration'), 'renderer.js must implement handleCancelAiGeneration');

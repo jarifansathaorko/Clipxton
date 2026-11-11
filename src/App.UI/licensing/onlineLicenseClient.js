@@ -123,7 +123,8 @@ class OnlineLicenseClient {
       min_duration_sec: payload.min_duration_sec || 15,
       max_duration_sec: payload.max_duration_sec || 60,
       content_type: payload.content_type || 'podcast',
-      custom_style: payload.custom_style || payload.find_moment || ''
+      custom_style: payload.custom_style || payload.find_moment || '',
+      model: payload.model || 'openrouter/free'
     }, 65000); // 65-second timeout for LLM generation
   }
 }

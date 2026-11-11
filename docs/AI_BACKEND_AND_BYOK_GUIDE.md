@@ -22,11 +22,6 @@ Set the secret:
     cd services/licensing-worker
     npx wrangler secret put OPENROUTER_API_KEY
 
-Optional model selection in wrangler.toml:
-
-    [vars]
-    OPENROUTER_MODEL = "openrouter/free"
-
 Then deploy:
 
     npx wrangler deploy
@@ -35,10 +30,10 @@ The managed worker uses OPENROUTER_API_KEY only. It does not fall back to a Gemi
 
 Managed endpoints:
 
-- GET /api/v1/ai/status — reports whether the managed gateway is configured, the selected provider, and model.
-- POST /api/v1/ai/clips — validates license and device activation, applies per-license quotas, routes the request, validates/normalizes the response, and records usage in D1.
+- GET /api/v1/ai/status — reports whether the managed gateway is configured and returns the current zero-priced `:free` model list plus `openrouter/free`.
+- POST /api/v1/ai/clips — validates license and device activation, applies per-license quotas, accepts only OpenRouter free routes, validates/normalizes the response, and records usage in D1.
 
-The current license quotas are still enforced by the Cloudflare Worker (Studio: 60 successful requests per 24 hours; other eligible plans: 25). OpenRouter free models have separate upstream limits. A free model is not a sustainable promise of unlimited shared service: monitor usage and configure a paid model or paid OpenRouter credits when needed. When managed AI cannot complete a request, Clipxton switches to Manual AI Handoff rather than silently substituting another hosted model.
+Managed AI is available to every activated, valid license regardless of plan. The Cloudflare Worker enforces per-license quotas (Studio: 60 successful requests per 24 hours; other plans: 25). In Settings -> AI Providers -> Clipxton AI, users can select from the current free model list or use `openrouter/free` for automatic free-model routing. The worker independently rejects model IDs that are not free routes. OpenRouter free models have separate upstream limits; when managed AI cannot complete a request, Clipxton switches to Manual AI Handoff rather than silently using a paid model.
 
 ## 3. User BYOK setup
 
@@ -59,7 +54,7 @@ OpenRouter uses the OpenAI-compatible Chat Completions endpoint:
 - POST https://openrouter.ai/api/v1/chat/completions
 - GET https://openrouter.ai/api/v1/models
 
-Clipxton sends the selected model ID and a JSON-only highlight prompt. Model discovery is dynamic and currently filters to zero-priced / :free models for the BYOK free-model list. openrouter/free is included as the automatic free-model router.
+Clipxton sends the selected model ID and a JSON-only highlight prompt. Model discovery for both managed AI and BYOK filters to zero-priced `:free` models. `openrouter/free` is included as the automatic free-model router.
 
 For future tasks, keep the application-facing interface task-oriented (for example, analyze_transcript, analyze_video_frames, generate_titles, rewrite_caption). Resolve each task to a model in one central router instead of adding provider-specific logic to every feature. Add capability requirements (text, image, video, structured JSON) to the task definition before dispatching. Video understanding should only be enabled for models and request payloads that actually support the relevant media input.
 
