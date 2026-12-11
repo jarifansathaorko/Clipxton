@@ -389,8 +389,8 @@ function setupApplicationMenu() {
             dialog.showMessageBox(mainWindow, {
               type: 'info',
               title: 'About Clipxton',
-              message: 'Clipxton — AI Video Clipper & Subtitler',
-              detail: `Version: ${app.getVersion()}\nArchitecture: Windows x64\nUpdate Channel: GitHub Releases (NSIS & Portable)\nDistribution: Commercial Edition\n\nDeveloped & Published by Hexton Systems\nSoftware solutions for businesses.\n\n© 2026 Hexton Systems. All rights reserved.`,
+              message: 'Clipxton — Video Clipper, Reframer & Subtitler',
+              detail: `Version: ${app.getVersion()}\nArchitecture: Windows x64\nUpdate Channel: GitHub Releases (Portable & OTA)\nDistribution: Open Source Edition (GPL-3.0)\n\nFree & Open Source Software — All Features Unlocked\nhttps://github.com/jarifansathaorko/Clipxton`,
               buttons: ['OK']
             });
           }
@@ -839,57 +839,63 @@ ipcMain.handle('ai:generate', async (_, opts) => {
 
   const customStyle = opts.custom_style || opts.find_moment || '';
 
-  // 2. Clipxton AI Managed Mode
+  // 2. Clipxton AI Managed Mode (Optional self-hosted server; seamlessly uses BYOK or Manual Handoff in Open Source Edition)
   if (activeMode === 'clipxton_ai') {
     const serverUrl = licensingService.getServerUrl();
     const licenseKey = licensingService.getLicenseKey();
     const deviceId = licensingService.getDeviceId();
 
     if (!licenseKey || !deviceId) {
-      return {
-        success: false,
-        error: 'Open Source Edition: Managed Clipxton AI requires an optional self-hosted server key. Use "Bring Your Own Key" (BYOK) in Settings -> AI Providers or Manual AI Handoff.',
-        canFallbackToManual: true
-      };
-    }
+      const configuredProvider = aiKeyStore.getActiveProvider();
+      const savedByokKey = aiKeyStore.getKey(configuredProvider);
+      if (!savedByokKey) {
+        return {
+          success: true,
+          mode: 'manual_handoff',
+          openDrawer: true,
+          message: 'Opened Manual AI Handoff — paste the prompt into ChatGPT, Claude, or Gemini for free, or add a free OpenRouter / BYOK key in Settings.'
+        };
+      }
+      // Fall through cleanly to BYOK mode below when user has configured their own API key
+    } else {
+      try {
+        const res = await onlineLicenseClient.generateAiClips(serverUrl, licenseKey, deviceId, {
+          prompt_text: promptText,
+          transcript_text: promptText,
+          media_duration_ms: mediaDurationMs,
+          clip_count: clipCount,
+          min_duration_sec: opts.min_duration_sec || 15,
+          max_duration_sec: opts.max_duration_sec || 60,
+          content_type: opts.content_type || 'podcast',
+          genre: opts.genre || 'general',
+          custom_style: customStyle,
+          model: aiKeyStore.getSelectedModel('openrouter') || 'openrouter/free'
+        });
 
-    try {
-      const res = await onlineLicenseClient.generateAiClips(serverUrl, licenseKey, deviceId, {
-        prompt_text: promptText,
-        transcript_text: promptText,
-        media_duration_ms: mediaDurationMs,
-        clip_count: clipCount,
-        min_duration_sec: opts.min_duration_sec || 15,
-        max_duration_sec: opts.max_duration_sec || 60,
-        content_type: opts.content_type || 'podcast',
-        genre: opts.genre || 'general',
-        custom_style: customStyle,
-        model: aiKeyStore.getSelectedModel('openrouter') || 'openrouter/free'
-      });
+        if (!res.ok || !res.data || !res.data.success) {
+          const errorMsg = res.data?.error || res.error || 'Failed to generate clips via Clipxton AI.';
+          return {
+            success: false,
+            error: errorMsg,
+            canFallbackToManual: true
+          };
+        }
 
-      if (!res.ok || !res.data || !res.data.success) {
-        const errorMsg = res.data?.error || res.error || 'Failed to generate clips via Clipxton AI.';
+        return {
+          success: true,
+          mode: 'clipxton_ai',
+          provider: res.data.provider || 'openrouter',
+          model: res.data.model || 'openrouter/free',
+          clips: res.data.clips || [],
+          usage: res.data.usage
+        };
+      } catch (err) {
         return {
           success: false,
-          error: errorMsg,
+          error: `Clipxton AI connection failed: ${err.message}`,
           canFallbackToManual: true
         };
       }
-
-      return {
-        success: true,
-        mode: 'clipxton_ai',
-        provider: res.data.provider || 'openrouter',
-        model: res.data.model || 'openrouter/free',
-        clips: res.data.clips || [],
-        usage: res.data.usage
-      };
-    } catch (err) {
-      return {
-        success: false,
-        error: `Clipxton AI connection failed: ${err.message}`,
-        canFallbackToManual: true
-      };
     }
   }
 
@@ -1088,6 +1094,10 @@ app.whenReady().then(async () => {
   });
 
   licensingService.init();
+  if (process.env.CLIPXTON_ENFORCE_COMMERCIAL_LICENSE !== '1' && !licensingService.getStatus()?.isValid) {
+    // Open Source Edition: automatically clear stale expired/revoked commercial keys from prior installs
+    licensingService.deactivateLicense();
+  }
 
   licensingService.onRevoked((data) => {
     console.warn('[Main] License revocation/regeneration callback triggered:', data);

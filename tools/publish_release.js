@@ -252,14 +252,18 @@ async function main() {
     console.log(`GitHub token verified.`);
 
     const notesFile = path.join(DIST_DIR, 'release-notes.txt');
-    let releaseName = `Clipxton v${version} — OpenRouter AI Gateway, Free Models Catalog & Typography Styling`;
+    let releaseName = `Clipxton v${version} — Free & Open Source Edition (GPL-3.0)`;
     let releaseBody = '';
 
     if (fs.existsSync(notesFile)) {
-        const notesContent = fs.readFileSync(notesFile, 'utf8').trim();
-        releaseBody = `## ${releaseName}\n\n${notesContent}\n\n### Release Artifacts & Checksums\nRefer to \`SHA256SUMS.txt\` for cryptographic SHA-256 verification hashes of all released binaries.\n\n### Usage Instructions\n- Existing users: The app will automatically detect and apply the lightweight OTA update.\n- New users: Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation required.`;
+        const notesLines = fs.readFileSync(notesFile, 'utf8').trim().split(/\r?\n/);
+        if (notesLines[0] && notesLines[0].trim().startsWith(`Clipxton v${version}`)) {
+            releaseName = notesLines[0].trim();
+        }
+        const notesContent = notesLines.join('\n');
+        releaseBody = `## ${releaseName}\n\n${notesContent}\n\n### Release Artifacts & Checksums\nRefer to \`SHA256SUMS.txt\` for cryptographic SHA-256 verification hashes of all released binaries.\n\n### Usage Instructions\n- Existing users: The app will automatically detect and apply the lightweight OTA update.\n- New users: Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation or license key required.`;
     } else {
-        releaseBody = `## Clipxton v${version}\n\nSee release notes for details.`;
+        releaseBody = `## ${releaseName}\n\nAll local features, hardware 4K rendering, subtitle presets, and BYOK / Manual AI workflows are 100% free and unlocked under GPL-3.0.\n\n### Usage Instructions\n- Download and launch \`Clipxton-${version}-Portable.exe\` directly. No installation or license key required.`;
     }
 
     // 1. Publish to the public open-source Clipxton repository

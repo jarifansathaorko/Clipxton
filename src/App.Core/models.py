@@ -254,7 +254,7 @@ class ProjectSettings(BaseModel):
         return _validate_canvas_color(value)
 
 class ProjectManifest(BaseModel):
-    version: str = "2.3.0"
+    version: str = "2.4.0"
     project_id: str
     name: str
     created_at: str = Field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))

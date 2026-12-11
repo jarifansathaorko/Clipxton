@@ -1,7 +1,7 @@
 {
   "name": "clipxton",
   "productName": "Clipxton",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Desktop Video Clipper, Reframer & Subtitler for Windows",
   "main": "main.js",
   "scripts": {

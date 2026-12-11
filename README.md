@@ -1,6 +1,6 @@
 # Clipxton
 
-[![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](https://github.com/jarifansathaorko/Clipxton/releases)
+[![Version](https://img.shields.io/badge/version-2.4.0-blue.svg)](https://github.com/jarifansathaorko/Clipxton/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078d7.svg)](https://github.com/jarifansathaorko/Clipxton)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Electron](https://img.shields.io/badge/electron-45.0-47848F.svg)](https://www.electronjs.org/)

@@ -108,6 +108,14 @@ jobs:
           Write-Host "Generated SHA256 checksums:"
           Get-Content $checksumFile
 
+      - name: Create UI-Only Patch Zip
+        run: |
+          node tools/create_ui_patch.js
+
+      - name: Generate Portable Updater Metadata (latest.yml)
+        run: |
+          node tools/generate_latest_yml.js
+
       - name: Generate OTA Update Manifest
         env:
           TAG_NAME: ${{ github.ref_name }}
@@ -122,10 +130,6 @@ jobs:
             Write-Host "No previous tag found; generating manifest without --from-version"
             node tools/generate_ota_manifest.js
           }
-
-      - name: Create UI-Only Patch Zip
-        run: |
-          node tools/create_ui_patch.js
 
       - name: Pre-publish Asset Validation
         shell: node {0}
