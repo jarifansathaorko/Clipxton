@@ -3,7 +3,7 @@
  * 
  * Features:
  * - Seamless Over-The-Air (OTA) in-app update experience for Portable and Installed builds
- * - Anonymous, zero-token public release checks against public releases repo (clipxton-releases)
+ * - Anonymous, zero-token public release checks against the open-source repository (jarifansathaorko/Clipxton)
  * - Cryptographic SHA-512 checksum integrity verification before installation
  * - In-app download streaming with real-time percentage progress
  * - External updater helper with PID wait, automatic backup, swap, and rollback resilience
@@ -199,7 +199,7 @@ class UpdateManager {
           this.state.artifactFilename = path.basename(info.files[0].url || info.path || '');
           this.state.artifactSha512 = info.files[0].sha512 || info.sha512 || null;
           this.state.artifactSize = info.files[0].size || 0;
-          this.state.artifactUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${info.version}/${this.state.artifactFilename}`;
+          this.state.artifactUrl = `https://github.com/jarifansathaorko/Clipxton/releases/download/v${info.version}/${this.state.artifactFilename}`;
         }
         this.log('info', `autoUpdater emitted update-available: v${info.version}`);
         this._notifyRenderer();
@@ -387,7 +387,7 @@ class UpdateManager {
           reject(new Error('Connection timed out while checking update server.'));
         });
       };
-      getWithRedirect(`https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/latest.yml?_cb=${Date.now()}`);
+      getWithRedirect(`https://github.com/jarifansathaorko/Clipxton/releases/latest/download/latest.yml?_cb=${Date.now()}`);
     });
   }
 
@@ -398,7 +398,7 @@ class UpdateManager {
    */
   async _checkOtaManifest() {
     return new Promise((resolve) => {
-      const OTA_MANIFEST_URL = `https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/ota-manifest.json?_cb=${Date.now()}`;
+      const OTA_MANIFEST_URL = `https://github.com/jarifansathaorko/Clipxton/releases/latest/download/ota-manifest.json?_cb=${Date.now()}`;
 
       const getWithRedirect = (url, redirectCount = 0) => {
         if (redirectCount > 6) {
@@ -486,7 +486,7 @@ class UpdateManager {
     }
     const cleanVer = (version || this.state.availableVersion || 'latest').replace(/^v/, '');
     const filename = rawUrl ? path.basename(rawUrl) : (fallbackFilename || `Clipxton-${cleanVer}-Portable.exe`);
-    return `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${cleanVer}/${filename}`;
+    return `https://github.com/jarifansathaorko/Clipxton/releases/download/v${cleanVer}/${filename}`;
   }
 
   /**
@@ -779,7 +779,7 @@ class UpdateManager {
       this.state.artifactSha512 = artifactSha512;
       this.state.artifactSize = artifactSize;
       this.state.releaseDate = releaseDate;
-      this.state.artifactUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${remoteVersion}/${artifactFilename}`;
+      this.state.artifactUrl = `https://github.com/jarifansathaorko/Clipxton/releases/download/v${remoteVersion}/${artifactFilename}`;
 
       const isAvailable = this._isNewerVersion(remoteVersion, this.state.currentVersion);
 
@@ -911,7 +911,7 @@ class UpdateManager {
             this.state.artifactFilename = path.basename(updateInfo.files[0].url || updateInfo.path || '');
             this.state.artifactSha512 = updateInfo.files[0].sha512 || updateInfo.sha512 || null;
             this.state.artifactSize = updateInfo.files[0].size || 0;
-            this.state.artifactUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${updateInfo.version}/${this.state.artifactFilename}`;
+            this.state.artifactUrl = `https://github.com/jarifansathaorko/Clipxton/releases/download/v${updateInfo.version}/${this.state.artifactFilename}`;
           }
           this.log('info', `Update available: v${updateInfo.version}`);
           this._notifyRenderer();

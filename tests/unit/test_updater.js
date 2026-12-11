@@ -283,8 +283,8 @@ releaseDate: '2026-10-28T12:00:00.000Z'
   assert.strictEqual(parseInt(sizeMatch[1].trim(), 10), 250000000);
 
   // Construct authenticated zero-token download URL
-  const expectedUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v1.4.0/Clipxton-1.4.0-Portable.exe`;
-  const constructedUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v1.4.0/${pathMatch[1].trim()}`;
+  const expectedUrl = `https://github.com/jarifansathaorko/Clipxton/releases/download/v1.4.0/Clipxton-1.4.0-Portable.exe`;
+  const constructedUrl = `https://github.com/jarifansathaorko/Clipxton/releases/download/v1.4.0/${pathMatch[1].trim()}`;
   assert.strictEqual(constructedUrl, expectedUrl);
 });
 
@@ -665,7 +665,7 @@ test('19. URL Resolution & Online Auto-Popup Contracts - prevents Invalid URL an
 
   // 1. Resolve relative filename to full GitHub releases URL
   const resolved = updateManager._resolveDownloadUrl('Clipxton-2.0.0-Portable.exe', '2.0.0');
-  assert.strictEqual(resolved, 'https://github.com/jarifansathaorko/clipxton-releases/releases/download/v2.0.0/Clipxton-2.0.0-Portable.exe');
+  assert.strictEqual(resolved, 'https://github.com/jarifansathaorko/Clipxton/releases/download/v2.0.0/Clipxton-2.0.0-Portable.exe');
   assert.doesNotThrow(() => new URL(resolved));
 
   // 2. Preserve already-qualified HTTPS URLs
@@ -674,7 +674,7 @@ test('19. URL Resolution & Online Auto-Popup Contracts - prevents Invalid URL an
 
   // 3. Fallback resolution when rawUrl is null
   const fallbackResolved = updateManager._resolveDownloadUrl(null, '2.0.0', 'Clipxton-2.0.0-Portable.exe');
-  assert.strictEqual(fallbackResolved, 'https://github.com/jarifansathaorko/clipxton-releases/releases/download/v2.0.0/Clipxton-2.0.0-Portable.exe');
+  assert.strictEqual(fallbackResolved, 'https://github.com/jarifansathaorko/Clipxton/releases/download/v2.0.0/Clipxton-2.0.0-Portable.exe');
 
   // 4. Verify UI HTML contracts for Update Available Modal Popup
   const htmlPath = path.join(__dirname, '../../src/App.UI/index.html');

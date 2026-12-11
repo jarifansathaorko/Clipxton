@@ -93,7 +93,7 @@ When checking for updates:
 [1. Background Check]
     │
     ├── 4s after application launch & every 4 hours
-    └── Query https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/ota-manifest.json
+    └── Query https://github.com/jarifansathaorko/Clipxton/releases/latest/download/ota-manifest.json
          │
          ▼
 [2. Update Available]
@@ -210,7 +210,7 @@ To release a new version of Clipxton:
    git push origin master
    git push origin v2.0.0
    ```
-4. GitHub Actions will execute the release workflow, publish to the private repository, and replicate to the public `clipxton-releases` repository.
+4. GitHub Actions will execute the release workflow and publish directly to the public `jarifansathaorko/Clipxton` repository.
 
 ### Manual Release Publishing Utility
 If GitHub Actions is not used, releases can be published directly from the build machine using:

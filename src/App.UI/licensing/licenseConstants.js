@@ -28,6 +28,7 @@ const LICENSE_STATUS = Object.freeze({
 });
 
 const LICENSE_PLANS = Object.freeze({
+  OPEN_SOURCE: 'open_source',
   FREE: 'free',
   TRIAL: 'trial',
   CREATOR: 'creator',
@@ -50,6 +51,18 @@ const DEFAULT_FREE_FEATURES = Object.freeze([
   'manual_handoff'
 ]);
 
+const OPEN_SOURCE_FEATURES = Object.freeze([
+  'single_export',
+  'standard_subtitles',
+  'manual_handoff',
+  FEATURES.CLOUD_AI,
+  FEATURES.BATCH_EXPORT,
+  FEATURES.EXPORT_4K,
+  FEATURES.ALL_SUBTITLES,
+  FEATURES.PRO_AUDIO,
+  FEATURES.UNLIMITED_PROJECTS
+]);
+
 // Maximum permitted clock skew for issue date (24 hours in milliseconds)
 const CLOCK_SKEW_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 
@@ -65,6 +78,7 @@ module.exports = {
   LICENSE_PLANS,
   FEATURES,
   DEFAULT_FREE_FEATURES,
+  OPEN_SOURCE_FEATURES,
   CLOCK_SKEW_TOLERANCE_MS,
   PERIODIC_VALIDATION_INTERVAL_MS,
   DEFAULT_LICENSING_SERVER_URL

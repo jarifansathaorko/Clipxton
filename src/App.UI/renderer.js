@@ -189,6 +189,7 @@ let state = {
   projectsList: [],
   currentSegmentIndex: 0,
   pendingSegmentSeek: false,
+  pendingVideoSeekSec: null,
   preferredWhisperModel: '',
   applyToAllClips: false,
   exportSrt: true,
@@ -1327,11 +1328,11 @@ async function initAiProvidersUi() {
     const isEntitled = cachedAiConfig.isLicensed;
     const isOnline = cachedAiConfig.cloudAiStatus?.enabled;
     if (isOnline) {
-      cloudAiBadge.textContent = isEntitled ? 'Active' : 'License Required';
+      cloudAiBadge.textContent = isEntitled ? 'Active' : 'Optional Server Key';
       cloudAiBadge.className = isEntitled ? 'storage-status-tag ready' : 'storage-status-tag';
       cloudAiEntitlement.textContent = isEntitled
         ? `Cloud AI Service Ready (${cachedAiConfig.cloudAiStatus?.provider || 'openrouter'})`
-        : 'Activate a valid Clipxton license to use managed AI.';
+        : 'Optional self-hosted server key required for managed AI. Use BYOK or Manual AI Handoff for free.';
     } else {
       cloudAiBadge.textContent = 'Unconfigured';
       cloudAiBadge.className = 'storage-status-tag';
@@ -1916,6 +1917,7 @@ async function init() {
     applySubtitlePresetStyle();
 
     refreshToolsStatus().catch(() => {});
+    checkAndPromptEngineSetup().catch(() => {});
     loadRecentProjectsList();
   } catch (err) {
     log('error', `Failed to connect to background worker: ${err.message}`);
@@ -2379,6 +2381,16 @@ function setupEventListeners() {
   });
 
   // Video Time Update, Native Seek Sync & Play State
+  videoPlayer.addEventListener('loadedmetadata', () => {
+    flushQueuedPreviewSeek();
+    handleVideoTimeUpdate();
+  });
+  videoPlayer.addEventListener('canplay', flushQueuedPreviewSeek);
+  videoPlayer.addEventListener('loadeddata', () => {
+    handleVideoTimeUpdate();
+    updateOnscreenTextForActiveClip();
+    syncCanvasPreviewBackground();
+  });
   videoPlayer.addEventListener('timeupdate', handleVideoTimeUpdate);
   videoPlayer.addEventListener('seeked', handleVideoTimeUpdate);
   videoPlayer.addEventListener('seeking', () => {
@@ -4756,7 +4768,7 @@ function selectClip(clipId) {
         videoPlayer.load();
       }
       state.clipPlaybackPhase = 'proxy';
-      videoPlayer.currentTime = 0;
+      queuePreviewSeek(0);
     } else if (state.currentProject && state.currentProject.source_media) {
       const srcUrl = toLocalVideoUrl(state.currentProject.source_media.file_path);
       if (videoPlayer.src !== srcUrl) {
@@ -4764,7 +4776,7 @@ function selectClip(clipId) {
         videoPlayer.load();
       }
       state.pendingSegmentSeek = clipSegments.length > 1;
-      videoPlayer.currentTime = playheadSec;
+      queuePreviewSeek(playheadSec);
     }
   } catch (err) {
     console.warn('Could not set videoPlayer.currentTime:', err);
@@ -4811,6 +4823,27 @@ function selectClip(clipId) {
 function getActiveClip() {
   if (!state.currentProject || !state.currentProject.clips) return null;
   return state.currentProject.clips.find(c => c.id === state.activeClipId);
+}
+
+function queuePreviewSeek(seconds) {
+  const target = Number(seconds);
+  if (!videoPlayer || !Number.isFinite(target) || target < 0) return false;
+  state.pendingVideoSeekSec = target;
+  return flushQueuedPreviewSeek();
+}
+
+function flushQueuedPreviewSeek() {
+  if (!videoPlayer || state.pendingVideoSeekSec === null || videoPlayer.readyState < 1) return false;
+  const duration = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : null;
+  const target = duration === null ? state.pendingVideoSeekSec : Math.min(state.pendingVideoSeekSec, duration);
+  try {
+    videoPlayer.currentTime = target;
+    state.pendingVideoSeekSec = null;
+    return true;
+  } catch (err) {
+    // Metadata can be reported before the media element is seekable; retry on canplay.
+    return false;
+  }
 }
 
 function getClipSourceSegments(clip) {
@@ -8101,7 +8134,10 @@ async function loadAndRenderLicense() {
     const btnDeactivateDevice = document.getElementById('btn-deactivate-device');
     
     if (badge) {
-      if (license.mode === 'online_key') {
+      if (license.mode === 'open_source') {
+        badge.textContent = 'OPEN SOURCE (GPL-3.0)';
+        badge.className = 'score-badge status-badge active';
+      } else if (license.mode === 'online_key') {
         if (license.status === 'active' && license.isValid) {
           badge.textContent = 'ACTIVE (ONLINE)';
           badge.className = 'score-badge status-badge active';
@@ -8122,9 +8158,11 @@ async function loadAndRenderLicense() {
       }
     }
 
-    if (displayPlan) displayPlan.textContent = license.planDisplayName || 'Clipxton Free Community';
+    if (displayPlan) displayPlan.textContent = license.planDisplayName || 'Clipxton Open Source (GPL-3.0)';
     if (displayType) {
-      if (license.mode === 'online_key') {
+      if (license.mode === 'open_source') {
+        displayType.textContent = 'Free & Open Source (GPL-3.0)';
+      } else if (license.mode === 'online_key') {
         displayType.textContent = 'Online Key (' + (license.isPerpetual ? 'Perpetual' : 'Subscription') + ')';
 
       } else {
@@ -8132,7 +8170,7 @@ async function loadAndRenderLicense() {
       }
     }
 
-    if (displayLicensee) displayLicensee.textContent = license.licenseeName || 'Unregistered User';
+    if (displayLicensee) displayLicensee.textContent = license.licenseeName || 'Open Source Community';
     if (displayId) displayId.textContent = license.licenseKey || license.licenseId || '—';
     if (displayIssued) displayIssued.textContent = license.issuedAt ? new Date(license.issuedAt).toLocaleDateString() : '—';
     if (displayExpires) displayExpires.textContent = license.expiresAt ? new Date(license.expiresAt).toLocaleDateString() : (license.isValid ? 'Never (Perpetual)' : '—');
@@ -8141,6 +8179,8 @@ async function loadAndRenderLicense() {
     if (displayLastCheckin) {
       if (license.lastValidatedAt) {
         displayLastCheckin.textContent = new Date(license.lastValidatedAt).toLocaleString();
+      } else if (license.mode === 'open_source') {
+        displayLastCheckin.textContent = 'Not Required (Open Source)';
       } else if (license.mode === 'offline_file') {
         displayLastCheckin.textContent = 'Offline File (No check-in needed)';
       } else {
@@ -8158,7 +8198,9 @@ async function loadAndRenderLicense() {
 
     // Banner message
     if (bannerText) {
-      if (license.status === 'revoked') {
+      if (license.mode === 'open_source') {
+        bannerText.innerHTML = '<strong>Open Source Edition (GPL-3.0):</strong> All local video clipping, 4K hardware rendering, subtitles, and BYOK / Manual AI features are unlocked out of the box with no license key required.';
+      } else if (license.status === 'revoked') {
         bannerText.innerHTML = '<strong>License Revoked:</strong> This license key was revoked by the software administrator.';
       } else if (license.status === 'expired') {
         bannerText.innerHTML = '<strong>License Expired:</strong> Your commercial license has expired. Please enter a renewed key to continue.';
@@ -8269,9 +8311,8 @@ async function handleDeactivateDevice() {
   try {
     const res = await window.api.deactivateDevice();
     if (res && res.success) {
-      showToast('Device deactivated successfully.', 'info', 5000);
+      showToast('Device key removed. Reverted to Clipxton Open Source Edition.', 'info', 5000);
       await loadAndRenderLicense();
-      showStartupLicenseScreen('Device deactivated. Please enter a license key to unlock the application.', 'info');
     } else {
       showToast('Deactivation failed: ' + (res ? res.error : 'Server error'), 'error');
     }

@@ -169,7 +169,7 @@ const uiComponent = {
 };
 
 if (uiPatchInfo) {
-  uiComponent.patchUrl         = `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${version}/${uiPatchFilename}`;
+  uiComponent.patchUrl         = `https://github.com/jarifansathaorko/Clipxton/releases/download/v${version}/${uiPatchFilename}`;
   uiComponent.patchSha256      = uiPatchInfo.patchSha256;
   uiComponent.patchSize        = uiPatchInfo.patchSize;
   if (uiPatchInfo.patchFromVersion) {
@@ -262,7 +262,7 @@ const manifest = {
     },
   },
   fullExe       : {
-    url    : `https://github.com/jarifansathaorko/clipxton-releases/releases/download/v${version}/${exeFilename}`,
+    url    : `https://github.com/jarifansathaorko/Clipxton/releases/download/v${version}/${exeFilename}`,
     sha512 : exeSha512,
     sha256 : exeSha256,
     size   : exeSize,

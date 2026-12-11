@@ -701,6 +701,9 @@ test('17. Video Protocol Streaming, RFC 7233 Range Contracts & Playback Recovery
     assert(js.includes('NotAllowedError'), 'togglePlayPause must handle NotAllowedError from playback restrictions');
     assert(js.includes("videoPlayer.addEventListener('playing',"), 'renderer.js must listen to playing event');
     assert(js.includes("videoPlayer.addEventListener('ended',"), 'renderer.js must listen to ended event');
+    assert(js.includes('function queuePreviewSeek(seconds)'), 'Clip changes must queue seeks while preview metadata is loading');
+    assert(js.includes("videoPlayer.addEventListener('loadedmetadata', () => {"), 'Preview must apply queued seeks when metadata becomes available');
+    assert(js.includes("videoPlayer.addEventListener('canplay', flushQueuedPreviewSeek)"), 'Preview must retry queued seeks once the media becomes seekable');
 });
 
 test('18. Select All Clips Checkbox Default State & Dynamic Synchronization Contracts', () => {

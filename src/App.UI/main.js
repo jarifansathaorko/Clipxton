@@ -373,7 +373,7 @@ function setupApplicationMenu() {
         {
           label: 'Release Notes & Changelog',
           click: () => {
-            shell.openExternal('https://github.com/jarifansathaorko/clipxton-releases/releases');
+            shell.openExternal('https://github.com/jarifansathaorko/Clipxton/releases');
           }
         },
         {
@@ -763,7 +763,8 @@ ipcMain.handle('license:deactivateDevice', () => {
 
 ipcMain.handle('ai:getConfig', async () => {
   const publicConfig = aiKeyStore.getPublicConfig();
-  const isLicensed = Boolean(licensingService.getStatus()?.isValid);
+  const licenseStatus = licensingService.getStatus();
+  const isLicensed = Boolean(licenseStatus?.mode === 'online_key' && licenseStatus?.isValid);
   const serverUrl = licensingService.getServerUrl();
   let cloudAiStatus = { enabled: false };
   try {
@@ -777,7 +778,7 @@ ipcMain.handle('ai:getConfig', async () => {
     ...publicConfig,
     isLicensed,
     cloudAiStatus,
-    licenseStatus: licensingService.getStatus()
+    licenseStatus
   };
 });
 
@@ -847,7 +848,7 @@ ipcMain.handle('ai:generate', async (_, opts) => {
     if (!licenseKey || !deviceId) {
       return {
         success: false,
-        error: 'No active device license registration found. Please activate your license or use "Bring Your Own Key".',
+        error: 'Open Source Edition: Managed Clipxton AI requires an optional self-hosted server key. Use "Bring Your Own Key" (BYOK) in Settings -> AI Providers or Manual AI Handoff.',
         canFallbackToManual: true
       };
     }

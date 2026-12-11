@@ -1,250 +1,275 @@
-# Clipxton — AI-Powered Video Clipper & Subtitler
+# Clipxton
 
-[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/jarifansathaorko/Clipxton)
+[![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](https://github.com/jarifansathaorko/Clipxton/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078d7.svg)](https://github.com/jarifansathaorko/Clipxton)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Electron](https://img.shields.io/badge/electron-45.0.0-47848F.svg)](https://www.electronjs.org/)
+[![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Electron](https://img.shields.io/badge/electron-45.0-47848F.svg)](https://www.electronjs.org/)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB.svg)](https://www.python.org/)
 
-**Clipxton** is a native Windows desktop application that converts long-form videos (talk shows, podcasts, gameplay, interviews, lectures) into viral, high-retention short clips (YouTube Shorts, TikTok, Instagram Reels) with animated word-timed subtitles, on-screen hook titles, and dynamic 9:16 portrait reframing.
+**Clipxton** is a free, open-source Windows desktop application for turning long-form videos (podcasts, interviews, lectures, streams) into vertical and square short-form clips with word-timed subtitles, multi-segment timeline editing, and hardware-accelerated FFmpeg rendering.
+
+Pre-built Windows x64 portable binaries and the full release history (`v1.0.0` through the latest release) are available in [GitHub Releases](https://github.com/jarifansathaorko/Clipxton/releases). All local editing, 4K hardware rendering, subtitle presets, and BYOK / manual workflows are unlocked out of the box with no account or license key required.
 
 ---
 
-## 🌟 Key Features & Capabilities
+## Core Capabilities
 
-### 1. Zero-Extra-Cost Manual Account Handoff ($0 Budget Mode)
-- **Use Your Existing Subscription:** Tap into your personal ChatGPT Plus, Claude Pro, or Gemini Advanced subscription without paying per-token cloud API bills.
-- **Deterministic Prompt Packets:** Generates copy-paste ready packets with full word-timed transcripts, viral hook criteria, and formatting rules.
-- **Resilient JSON Response Validator:** Cleans code fences, repairs timestamp offsets, enforces duration limits, and deduplicates overlapping clips.
-- **Direct Cloud API Mode:** Optional automated API execution for OpenAI (`gpt-4o`), Google Gemini (`gemini-1.5-flash`), and Anthropic Claude (`claude-3-5-sonnet`).
-
-### 2. Dual-Engine Speech-to-Text Transcription (100% Local)
-- **Faster-Whisper (CTranslate2):** GPU (CUDA) and multi-threaded CPU decoding with word-level millisecond timestamps and acoustic speaker turnover heuristics (`speaker_0`, `speaker_1`).
-- **Intel Arc GPU Acceleration via OpenVINO GenAI:** Native OpenVINO pipeline optimized for Intel Arc discrete and integrated graphics with Scaled Dot-Product Attention (`GPU_ENABLE_SDPA_OPTIMIZATION`) and latency hints.
-- **Total Data Privacy:** Audio extraction and transcription run entirely offline on your workstation; audio never leaves your machine.
-
-### 3. Dynamic Aspect Ratio Reframing & Crop Positioning
-- **9:16 Vertical Portrait:** Optimized for Shorts, TikTok, and Reels with an interactive horizontal pan/crop slider.
-- **1:1 Square & 16:9 Landscape:** Flexible framing options for Instagram feed, YouTube, and desktop presentations.
-- **Visual Cropping Canvas:** Interactive overlay guides and bounding boxes directly on the video player during editing.
-
-### 4. Animated Word-by-Word Subtitles & On-Screen Hook Titles
-- **5 Built-In Presets:** *TikTok / Reels Pop*, *Karaoke Dynamic Glow*, *Bold Yellow High-Retention*, *Clean Minimalist*, and *Boxed Badge*.
-- **Real-Time Karaoke Preview:** Word-synchronized highlight animations rendered live over the video viewport.
-- **Customizable On-Screen Text:** Add customizable hook banners at the top of clips with adjustable font size, position, and width percentage.
-- **Dual Export Modes:** Hard burned-in subtitles via FFmpeg ASS filter styling or clean external `.srt` subtitle files.
-
-### 5. Hardware-Accelerated Video Rendering
-- **Automatic GPU Detection:** Instant physical GPU detection via the Windows Registry (`winreg`) in less than 1ms.
-- **Hardware Encoders Supported:** NVIDIA NVENC (`h264_nvenc`), Intel QuickSync (`h264_qsv`), and AMD AMF (`h264_amf`).
-- **Transparent CPU Fallback:** Automatic fallback to multi-threaded `libx264` software encoding if hardware encoders are unavailable.
-- **Post-Export Verification:** Automated integrity checks validating file size and stream duration.
-
-### 6. Hybrid Online + Air-Gapped Offline Licensing
-- **Zero-Recurring-Cost Infrastructure:** Powered by **Cloudflare Workers** + **Cloudflare D1** serverless database operating at $0/month.
-- **Online Seat Activation:** Single-seat and multi-seat license activation (`CLX-PRO-XXXX-XXXX-XXXX`) with a **7-day offline grace period**.
-- **Air-Gapped Offline Licenses:** Cryptographically verifiable offline license files (`.clipx-license`) verified via embedded **Ed25519** public keys.
-- **Embedded Web Admin Dashboard:** Embedded single-page management console (`/admin`) for license creation, revocation, and audit logs.
-
-### 7. Dual-Repository Automatic Updates
-- **Privacy-First Separation:** Proprietary source code is kept strictly private (`jarifansathaorko/Clipxton`), while signed release binaries and manifests are distributed via a public repo (`jarifansathaorko/clipxton-releases`).
-- **Seamless Updates:** Powered by `electron-updater` with SHA-512 checksum verification, user consent dialogs, and support for both NSIS installers and Portable executables.
-
-### 8. Native Windows 11 Fluent UI & Dual Theming
-- **Dark Navy & Neon Blue:** Sleek dark mode engineered for low eye fatigue during long editing sessions.
-- **White Cream Light Theme:** Warm, elegant light mode synced with Windows native frame styling.
-- **Custom Media Protocol (`clipx-media://`):** Custom privileged protocol supporting HTTP 206 Partial Content byte ranges for latency-free 4K video scrubbing.
+- **Local Speech-to-Text Transcription:** Runs offline using **Faster-Whisper (CTranslate2)** on CUDA/CPU or **OpenVINO GenAI** for Intel Arc GPUs, producing millisecond word-level timestamps and speaker turnover labels.
+- **Multi-Segment Timeline & Editing Engine:** Non-destructive edit plans supporting silence detection/removal (Silero VAD + RMS energy gating), hook-to-context reordering, profanity auto-censoring (beep/mute + caption masking), and frame-accurate trimming.
+- **Reframing & Canvas Modes:** Interactive `9:16`, `1:1`, and `16:9` viewport with pan/crop, blurred background fit, and solid-color canvas fill.
+- **Word-Timed Subtitles & Title Overlays:** Five built-in karaoke presets, customizable font family/size/bold/italic/stroke/position, movable on-screen hook titles, and export as burned-in ASS subtitles or external `.srt` files.
+- **Hardware-Accelerated Export:** Automatic GPU encoder detection via Windows Registry (`h264_nvenc`, `h264_qsv`, `h264_amf`) with transparent `libx264` CPU fallback and post-export integrity checks.
+- **Flexible Clip Discovery:** Supports local heuristic transcript clipping, Bring Your Own Key (OpenRouter, OpenAI, Anthropic, Gemini), or copy-paste prompt handoff with JSON validation and timestamp repair.
+- **Project Persistence & Media Streaming:** SQLite (WAL mode) + `.clipx` project manifests, plus a custom `clipx-media://` protocol supporting HTTP 206 byte-range scrubbing for large local files.
 
 ---
 
-## 🏗️ Architecture Overview
+## Processing Pipeline
 
-```
-                                  +-------------------------------------------------+
-                                  |         Desktop UI Shell (src/App.UI)           |
-                                  |         - Electron 45 + Windows 11 Fluent UI    |
-                                  |         - Custom clipx-media:// Range Streaming |
-                                  |         - Video Player & Timeline Scrubber Deck |
-                                  |         - Real-Time Subtitle & Hook Preview     |
-                                  |         - Hybrid Licensing & Update Manager     |
-                                  +------------------------+------------------------+
-                                                           | Local REST (Port 8765)
-                                                           v
-+-------------------------------------------------------------------------------------------------------------------+
-|                                      Python Background Engine (src/App.Worker)                                    |
-|                                                                                                                   |
-|  +--------------------+   +-----------------------+   +----------------------+   +-----------------------------+  |
-|  |    Media Probe     |   |    Audio Extractor    |   |    Faster-Whisper    |   |      OpenVINO GenAI         |  |
-|  |  (ffprobe / PyAV)  |   |  (16kHz mono PCM WAV) |   | (CTranslate2 Engine) |   |    (Intel Arc GPU Pipe)     |  |
-|  +--------------------+   +-----------------------+   +----------------------+   +-----------------------------+  |
-|                                                                                                                   |
-|  +--------------------+   +-----------------------+   +----------------------+   +-----------------------------+  |
-|  |  Video Processor   |   |   Subtitle Generator  |   |    Project Manager   |   |        AI Orchestrator      |  |
-|  | (NVENC/QSV/AMF/CPU)|   |   (Karaoke ASS / SRT) |   |   (SQLite WAL + .clipx)  |   | (Manual Packet & Cloud APIs)|  |
-|  +--------------------+   +-----------------------+   +----------------------+   +-----------------------------+  |
-+-------------------------------------------------------------------------------------------------------------------+
-                                                           |
-                                                           v
-+-------------------------------------------------------------------------------------------------------------------+
-|                                       Cloudflare Free-Tier Cloud Infrastructure                                   |
-|                                                                                                                   |
-|  +----------------------------------------------------+   +----------------------------------------------------+  |
-|  |    Cloudflare Worker (clipxton-licensing)          |   |     Cloudflare D1 (clipxton-licensing-db)          |  |
-|  |    - /api/v1/activate, /validate, /deactivate      |   |     - Hashed Licenses, Devices, Audit Logs         |  |
-|  |    - /admin Embedded Responsive Web Dashboard      |   |     - 5M daily reads, 100K daily writes (Free Tier)|  |
-|  +----------------------------------------------------+   +----------------------------------------------------+  |
-+-------------------------------------------------------------------------------------------------------------------+
+```mermaid
+flowchart LR
+    A["Source Video / URL"] --> B["Media Probe & Audio Extract<br/>(ffprobe + 16 kHz mono WAV)"]
+    B --> C["Local Speech-to-Text<br/>(Faster-Whisper / OpenVINO)"]
+    C --> D["Clip Discovery<br/>(Heuristic / BYOK / Manual Handoff)"]
+    D --> E["Timeline Engine<br/>(Trim, Silero VAD Silence Cuts,<br/>Hook-to-Context, Auto-Censor)"]
+    E --> F["Interactive Stage Preview<br/>(9:16 / 1:1 / 16:9 Crop,<br/>Subtitle & Title Overlays)"]
+    F --> G["Video Processor<br/>(ASS / SRT Generation +<br/>NVENC / QSV / AMF / libx264)"]
+    G --> H["Exported MP4 + SRT"]
 ```
 
 ---
 
-## 📁 Repository Structure
+## System Architecture
 
+Clipxton splits the desktop shell from media processing over a local loopback HTTP service (`127.0.0.1:8765`).
+
+```mermaid
+flowchart TB
+    subgraph UI["Electron Desktop Shell (src/App.UI)"]
+        Main["main.js<br/>IPC Bridge, Worker Supervisor,<br/>clipx-media:// Range Server"]
+        Preload["preload.js<br/>Context-Isolated API"]
+        Renderer["renderer.js + timelineEngine.js<br/>Stage Player, Crop Canvas,<br/>Subtitle & Timeline Editor"]
+        Updater["updater/updateManager.js<br/>GitHub Releases OTA & SHA Check"]
+        KeyStore["ai/secureKeyStore.js + byokAdapters.js<br/>DPAPI Encrypted BYOK Store"]
+        Main <--> Preload <--> Renderer
+        Main --> Updater
+        Main --> KeyStore
+    end
+
+    subgraph Worker["Python Media Worker (src/App.Worker)"]
+        Server["worker_server.py<br/>Local HTTP API :8765"]
+        Probe["media_probe.py & audio_extractor.py"]
+        ASR["transcription.py<br/>Faster-Whisper / OpenVINO"]
+        Edit["silence_detector.py & timeline_engine.py"]
+        Render["video_processor.py<br/>FFmpeg Filtergraph & ASS/SRT"]
+        Store["project_manager.py<br/>SQLite WAL + .clipx Manifests"]
+        Server --> Probe
+        Server --> ASR
+        Server --> Edit
+        Server --> Render
+        Server --> Store
+    end
+
+    subgraph External["Local Tools & Optional Services"]
+        FFmpeg["FFmpeg / FFprobe"]
+        Models["Local Whisper / OpenVINO Models"]
+        SQLite["SQLite Database"]
+        Releases["GitHub Releases<br/>(jarifansathaorko/Clipxton)"]
+        BYOK["Optional LLM Providers<br/>(OpenRouter / OpenAI / Claude / Gemini)"]
+    end
+
+    Main <-->|"Local REST (127.0.0.1:8765)"| Server
+    Probe --> FFmpeg
+    Render --> FFmpeg
+    ASR --> Models
+    Store --> SQLite
+    Updater -->|"HTTPS GET"| Releases
+    KeyStore -.->|"Optional BYOK"| BYOK
 ```
+
+---
+
+## Core Domain Model (UML)
+
+All canonical timestamps across Python schemas, SQLite records, and the frontend timeline engine are stored as **integer milliseconds (`ms`)** to avoid floating-point drift across multi-segment cuts.
+
+```mermaid
+classDiagram
+    class ProjectManifest {
+        +str version
+        +str project_id
+        +str name
+        +str created_at
+        +str last_modified
+        +MediaMetadata source_media
+        +ProjectSettings settings
+        +List~NormalizedClip~ clips
+    }
+
+    class MediaMetadata {
+        +str file_path
+        +str file_name
+        +int file_size_bytes
+        +int duration_ms
+        +int width
+        +int height
+        +float fps
+        +str video_codec
+        +str audio_codec
+    }
+
+    class ProjectSettings {
+        +str aspect_ratio
+        +str resolution
+        +float crop_x_percent
+        +CanvasMode crop_mode
+        +str gpu_acceleration
+        +bool remove_silences_enabled
+        +bool hook_to_context_enabled
+        +bool auto_censor_enabled
+        +bool loudness_normalization_enabled
+        +SubtitleConfig subtitle_style
+    }
+
+    class SubtitleConfig {
+        +str preset
+        +bool burn_in
+        +bool export_srt
+        +str font_family
+        +int font_size
+        +str primary_color
+        +str highlight_color
+        +bool karaoke_effect
+    }
+
+    class NormalizedClip {
+        +str id
+        +int start_ms
+        +int end_ms
+        +str title
+        +float score
+        +str status
+        +str export_status
+        +float crop_x_percent
+        +bool subtitle_bold
+        +bool subtitle_italic
+        +str on_screen_text
+    }
+
+    class TranscriptData {
+        +str version
+        +str language
+        +int duration_ms
+        +str model_used
+        +List~TranscriptSegment~ segments
+    }
+
+    class TranscriptSegment {
+        +int id
+        +int start_ms
+        +int end_ms
+        +str speaker
+        +str text
+        +List~WordItem~ words
+    }
+
+    class WordItem {
+        +str word
+        +int start_ms
+        +int end_ms
+        +float probability
+    }
+
+    ProjectManifest "1" *-- "1" MediaMetadata : source_media
+    ProjectManifest "1" *-- "1" ProjectSettings : settings
+    ProjectManifest "1" *-- "0..*" NormalizedClip : clips
+    ProjectSettings "1" *-- "1" SubtitleConfig : subtitle_style
+    TranscriptData "1" *-- "0..*" TranscriptSegment : segments
+    TranscriptSegment "1" *-- "0..*" WordItem : words
+```
+
+---
+
+## Repository Layout
+
+```text
 Clipxton/
-├── bin/
-│   └── ffmpeg/               # Bundled FFmpeg & FFprobe binaries (ffmpeg.exe, ffprobe.exe)
-├── docs/
-│   ├── TECHNICAL_PRD.md      # Comprehensive Technical PRD & Architecture Specification
-│   ├── API_SCHEMA.md         # Worker REST, Cloudflare Licensing & Electron IPC Contracts
-│   ├── UI_REDESIGN_STYLE_GUIDE.md # Design Tokens, Dual Themes & UI Architecture
-│   ├── CLOUDFLARE_HYBRID_LICENSING_GUIDE.md # Cloudflare Worker & D1 Setup Manual
-│   ├── OFFLINE_LICENSING_GUIDE.md # Air-gapped Ed25519 Signing & Verification Guide
-│   ├── AUTO_UPDATES_AND_RELEASE_MANAGEMENT.md # Dual-Repository Update Architecture
-│   └── PACKAGING_AND_RELEASE_GUIDE.md # PyInstaller & Electron-Builder Release Manual
-├── projects/                 # SQLite database (clipxton_projects.db) & .clipx manifests
+├── .github/workflows/        # Windows CI build and GitHub Release workflow
+├── docs/                     # Technical specs, API schema, OTA & packaging guides
 ├── services/
-│   └── licensing-worker/     # Serverless Cloudflare Worker & D1 Licensing Backend
-│       ├── src/
-│       │   ├── index.js      # REST API router & Ed25519 lease signer
-│       │   ├── crypto.js     # Cryptographic validation & PBKDF2 hashing
-│       │   └── adminHtml.js  # Embedded single-page Fluent admin dashboard
-│       ├── schema.sql        # Cloudflare D1 relational database schema
-│       └── wrangler.toml     # Cloudflare Worker deployment configuration
+│   └── licensing-worker/     # Optional self-hosted Cloudflare Worker + D1 gateway
 ├── src/
-│   ├── App.Core/             # Shared Pydantic data models & resource presets
-│   │   ├── models.py         # Pydantic v2 data models with millisecond validation
-│   │   ├── prompt_templates.json # Versioned genre templates (General, Comedy, etc.)
-│   │   └── caption_presets.json  # Subtitle styling definitions
-│   ├── App.Worker/           # Python worker backend service
-│   │   ├── media_probe.py    # FFprobe stream inspector & duration validator
-│   │   ├── audio_extractor.py# 16kHz mono WAV extractor
-│   │   ├── transcription.py  # Faster-Whisper & OpenVINO ASR pipelines
-│   │   ├── ai_service.py     # Prompt packet builder, JSON validator & cloud adapters
-│   │   ├── video_processor.py# Hardware encoding, reframing & ASS karaoke burn-in
-│   │   ├── project_manager.py# SQLite WAL database & .clipx manifest persistence
-│   │   ├── tool_manager.py   # In-app FFmpeg & Whisper models downloader
-│   │   └── worker_server.py  # Threaded REST server on port 8765
-│   └── App.UI/               # Windows Desktop UI (Electron 45)
-│       ├── main.js           # Electron main process & child worker supervisor
-│       ├── preload.js        # Hardened Context Bridge IPC bindings
-│       ├── renderer.js       # UI controller, timeline engine & video player
-│       ├── index.html        # Card-based multi-view UI with persistent bottom bar
-│       ├── styles.css        # Fluent dark navy & white cream stylesheets
-│       ├── licensing/        # Client licensing service, verifier & device identity
-│       ├── updater/          # electron-updater manager & status handler
-│       └── package.json      # Electron dependencies & build metadata
+│   ├── App.Core/             # Pydantic schemas, timeline engine, caption & prompt presets
+│   ├── App.Worker/           # Python media worker (probe, ASR, VAD, FFmpeg render, SQLite)
+│   └── App.UI/               # Electron desktop shell (UI, preview player, BYOK store, updater)
 ├── tests/
-│   ├── unit/                 # Unit test suite for models, licensing, updater & worker
-│   └── integration/          # Full end-to-end integration test with synthetic media
-├── tools/
-│   ├── build_worker.py       # PyInstaller frozen worker build script
-│   ├── worker.spec           # PyInstaller specification for native dependencies
-│   ├── download_ffmpeg.ps1   # Automatic FFmpeg downloader script
-│   ├── license-cli.js        # Offline Ed25519 license key generator CLI
-│   ├── publish_release.js    # Release artifact deployment script
-│   └── setup_env.ps1         # Python venv and node dependency bootstrapper
-├── build-windows.ps1         # Full automated Windows x64 production build pipeline
-├── run.ps1                   # One-click PowerShell launch script
-└── start.bat                 # One-click Windows Batch launch script
+│   ├── unit/                 # Node and pytest unit tests
+│   └── integration/          # End-to-end synthetic media render tests
+├── tools/                    # PyInstaller build scripts, OTA manifest & release utilities
+├── build-windows.ps1         # Automated Windows x64 portable build script
+├── run.ps1                   # Local dev launcher (PowerShell)
+└── start.bat                 # Local dev launcher (Batch)
 ```
 
 ---
 
-## 🚀 Quick Start Guide
+## Getting Started
 
-### System Prerequisites
-- **Operating System:** Windows 10 or Windows 11 (64-bit)
-- **Python:** Python 3.10 – 3.12 (64-bit)
-- **Node.js:** Node.js 18+ (tested through Node 24)
-- **Hardware Acceleration (Optional):** NVIDIA GPU with CUDA, Intel Arc GPU, Intel QuickSync, or AMD AMF.
+### Prerequisites
 
-### One-Click Development Launch
-Run the automated launcher:
+- **OS:** Windows 10 or Windows 11 (64-bit)
+- **Python:** 3.10 – 3.12 (64-bit)
+- **Node.js:** 18+
+- **GPU (Optional):** NVIDIA (CUDA / NVENC), Intel Arc / QuickSync (OpenVINO / QSV), or AMD (AMF)
+
+### Running from Source
+
 ```powershell
 .\run.ps1
 ```
-or double-click:
-```cmd
-start.bat
-```
 
-The launcher will automatically:
-1. Verify or create the Python virtual environment (`.venv`).
-2. Verify or download bundled FFmpeg binaries (`bin/ffmpeg/`).
-3. Start the background Python worker process on port 8765.
-4. Launch the Clipxton desktop application window.
+Or double-click `start.bat`. The launcher sets up `.venv`, ensures `bin/ffmpeg/` is available, starts the Python worker on port `8765`, and opens the Electron window.
 
----
-
-## 🛠️ Production Build & Packaging
-
-To compile a production-ready Windows Portable executable or NSIS installer:
+### Building a Portable Windows Binary
 
 ```powershell
 .\build-windows.ps1
 ```
 
-The build pipeline performs:
-1. **Pre-flight Checks:** Verifies Python venv, Node.js, and FFmpeg binaries.
-2. **Automated Test Battery:** Runs unit tests, UI structure tests, offline/online licensing tests, and pytest suites.
-3. **Worker Compilation:** Bundles Python and native machine learning binaries (`ctranslate2`, `openvino`) via PyInstaller into `build/worker/worker_server.exe`.
-4. **Desktop Packaging:** Compiles the Electron frontend and bundles external resources into `dist/Clipxton-1.1.0-Portable.exe`.
+This runs the automated test suites, freezes the Python worker with PyInstaller (`build/worker/worker_server.exe`), and packages the portable executable into `dist/Clipxton-<version>-Portable.exe`.
 
 ---
 
-## 🧪 Automated Test Suite
+## Testing
 
-Run the full battery of automated tests across the UI, worker, and licensing layers:
+Run the Node/Electron contract and unit tests:
 
-### All Tests (UI + Python)
 ```powershell
 cd src\App.UI
 npm test
-cd ..\..
+npm run test:licensing
+```
+
+Run the Python worker and integration tests:
+
+```powershell
 .\.venv\Scripts\pytest.exe -v
 ```
 
-### Targeted Test Suites
-- **Python Unit & Pipeline Tests:**
-  ```powershell
-  .\.venv\Scripts\pytest.exe tests\unit\test_core_and_worker.py -v
-  ```
-- **End-to-End Media & Export Integration Test:**
-  ```powershell
-  .\.venv\Scripts\pytest.exe tests\integration\test_full_pipeline.py -v
-  ```
-- **Licensing Verification Tests (Offline & Cloudflare Online):**
-  ```powershell
-  node tests\unit\test_licensing.js
-  node tests\unit\test_online_licensing.js
-  ```
-- **Updater & Storage Tests:**
-  ```powershell
-  node tests\unit\test_updater.js
-  node tests\unit\test_settings_and_storage.js
-  ```
-
 ---
 
-## 📜 Third-Party Licenses & Acknowledgments
+## Development Note
 
-- **FFmpeg & FFprobe:** Built under LGPL/GPL (gyan.dev).
-- **Faster-Whisper:** Apache-2.0 License (SYSTRAN).
-- **CTranslate2:** MIT License.
-- **OpenVINO GenAI:** Apache-2.0 License (Intel Corporation).
-- **Electron:** MIT License (OpenJS Foundation).
-- **SQLite:** Public Domain.
+Clipxton was built as a personal Windows media-editing tool with the assistance of AI coding tools and is now maintained as an open-source project. Contributions, bug fixes, and forks are welcome.
 
----
-*Clipxton is developed and maintained by **Hexton Systems** — Building software solutions for businesses. © 2026 Hexton Systems. All rights reserved.*
+## Third-Party Components
+
+- **FFmpeg & FFprobe** (LGPL/GPL)
+- **Faster-Whisper** (Apache-2.0) & **CTranslate2** (MIT)
+- **OpenVINO GenAI** (Apache-2.0)
+- **Electron** (MIT)
+- **SQLite** (Public Domain)
+
+## License
+
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for details.

@@ -26,9 +26,9 @@ flowchart TD
         Manifest["latest.yml (SHA-512) & SHA256SUMS.txt"]
     end
 
-    subgraph Public["Public Distribution Repository (jarifansathaorko/clipxton-releases)"]
+    subgraph Public["Public Open-Source Repository (jarifansathaorko/Clipxton)"]
         PublicRelease["Public GitHub Release (vX.Y.Z)"]
-        PublicAssets["NSIS Setup.exe, Portable.exe, latest.yml"]
+        PublicAssets["Portable.exe, UI Patch ZIP, latest.yml, ota-manifest.json"]
     end
 
     subgraph Client["Installed Desktop Client (Customer Machine)"]
@@ -48,15 +48,10 @@ flowchart TD
     UserConsent --> NSISInstall
 ```
 
-1. **Source Code Repository (`jarifansathaorko/Clipxton`)**:
-   - **Visibility**: 100% **Private**.
-   - Contains all Electron frontend code, Python worker modules, Whisper transcription pipelines, build scripts, and tests.
-   - Closed to the public; only authorized repository collaborators have access.
-2. **Distribution Repository (`jarifansathaorko/clipxton-releases`)**:
-   - **Visibility**: **Public**.
-   - Contains **ONLY** published release artifacts: `Clipxton-${version}-Setup.exe`, `Clipxton-${version}-Portable.exe`, `latest.yml`, and `SHA256SUMS.txt`.
-   - **Zero source code** is ever pushed to this repository.
-   - Customers' desktop applications download updates anonymously over standard HTTPS without any API keys or tokens.
+1. **Unified Open-Source Repository (`jarifansathaorko/Clipxton`)**:
+   - **Visibility**: 100% **Public** (GPL-3.0).
+   - Contains all Electron frontend code, Python worker modules, Whisper transcription pipelines, build scripts, tests, AND all published release artifacts (`Clipxton-${version}-Portable.exe`, `Clipxton-${version}-ui-patch.zip`, `latest.yml`, `ota-manifest.json`, and `SHA256SUMS.txt`).
+   - Desktop applications download updates anonymously over standard HTTPS from `jarifansathaorko/Clipxton` without any API keys or tokens.
 
 ---
 
@@ -190,8 +185,7 @@ git push origin v1.0.1
    - Generates `latest.yml` with SHA-512 checksums.
    - Generates `SHA256SUMS.txt` manifest.
 4. **Publishing**:
-   - Publishes release assets to `jarifansathaorko/Clipxton` (private).
-   - Replicates public assets (`.exe`, `latest.yml`, `SHA256SUMS.txt`) to `jarifansathaorko/clipxton-releases` (public).
+   - Publishes all release assets (`.exe`, UI patch `.zip`, `latest.yml`, `ota-manifest.json`, `SHA256SUMS.txt`) directly to the public `jarifansathaorko/Clipxton` repository.
 
 ---
 

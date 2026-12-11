@@ -2,8 +2,7 @@
  * Clipxton — GitHub Release Publishing Utility
  * 
  * Publishes release binaries, latest.yml metadata, and SHA256 checksums
- * to the public distribution repository (jarifansathaorko/clipxton-releases)
- * and the private repository (jarifansathaorko/Clipxton).
+ * directly to the public open-source repository (jarifansathaorko/Clipxton).
  */
 
 const fs = require('fs');
@@ -263,15 +262,12 @@ async function main() {
         releaseBody = `## Clipxton v${version}\n\nSee release notes for details.`;
     }
 
-    // 1. Publish to public distribution repository
-    await publishToRepo('jarifansathaorko', 'clipxton-releases', tag, releaseName, releaseBody, assets, token);
-
-    // 2. Publish to private source repository as well
+    // 1. Publish to the public open-source Clipxton repository
     await publishToRepo('jarifansathaorko', 'Clipxton', tag, releaseName, releaseBody, assets, token);
 
-    // 3. Test anonymous download verification
-    console.log(`\nVerifying anonymous access to latest.yml on public releases...`);
-    const testUrl = `https://github.com/jarifansathaorko/clipxton-releases/releases/latest/download/latest.yml`;
+    // 2. Test anonymous download verification
+    console.log(`\nVerifying anonymous access to latest.yml on jarifansathaorko/Clipxton...`);
+    const testUrl = `https://github.com/jarifansathaorko/Clipxton/releases/latest/download/latest.yml`;
     console.log(`Testing GET ${testUrl}`);
     const unauthedRes = await new Promise((resolve) => {
         https.get(testUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {

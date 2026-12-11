@@ -16,6 +16,7 @@ const {
   LICENSE_STATUS,
   LICENSE_PLANS,
   DEFAULT_FREE_FEATURES,
+  OPEN_SOURCE_FEATURES,
   GRACE_PERIOD_MS,
   PERIODIC_VALIDATION_INTERVAL_MS,
   DEFAULT_LICENSING_SERVER_URL
@@ -482,7 +483,7 @@ class LicensingService {
     this.cachedState = this._createDefaultUnlicensedState();
     return {
       success: true,
-      status: LICENSE_STATUS.UNLICENSED,
+      status: this.cachedState.status,
       license: this.getStatus()
     };
   }
@@ -596,21 +597,21 @@ class LicensingService {
 
   _createDefaultUnlicensedState() {
     return {
-      isValid: false,
-      mode: 'unlicensed',
-      status: LICENSE_STATUS.UNLICENSED,
-      plan: LICENSE_PLANS.FREE,
-      planDisplayName: 'Clipxton Free Community',
-      type: 'free',
+      isValid: true,
+      mode: 'open_source',
+      status: LICENSE_STATUS.ACTIVE,
+      plan: LICENSE_PLANS.OPEN_SOURCE,
+      planDisplayName: 'Clipxton Open Source (GPL-3.0)',
+      type: 'open_source',
       licenseId: null,
       licenseKey: null,
-      licenseeName: null,
+      licenseeName: 'Open Source Community',
       licenseeEmail: null,
       issuedAt: null,
       expiresAt: null,
       daysRemaining: null,
       isPerpetual: true,
-      features: [...DEFAULT_FREE_FEATURES],
+      features: [...OPEN_SOURCE_FEATURES],
       deviceId: this.deviceIdentity?.deviceId || null,
       deviceName: this.deviceIdentity?.deviceName || null,
       lastValidatedAt: null,
@@ -703,6 +704,7 @@ class LicensingService {
     if (!p || typeof p !== 'string') return 'Clipxton Free Community Plan';
     const clean = p.trim().toLowerCase();
     const map = {
+      open_source: 'Clipxton Open Source (GPL-3.0)',
       pro: 'Clipxton Pro Plan',
       studio: 'Clipxton Studio Plan',
       creator: 'Clipxton Creator Plan',

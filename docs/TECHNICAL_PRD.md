@@ -21,7 +21,7 @@ The application is implemented as an asynchronous **multi-process desktop archit
 4. **Zero-Extra-Cost AI Orchestration:** Delivers deterministic **Manual Account Handoff packets** that allow creators to utilize their existing personal web subscriptions (ChatGPT Plus, Claude Pro, Gemini Advanced) with $0 in API costs, supported by an instant JSON normalization and timestamp validation engine. Direct cloud API adapters (OpenAI, Gemini, Claude) are also provided.
 5. **Hardware-Accelerated Video Rendering:** Integrates automatic GPU detection via the Windows Registry (`winreg`) in less than 1ms. Dynamically selects **NVIDIA NVENC**, **Intel QuickSync**, or **AMD AMF**, falling back transparently to multi-threaded `libx264` CPU encoding with Advanced SubStation Alpha (`.ass`) animated karaoke burn-in and on-screen hook title overlays.
 6. **Serverless Hybrid Licensing ($0/mo Infrastructure):** Commercial licensing powered by **Cloudflare Workers** and a **Cloudflare D1** serverless SQLite database with an embedded web administration dashboard (`/admin`), 7-day offline grace period, and asymmetric **Ed25519** cryptographic signing.
-7. **Privacy-First Dual-Repository Updates:** Separates private proprietary source code (`jarifansathaorko/Clipxton`) from public release assets (`jarifansathaorko/clipxton-releases`), enabling anonymous, tokenless automatic updates via `electron-updater` with SHA-512 checksum validation.
+7. **Single-Repository Open-Source Updates:** Distributes source code and release assets directly from the public open-source repository (`jarifansathaorko/Clipxton`), enabling anonymous, tokenless automatic updates via `electron-updater` and OTA patches with SHA-512/SHA-256 checksum validation.
 
 ---
 
@@ -100,7 +100,7 @@ flowchart TB
     subgraph Serverless_Cloud["Zero-Cost Cloud Infrastructure ($0/mo)"]
         CF_Worker["Cloudflare Worker (clipxton-licensing)<br/>REST Endpoints & Embedded Admin Dashboard (/admin)"]
         CF_D1["Cloudflare D1 (Serverless SQLite)<br/>Hashed Keys, Device Activations, Audit Logs"]
-        GH_Releases["Public GitHub Releases (clipxton-releases)<br/>Anonymous HTTPS Distribution, NSIS & Portable EXE"]
+        GH_Releases["Public GitHub Releases (jarifansathaorko/Clipxton)<br/>Anonymous HTTPS Distribution, Portable EXE & OTA Patches"]
     end
 
     Renderer --> Preload
@@ -232,7 +232,7 @@ sequenceDiagram
 
 ### ADR-006: Automatic Updates & Release Management
 - **Context:** In private GitHub repositories, `electron-updater` cannot access releases without embedding a Personal Access Token (PAT) with repo-read permissions into client binaries, creating a major security vulnerability.
-- **Decision:** Implement a **Dual-Repository Architecture**: private source code in `jarifansathaorko/Clipxton` and public distribution assets in `jarifansathaorko/clipxton-releases`.
+- **Decision:** Consolidated into a **Single Public Open-Source Repository (`jarifansathaorko/Clipxton`)** under GPL-3.0 (superseding the earlier dual-repository split used while source was private).
 - **Rationale:** Customers download updates anonymously over public HTTPS without credentials, completely securing proprietary source code and secrets.
 - **Status:** Approved & Implemented.
 

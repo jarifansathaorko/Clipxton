@@ -162,7 +162,7 @@ jobs:
           console.log('\n✓ All required assets verified. Proceeding to publish.');
 
       # ── Upload EXEs and blockmaps FIRST — manifests go last ──────────────────
-      - name: Publish EXE Assets to Private Source Repository
+      - name: Publish EXE Assets to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "Clipxton ${{ github.ref_name }}"
@@ -176,7 +176,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish Manifests and Metadata to Private Source Repository
+      - name: Publish Manifests and Metadata to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "Clipxton ${{ github.ref_name }}"
@@ -192,144 +192,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish Distribution Assets to Public Releases Repository
-        shell: node {0}
-        env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          TAG_NAME: ${{ github.ref_name }}
-        run: |
-          const fs   = require('fs');
-          const path = require('path');
-          const https = require('https');
-
-          const token = process.env.RELEASE_TOKEN;
-          const tag   = process.env.TAG_NAME;
-          const targetRepo = 'jarifansathaorko/clipxton-releases';
-
-          // ── Guard: skip gracefully if RELEASE_TOKEN is absent ──────────────
-          if (!token || token.trim() === '') {
-            console.warn(
-              '\n[WARNING] RELEASE_TOKEN secret is not configured.\n' +
-              '  Public distribution to ' + targetRepo + ' was SKIPPED.\n' +
-              '  To enable it, add a PAT with `repo` scope to the repository\n' +
-              '  secrets as RELEASE_TOKEN.'
-            );
-            process.exit(0);
-          }
-
-          const authHeader = {
-            'Authorization': `token ${token}`,
-            'Accept': 'application/vnd.github.v3+json',
-            'User-Agent': 'Clipxton-CI-Publisher',
-          };
-
-          async function publishToPublic() {
-            console.log(`\nPublishing to public distribution repo: ${targetRepo} …`);
-
-            // ── Create or find the release ────────────────────────────────────
-            const relRes = await fetch(
-              `https://api.github.com/repos/${targetRepo}/releases/tags/${tag}`,
-              { headers: authHeader }
-            );
-
-            let releaseData;
-            if (relRes.status === 200) {
-              releaseData = await relRes.json();
-              console.log(`Found existing release ID ${releaseData.id} in ${targetRepo}`);
-            } else {
-              console.log(`Creating new release in ${targetRepo} for tag ${tag} …`);
-              const createRes = await fetch(
-                `https://api.github.com/repos/${targetRepo}/releases`,
-                {
-                  method: 'POST',
-                  headers: { ...authHeader, 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    tag_name  : tag,
-                    name      : `Clipxton ${tag}`,
-                    body      : `Official public release for Clipxton ${tag}.\n\nAutomatic update metadata and binaries are cryptographically verified with SHA-512 and SHA-256 integrity checksums.`,
-                    draft     : false,
-                    prerelease: false,
-                  }),
-                }
-              );
-
-              if (createRes.status < 200 || createRes.status >= 300) {
-                const errText = await createRes.text();
-                console.warn(
-                  `[WARNING] Could not create release in ${targetRepo} ` +
-                  `(HTTP ${createRes.status}): ${errText}\n` +
-                  'Ensure RELEASE_TOKEN has `repo` scope on the releases repository.'
-                );
-                return; // non-fatal
-              }
-              releaseData = await createRes.json();
-              console.log(`Created release ID ${releaseData.id}`);
-            }
-
-            // ── Determine files to upload (EXEs first, manifests last) ────────
-            const allFiles = fs.readdirSync('dist');
-            const exeFiles      = allFiles.filter(f => f.endsWith('.exe') || f.endsWith('.blockmap'));
-            const zipFiles      = allFiles.filter(f => f.endsWith('.zip'));
-            const manifestFiles = allFiles.filter(f => f.endsWith('.yml') || f === 'ota-manifest.json' || f.endsWith('.txt'));
-            const orderedFiles  = [...exeFiles, ...zipFiles, ...manifestFiles];
-
-            for (const file of orderedFiles) {
-              const filePath = path.join('dist', file);
-              if (!fs.existsSync(filePath)) continue;
-              const stat = fs.statSync(filePath);
-
-              console.log(`Uploading ${file} (${(stat.size / 1024 / 1024).toFixed(2)} MB) …`);
-
-              // Delete existing asset with same name if present
-              if (releaseData.assets && releaseData.assets.length) {
-                const existing = releaseData.assets.find(a => a.name === file);
-                if (existing) {
-                  await fetch(
-                    `https://api.github.com/repos/${targetRepo}/releases/assets/${existing.id}`,
-                    { method: 'DELETE', headers: authHeader }
-                  );
-                  console.log(`  Deleted stale asset: ${file}`);
-                }
-              }
-
-              const uploadUrl = `https://uploads.github.com/repos/${targetRepo}/releases/${releaseData.id}/assets?name=${encodeURIComponent(file)}`;
-              const parsed    = new URL(uploadUrl);
-
-              await new Promise((resolve, reject) => {
-                const req = https.request({
-                  hostname: parsed.hostname,
-                  path    : parsed.pathname + parsed.search,
-                  method  : 'POST',
-                  headers : {
-                    ...authHeader,
-                    'Content-Type'  : 'application/octet-stream',
-                    'Content-Length': stat.size,
-                  },
-                }, res => {
-                  let body = '';
-                  res.on('data', d => { body += d; });
-                  res.on('end', () => {
-                    if (res.statusCode >= 200 && res.statusCode < 300) resolve();
-                    else reject(new Error(`Upload failed for ${file}: HTTP ${res.statusCode} — ${body}`));
-                  });
-                });
-                req.on('error', reject);
-                fs.createReadStream(filePath).pipe(req);
-              });
-
-              console.log(`  ✓ ${file} uploaded.`);
-            }
-
-            console.log(`\n✓ Public distribution complete: ${targetRepo} @ ${tag}`);
-          }
-
-          publishToPublic().catch(err => {
-            // Non-fatal — log clearly but do not fail the build
-            console.warn('\n[WARNING] Public distribution encountered an error:');
-            console.warn(' ', err.message);
-            console.warn('  The private release was already published successfully.');
-          });
-
       - name: Post-publish Manifest Availability Check
         shell: node {0}
         env:
@@ -338,7 +200,7 @@ jobs:
           const https = require('https');
           const tag   = process.env.TAG_NAME;
           const owner = 'jarifansathaorko';
-          const repo  = 'clipxton-releases';
+          const repo  = 'Clipxton';
 
           // Files to verify are reachable (GitHub redirects release assets to S3)
           const urls = [

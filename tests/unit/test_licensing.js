@@ -18,7 +18,8 @@ const {
   EMBEDDED_PUBLIC_KEY_PEM,
   LICENSE_STATUS,
   LICENSE_PLANS,
-  DEFAULT_FREE_FEATURES
+  DEFAULT_FREE_FEATURES,
+  OPEN_SOURCE_FEATURES
 } = require('../../src/App.UI/licensing/licenseConstants');
 
 const {
@@ -247,19 +248,19 @@ test('11. LicensingService Lifecycle - import, state transitions, and deactivati
     const service = new LicensingService(tempDir);
     const initialStatus = service.init();
 
-    // Initial state: Unlicensed Free tier
-    assert.strictEqual(initialStatus.isValid, false);
-    assert.strictEqual(initialStatus.status, LICENSE_STATUS.UNLICENSED);
-    assert.strictEqual(initialStatus.plan, LICENSE_PLANS.FREE);
-    assert.deepStrictEqual(initialStatus.features, [...DEFAULT_FREE_FEATURES]);
+    // Initial state: Open Source Edition (GPL-3.0) — all local & BYOK features unlocked by default
+    assert.strictEqual(initialStatus.isValid, true);
+    assert.strictEqual(initialStatus.mode, 'open_source');
+    assert.strictEqual(initialStatus.status, LICENSE_STATUS.ACTIVE);
+    assert.strictEqual(initialStatus.plan, LICENSE_PLANS.OPEN_SOURCE);
+    assert.deepStrictEqual(initialStatus.features, [...OPEN_SOURCE_FEATURES]);
 
-    // Feature gating before activation
+    // All local & BYOK features unlocked out of the box without any license key
     assert.strictEqual(service.isFeatureEnabled('single_export'), true);
-    assert.strictEqual(service.isFeatureEnabled('cloud_ai'), false);
-    assert.throws(
-      () => service.assertFeature('cloud_ai'),
-      (err) => err.code === 'LICENSE_FEATURE_REQUIRED'
-    );
+    assert.strictEqual(service.isFeatureEnabled('cloud_ai'), true);
+    assert.strictEqual(service.isFeatureEnabled('export_4k'), true);
+    assert.doesNotThrow(() => service.assertFeature('cloud_ai'));
+    assert.doesNotThrow(() => service.assertFeature('export_4k'));
 
     // Import valid Pro license
     const proPayload = createBasePayload({
@@ -289,18 +290,16 @@ test('11. LicensingService Lifecycle - import, state transitions, and deactivati
     assert.strictEqual(restartedStatus.status, LICENSE_STATUS.ACTIVE);
     assert.strictEqual(restartedStatus.licenseId, proPayload.licenseId);
 
-    // Deactivation removes file and reverts to free
+    // Deactivation removes optional license file and reverts to Open Source Edition (all local features unlocked)
     const deactResult = service.deactivateLicense();
     assert.strictEqual(deactResult.success, true);
-    assert.strictEqual(deactResult.status, LICENSE_STATUS.UNLICENSED);
+    assert.strictEqual(deactResult.status, LICENSE_STATUS.ACTIVE);
+    assert.strictEqual(deactResult.license.mode, 'open_source');
     assert(!fs.existsSync(persistedPath), 'License file must be unlinked after deactivation');
 
-    // After deactivation, cloud_ai feature throws again
-    assert.strictEqual(service.isFeatureEnabled('cloud_ai'), false);
-    assert.throws(
-      () => service.assertFeature('cloud_ai'),
-      (err) => err.code === 'LICENSE_FEATURE_REQUIRED'
-    );
+    // After deactivation, local & BYOK features remain unlocked under Open Source Edition
+    assert.strictEqual(service.isFeatureEnabled('cloud_ai'), true);
+    assert.doesNotThrow(() => service.assertFeature('cloud_ai'));
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
